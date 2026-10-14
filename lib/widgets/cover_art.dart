@@ -5,6 +5,10 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/theme.dart';
 
+/// Hero tag shared by the mini player and Now Playing covers, so the cover
+/// grows into place when Now Playing opens.
+const nowPlayingCoverTag = 'now-playing-cover';
+
 /// Square cover image. Shows the OffBeat logo when the song has no cover.
 class CoverArt extends StatelessWidget {
   const CoverArt({

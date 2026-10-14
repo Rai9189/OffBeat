@@ -44,10 +44,13 @@ class MiniPlayer extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
                 child: Row(
                   children: [
-                    CoverArt(
-                      coverPath: song.coverPath,
-                      size: 44,
-                      borderRadius: 6,
+                    Hero(
+                      tag: nowPlayingCoverTag,
+                      child: CoverArt(
+                        coverPath: song.coverPath,
+                        size: 44,
+                        borderRadius: 6,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(

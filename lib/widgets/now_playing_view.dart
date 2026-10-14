@@ -41,7 +41,13 @@ class NowPlayingView extends ConsumerWidget {
             children: [
               Expanded(
                 child: Center(
-                  child: CoverArt(coverPath: song.coverPath, borderRadius: 16),
+                  child: Hero(
+                    tag: nowPlayingCoverTag,
+                    child: CoverArt(
+                      coverPath: song.coverPath,
+                      borderRadius: 16,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 24),
