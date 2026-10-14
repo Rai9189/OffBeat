@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +9,7 @@ import '../core/theme.dart';
 import '../models/playlist.dart';
 import '../providers/database_provider.dart';
 import '../providers/playlist_provider.dart';
+import '../services/playlist_transfer.dart';
 import '../widgets/dialogs.dart';
 import 'playlist_detail_screen.dart';
 
@@ -16,7 +21,29 @@ class PlaylistsScreen extends ConsumerWidget {
     final playlists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Playlists')),
+      appBar: AppBar(
+        title: const Text('Playlists'),
+        actions: [
+          PopupMenuButton<_TransferAction>(
+            tooltip: 'Export or import',
+            onSelected: (action) => switch (action) {
+              _TransferAction.export => _export(context, ref),
+              _TransferAction.import => _import(context, ref),
+            },
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: _TransferAction.export,
+                enabled: playlists.isNotEmpty,
+                child: const Text('Export playlists'),
+              ),
+              const PopupMenuItem(
+                value: _TransferAction.import,
+                child: Text('Import playlists'),
+              ),
+            ],
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => createPlaylist(context, ref),
         icon: const Icon(Icons.add),
@@ -41,6 +68,64 @@ class PlaylistsScreen extends ConsumerWidget {
             ),
     );
   }
+}
+
+enum _TransferAction { export, import }
+
+/// Saves all playlists to a JSON file, e.g. to copy them to the laptop.
+Future<void> _export(BuildContext context, WidgetRef ref) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final json = await PlaylistTransfer(ref.read(playlistRepositoryProvider))
+        .exportJson();
+    final saved = await FilePicker.saveFile(
+      dialogTitle: 'Export playlists',
+      fileName: 'offbeat-playlists.json',
+      bytes: Uint8List.fromList(utf8.encode(json)),
+      mimeType: 'application/json',
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
+    if (saved != null) _show(messenger, 'Playlists exported');
+  } catch (error) {
+    _show(messenger, 'Export failed: $error');
+  }
+}
+
+/// Reads a playlist file made by "Export playlists" on another device.
+Future<void> _import(BuildContext context, WidgetRef ref) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final files = await FilePicker.pickFiles(
+      dialogTitle: 'Import playlists',
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
+    if (files.isEmpty) return;
+
+    final json = await files.first.xFile.readAsString();
+    final library = await ref.read(songRepositoryProvider).getAll();
+    final result = await PlaylistTransfer(ref.read(playlistRepositoryProvider))
+        .importJson(json, library);
+
+    _show(
+      messenger,
+      'Imported ${result.playlists} '
+      '${result.playlists == 1 ? 'playlist' : 'playlists'} '
+      '(${result.songs} songs'
+      '${result.missing > 0 ? ', ${result.missing} not found on this device' : ''})',
+    );
+  } on FormatException catch (error) {
+    _show(messenger, error.message);
+  } catch (error) {
+    _show(messenger, 'Import failed: $error');
+  }
+}
+
+void _show(ScaffoldMessengerState messenger, String message) {
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 }
 
 /// Asks for a name and creates a playlist. Returns its id, or null.
