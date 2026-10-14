@@ -8,10 +8,18 @@ import '../models/song.dart';
 /// `player_provider.dart`, which uses this class. In week 5 this becomes an
 /// audio_service handler so playback keeps running in the background.
 class OffBeatAudioHandler {
-  final AudioPlayer _player = AudioPlayer();
+  /// When a file can't be played, skip to the next one (up to 3 in a row)
+  /// instead of stopping.
+  final AudioPlayer _player = AudioPlayer(maxSkipsOnError: 3);
   List<Song> _queue = const [];
 
   List<Song> get queue => _queue;
+
+  /// Songs that failed to play (broken or deleted files).
+  Stream<Song> get failedSongStream => _player.errorStream
+      .map((error) => error.index)
+      .where((index) => index != null && index < _queue.length)
+      .map((index) => _queue[index!]);
 
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
   Stream<Duration> get positionStream => _player.positionStream;

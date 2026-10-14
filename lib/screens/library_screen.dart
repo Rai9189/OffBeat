@@ -25,6 +25,18 @@ class LibraryScreen extends ConsumerWidget {
         ..showSnackBar(SnackBar(content: Text(message)));
     });
 
+    ref.listen(failedSongProvider, (_, failed) {
+      final song = failed.value;
+      if (song == null) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text("Skipped \"${song.title}\": can't play this file"),
+          ),
+        );
+    });
+
     final hasSongs = library.songs.isNotEmpty;
 
     return Scaffold(

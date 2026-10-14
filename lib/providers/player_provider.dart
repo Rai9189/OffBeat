@@ -25,3 +25,7 @@ final positionProvider = StreamProvider<Duration>(
 final durationProvider = StreamProvider<Duration?>(
   (ref) => ref.watch(audioHandlerProvider).durationStream,
 );
+
+final failedSongProvider = StreamProvider<Song>(
+  (ref) => ref.watch(audioHandlerProvider).failedSongStream,
+);
