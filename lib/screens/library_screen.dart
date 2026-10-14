@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/theme.dart';
 
@@ -17,6 +18,13 @@ class LibraryScreen extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              SvgPicture.asset(
+                'assets/logo/offbeat.svg',
+                width: 120,
+                height: 120,
+                semanticsLabel: 'OffBeat logo',
+              ),
+              const SizedBox(height: 24),
               Text('No music yet', style: textTheme.titleLarge),
               const SizedBox(height: 8),
               Text(
