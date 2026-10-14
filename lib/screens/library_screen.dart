@@ -1,47 +1,137 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/theme.dart';
+import '../models/song.dart';
+import '../providers/library_provider.dart';
 
-class LibraryScreen extends StatelessWidget {
+class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryProvider);
+
+    ref.listen(libraryProvider.select((s) => s.message), (_, message) {
+      if (message == null) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    });
+
+    final hasSongs = library.songs.isNotEmpty;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('OffBeat')),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SvgPicture.asset(
-                'assets/logo/offbeat.svg',
-                width: 120,
-                height: 120,
-                semanticsLabel: 'OffBeat logo',
-              ),
-              const SizedBox(height: 24),
-              Text('No music yet', style: textTheme.titleLarge),
-              const SizedBox(height: 8),
-              Text(
-                'Pick a folder with your MP3 files to get started.',
-                textAlign: TextAlign.center,
-                style: textTheme.bodyMedium?.copyWith(
-                  color: OffBeatColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 24),
-              // Wired up in week 2 (folder picker + scanner).
-              const FilledButton(
-                onPressed: null,
-                child: Text('Choose music folder'),
-              ),
-            ],
+      appBar: AppBar(
+        title: const Text('OffBeat'),
+        actions: [
+          if (hasSongs) ...[
+            IconButton(
+              tooltip: 'Rescan folders',
+              icon: const Icon(Icons.refresh),
+              onPressed: library.isScanning
+                  ? null
+                  : () => ref.read(libraryProvider.notifier).rescan(),
+            ),
+            IconButton(
+              tooltip: 'Add folder',
+              icon: const Icon(Icons.create_new_folder_outlined),
+              onPressed: library.isScanning
+                  ? null
+                  : () => ref.read(libraryProvider.notifier).addFolder(),
+            ),
+          ],
+        ],
+        bottom: library.isScanning
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(2),
+                child: LinearProgressIndicator(minHeight: 2),
+              )
+            : null,
+      ),
+      body: hasSongs
+          ? _SongList(songs: library.songs)
+          : _EmptyLibrary(isScanning: library.isScanning),
+    );
+  }
+}
+
+class _SongList extends StatelessWidget {
+  const _SongList({required this.songs});
+
+  final List<Song> songs;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.builder(
+      itemCount: songs.length,
+      itemBuilder: (context, index) {
+        final song = songs[index];
+        return ListTile(
+          leading: const Icon(Icons.music_note),
+          title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(
+            song.folderName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: OffBeatColors.textSecondary),
           ),
+        );
+      },
+    );
+  }
+}
+
+class _EmptyLibrary extends ConsumerWidget {
+  const _EmptyLibrary({required this.isScanning});
+
+  final bool isScanning;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final textTheme = Theme.of(context).textTheme;
+    final notifier = ref.read(libraryProvider.notifier);
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SvgPicture.asset(
+              'assets/logo/offbeat.svg',
+              width: 120,
+              height: 120,
+              semanticsLabel: 'OffBeat logo',
+            ),
+            const SizedBox(height: 24),
+            Text(
+              isScanning ? 'Looking for music…' : 'No music yet',
+              style: textTheme.titleLarge,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Scan your Music and Download folders, '
+              'or pick a folder with your MP3 files.',
+              textAlign: TextAlign.center,
+              style: textTheme.bodyMedium?.copyWith(
+                color: OffBeatColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: isScanning ? null : notifier.scanDefaultFolders,
+              icon: const Icon(Icons.search),
+              label: const Text('Scan my music'),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: isScanning ? null : notifier.addFolder,
+              icon: const Icon(Icons.folder_open),
+              label: const Text('Choose music folder'),
+            ),
+          ],
         ),
       ),
     );
