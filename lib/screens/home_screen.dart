@@ -7,6 +7,7 @@ import '../widgets/mini_player.dart';
 import 'favorites_screen.dart';
 import 'library_screen.dart';
 import 'now_playing_screen.dart';
+import 'playlists_screen.dart';
 import 'settings_screen.dart';
 
 /// App shell: the tabs, the mini player and the bottom navigation.
@@ -32,6 +33,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       selectedIcon: Icons.favorite,
       label: 'Favorites',
       screen: FavoritesScreen(),
+    ),
+    (
+      icon: Icons.queue_music_outlined,
+      selectedIcon: Icons.queue_music,
+      label: 'Playlists',
+      screen: PlaylistsScreen(),
     ),
     (
       icon: Icons.settings_outlined,
