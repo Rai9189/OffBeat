@@ -6,32 +6,35 @@ import 'package:path_provider/path_provider.dart';
 import '../models/song.dart';
 import '../services/audio_permission.dart';
 import '../services/library_scanner.dart';
+import 'database_provider.dart';
+
+/// Every song in the library, straight from the database.
+final songsProvider = StreamProvider<List<Song>>(
+  (ref) => ref.watch(songRepositoryProvider).watchAll(),
+);
 
 class LibraryState {
   const LibraryState({
     this.folders = const [],
-    this.songs = const [],
     this.isScanning = false,
     this.message,
   });
 
+  /// Folders the user chose. Saved, so the app can rescan them later.
   final List<String> folders;
-  final List<Song> songs;
   final bool isScanning;
 
   /// One-off message for the UI (shown as a snackbar), e.g. a denied
-  /// permission or an empty scan result.
+  /// permission or the result of a scan.
   final String? message;
 
   LibraryState copyWith({
     List<String>? folders,
-    List<Song>? songs,
     bool? isScanning,
     String? message,
   }) {
     return LibraryState(
       folders: folders ?? this.folders,
-      songs: songs ?? this.songs,
       isScanning: isScanning ?? this.isScanning,
       message: message,
     );
@@ -44,9 +47,21 @@ final libraryProvider = NotifierProvider<LibraryNotifier, LibraryState>(
   LibraryNotifier.new,
 );
 
+/// Manages the music folders and scanning. The songs themselves live in the
+/// database ([songsProvider]), so the app opens without scanning again.
 class LibraryNotifier extends Notifier<LibraryState> {
   @override
-  LibraryState build() => const LibraryState();
+  LibraryState build() {
+    _loadFolders();
+    return const LibraryState();
+  }
+
+  Future<void> _loadFolders() async {
+    final folders = await ref
+        .read(settingsRepositoryProvider)
+        .getMusicFolders();
+    if (ref.mounted) state = state.copyWith(folders: folders);
+  }
 
   /// Scans the usual music folders (Music and Download on Android,
   /// the user's Music folder on Windows).
@@ -75,7 +90,14 @@ class LibraryNotifier extends Notifier<LibraryState> {
     await _scan({...state.folders, folder}.toList());
   }
 
-  /// Scans the current folders again, e.g. after adding new MP3 files.
+  /// Stops using [folder]; its songs leave the library.
+  Future<void> removeFolder(String folder) async {
+    final folders = state.folders.where((f) => f != folder).toList();
+    await _scan(folders);
+  }
+
+  /// Scans the saved folders again: adds new MP3 files and removes deleted
+  /// ones.
   Future<void> rescan() async {
     if (state.folders.isEmpty) return;
     if (!await _ensurePermission()) return;
@@ -93,15 +115,35 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 
   Future<void> _scan(List<String> folders) async {
+    if (state.isScanning) return;
     state = state.copyWith(folders: folders, isScanning: true);
-    final cacheDir = await getApplicationCacheDirectory();
-    final songs = await ref
-        .read(libraryScannerProvider)
-        .scan(folders, coverDir: p.join(cacheDir.path, 'covers'));
-    state = state.copyWith(
-      songs: songs,
-      isScanning: false,
-      message: songs.isEmpty ? 'No MP3 files found in these folders.' : null,
-    );
+
+    try {
+      await ref.read(settingsRepositoryProvider).setMusicFolders(folders);
+      final cacheDir = await getApplicationCacheDirectory();
+      final scanned = await ref
+          .read(libraryScannerProvider)
+          .scan(folders, coverDir: p.join(cacheDir.path, 'covers'));
+      final result = await ref.read(songRepositoryProvider).sync(scanned);
+
+      state = state.copyWith(
+        isScanning: false,
+        message: switch (result) {
+          _ when scanned.isEmpty => 'No MP3 files found in these folders.',
+          (added: 0, removed: 0) => 'Library is up to date.',
+          (:final added, :final removed) =>
+            [
+                  if (added > 0) 'added ${_songs(added)}',
+                  if (removed > 0) 'removed ${_songs(removed)}',
+                ]
+                .join(', ')
+                .replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase()),
+        },
+      );
+    } catch (error) {
+      state = state.copyWith(isScanning: false, message: 'Scan failed: $error');
+    }
   }
+
+  static String _songs(int count) => '$count ${count == 1 ? 'song' : 'songs'}';
 }

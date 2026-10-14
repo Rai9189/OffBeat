@@ -8,8 +8,8 @@ import '../models/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../widgets/mini_player.dart';
-import 'now_playing_screen.dart';
 import '../widgets/song_tile.dart';
+import 'now_playing_screen.dart';
 
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
@@ -37,7 +37,8 @@ class LibraryScreen extends ConsumerWidget {
         );
     });
 
-    final hasSongs = library.songs.isNotEmpty;
+    final songs = ref.watch(songsProvider).value ?? const <Song>[];
+    final hasSongs = songs.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
@@ -68,7 +69,7 @@ class LibraryScreen extends ConsumerWidget {
             : null,
       ),
       body: hasSongs
-          ? _SongList(songs: library.songs)
+          ? _SongList(songs: songs)
           : _EmptyLibrary(isScanning: library.isScanning),
       bottomNavigationBar: hasSongs
           ? MiniPlayer(

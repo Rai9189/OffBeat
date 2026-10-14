@@ -52,11 +52,11 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Plays [songs] as the queue, starting at [index].
   ///
-  /// When the same list is already loaded, it only jumps to [index].
+  /// When the same songs are already loaded, it only jumps to [index].
   Future<void> playQueue(List<Song> songs, int index) async {
     if (songs.isEmpty || index < 0 || index >= songs.length) return;
 
-    if (!identical(songs, _queue)) {
+    if (!_sameSongs(songs, _queue)) {
       _queue = songs;
       queue.add([for (final song in songs) _toMediaItem(song)]);
       await _player.setAudioSources([
@@ -184,6 +184,15 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         },
       ),
     );
+  }
+
+  static bool _sameSongs(List<Song> a, List<Song> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].path != b[i].path) return false;
+    }
+    return true;
   }
 
   /// What the notification and lock screen show for [song].
