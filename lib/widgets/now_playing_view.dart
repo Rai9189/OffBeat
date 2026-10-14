@@ -6,6 +6,7 @@ import '../providers/database_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import 'cover_art.dart';
+import 'lyrics_view.dart';
 import 'player_controls.dart';
 import 'seek_bar.dart';
 import 'sleep_timer_button.dart';
@@ -13,11 +14,19 @@ import 'song_actions.dart';
 
 /// Big cover, title, seek bar and all controls. Used full-screen on phones
 /// and as the right-hand panel on wide windows.
-class NowPlayingView extends ConsumerWidget {
+class NowPlayingView extends ConsumerStatefulWidget {
   const NowPlayingView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NowPlayingView> createState() => _NowPlayingViewState();
+}
+
+class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
+  /// Show lyrics instead of the cover (only when the song has a .lrc file).
+  bool _showLyrics = false;
+
+  @override
+  Widget build(BuildContext context) {
     final song = ref.watch(currentSongProvider).value;
     if (song == null) {
       return Center(
@@ -32,6 +41,7 @@ class NowPlayingView extends ConsumerWidget {
     final position = ref.watch(positionProvider).value ?? Duration.zero;
     final duration = ref.watch(durationProvider).value ?? song.duration;
     final textTheme = Theme.of(context).textTheme;
+    final lyrics = ref.watch(lyricsProvider(song.path)).value ?? const [];
 
     return Center(
       child: ConstrainedBox(
@@ -41,15 +51,17 @@ class NowPlayingView extends ConsumerWidget {
           child: Column(
             children: [
               Expanded(
-                child: Center(
-                  child: Hero(
-                    tag: nowPlayingCoverTag,
-                    child: CoverArt(
-                      coverPath: song.coverPath,
-                      borderRadius: 16,
-                    ),
-                  ),
-                ),
+                child: _showLyrics && lyrics.isNotEmpty
+                    ? LyricsView(key: ValueKey(song.path), lines: lyrics)
+                    : Center(
+                        child: Hero(
+                          tag: nowPlayingCoverTag,
+                          child: CoverArt(
+                            coverPath: song.coverPath,
+                            borderRadius: 16,
+                          ),
+                        ),
+                      ),
               ),
               const SizedBox(height: 24),
               Text(
@@ -69,7 +81,16 @@ class NowPlayingView extends ConsumerWidget {
                   color: context.colors.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 16),
+              if (lyrics.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () => setState(() => _showLyrics = !_showLyrics),
+                  icon: Icon(
+                    _showLyrics ? Icons.album_outlined : Icons.lyrics_outlined,
+                  ),
+                  label: Text(_showLyrics ? 'Show cover' : 'Show lyrics'),
+                )
+              else
+                const SizedBox(height: 16),
               SeekBar(
                 position: position,
                 duration: duration ?? Duration.zero,

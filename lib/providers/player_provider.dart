@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../core/utils/lrc_parser.dart';
 import '../models/repeat_mode.dart';
 import '../models/song.dart';
 import '../services/audio_handler.dart';
+import '../services/lyrics_loader.dart';
 
 /// The app-wide audio handler. It is created once in `main.dart` (through
 /// audio_service on Android) and passed in with `overrideWithValue`.
@@ -37,4 +39,9 @@ final shuffleProvider = StreamProvider<bool>(
 
 final repeatModeProvider = StreamProvider<PlayerRepeatMode>(
   (ref) => ref.watch(audioHandlerProvider).repeatModeStream,
+);
+
+/// Synced lyrics for a song (from a matching .lrc file); empty when none.
+final lyricsProvider = FutureProvider.family<List<LyricLine>, String>(
+  (ref, songPath) => loadLyrics(songPath),
 );
