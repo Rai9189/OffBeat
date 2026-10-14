@@ -8,6 +8,7 @@ import '../providers/player_provider.dart';
 import 'cover_art.dart';
 import 'player_controls.dart';
 import 'seek_bar.dart';
+import 'sleep_timer_button.dart';
 import 'song_actions.dart';
 
 /// Big cover, title, seek bar and all controls. Used full-screen on phones
@@ -84,7 +85,7 @@ class NowPlayingView extends ConsumerWidget {
   }
 }
 
-/// "Add to playlist" and heart buttons for the current song.
+/// Sleep timer, "add to playlist" and heart buttons for the current song.
 class NowPlayingActions extends ConsumerWidget {
   const NowPlayingActions({super.key});
 
@@ -97,6 +98,7 @@ class NowPlayingActions extends ConsumerWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        const SleepTimerButton(),
         IconButton(
           tooltip: 'Add to playlist',
           icon: const Icon(Icons.playlist_add),
