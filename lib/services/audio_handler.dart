@@ -186,12 +186,14 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     );
   }
 
+  /// What the notification and lock screen show for [song].
   static MediaItem _toMediaItem(Song song) => MediaItem(
     id: song.path,
     title: song.title,
     artist: song.artist,
     album: song.album,
     duration: song.duration,
+    artUri: song.coverPath == null ? null : Uri.file(song.coverPath!),
   );
 
   static PlayerRepeatMode _toRepeatMode(LoopMode mode) => switch (mode) {
