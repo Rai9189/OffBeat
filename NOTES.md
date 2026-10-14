@@ -40,7 +40,6 @@ Gradle cache in `E:\dev\gradle`, pub cache in `E:\dev\pub-cache`.
 
 Known limits (fixed in later weeks):
 - Folders are not remembered yet; scan again after restarting the app (week 6).
-- Music stops when the app goes to the background (week 5).
 
 ## Week 3 · Metadata & main UI
 
@@ -60,6 +59,21 @@ Known limits (fixed in later weeks):
 - [x] Broken/deleted files are skipped (`maxSkipsOnError: 3`) with a snackbar
 - [x] Empty queue / invalid index ignored; Next on the last song does nothing
       unless repeat all is on
+
+## Week 5 · Background & notification
+
+- [x] Android: `AudioService` + `MediaButtonReceiver` in the manifest,
+      `FOREGROUND_SERVICE(_MEDIA_PLAYBACK)` + `WAKE_LOCK`,
+      `MainActivity` extends `AudioServiceActivity`
+- [x] `OffBeatAudioHandler` extends `BaseAudioHandler`: notification, lock
+      screen and headset buttons call the same code as the app
+- [x] Notification shows title, artist, album and cover
+- [x] `audio_session` (music): pause on calls / unplugged headphones
+- [x] `androidStopForegroundOnPause: false` so resuming from the notification
+      or a headset never hits Android 12+ background start limits
+- [x] Windows: same handler without audio_service (not supported there);
+      keyboard media keys come with the shortcuts in week 7
+- If Android still kills playback: turn off battery optimization for OffBeat
 
 ## Handy commands
 
