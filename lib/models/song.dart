@@ -1,20 +1,33 @@
 import 'package:path/path.dart' as p;
 
 /// One MP3 file in the library.
-///
-/// For now the title comes from the file name. Week 3 adds ID3 tags
-/// (artist, album, duration, cover).
 class Song {
-  const Song({required this.path, required this.title});
+  const Song({
+    required this.path,
+    required this.title,
+    this.artist = unknownArtist,
+    this.album,
+    this.duration,
+    this.coverPath,
+  });
 
+  /// Song with only the file name as title, used when the file has no tags.
   factory Song.fromPath(String path) {
     return Song(path: path, title: p.basenameWithoutExtension(path));
   }
+
+  static const unknownArtist = 'Unknown artist';
 
   /// Absolute path to the file. Also used as the song's unique id.
   final String path;
 
   final String title;
+  final String artist;
+  final String? album;
+  final Duration? duration;
+
+  /// Cover image saved in the app cache, or null when the file has none.
+  final String? coverPath;
 
   /// Name of the folder the file is in, e.g. `Download`.
   String get folderName => p.basename(p.dirname(path));

@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offbeat/models/song.dart';
 import 'package:offbeat/services/library_scanner.dart';
 import 'package:path/path.dart' as p;
 
@@ -17,6 +20,39 @@ void main() {
 
   void touch(String relativePath) {
     File(p.join(root.path, relativePath)).createSync(recursive: true);
+  }
+
+  /// Writes a minimal ID3v2.3 tag (no audio) with the given text frames.
+  String writeTagged(String relativePath, Map<String, String> frames) {
+    final body = BytesBuilder();
+    frames.forEach((id, text) {
+      final data = [0, ...latin1.encode(text)]; // 0 = ISO-8859-1
+      body
+        ..add(ascii.encode(id))
+        ..add([
+          (data.length >> 24) & 0xff,
+          (data.length >> 16) & 0xff,
+          (data.length >> 8) & 0xff,
+          data.length & 0xff,
+        ])
+        ..add([0, 0])
+        ..add(data);
+    });
+    final size = body.length;
+    final file = File(p.join(root.path, relativePath))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([
+        ...ascii.encode('ID3'),
+        3,
+        0,
+        0,
+        (size >> 21) & 0x7f,
+        (size >> 14) & 0x7f,
+        (size >> 7) & 0x7f,
+        size & 0x7f,
+        ...body.takeBytes(),
+      ]);
+    return file.path;
   }
 
   test('finds mp3 files in subfolders, sorted by title', () {
@@ -68,5 +104,29 @@ void main() {
     final songs = LibraryScanner.scanSync([root.path]);
 
     expect(songs.single.folderName, 'Download');
+  });
+
+  test('reads title, artist and album from ID3 tags', () {
+    final path = writeTagged('tagged.mp3', {
+      'TIT2': 'Real Title',
+      'TPE1': 'Some Artist',
+      'TALB': 'Some Album',
+    });
+
+    final song = LibraryScanner.readSong(path);
+
+    expect(song.title, 'Real Title');
+    expect(song.artist, 'Some Artist');
+    expect(song.album, 'Some Album');
+  });
+
+  test('falls back to file name and unknown artist without tags', () {
+    touch('No Tags Here.mp3');
+
+    final song = LibraryScanner.readSong(p.join(root.path, 'No Tags Here.mp3'));
+
+    expect(song.title, 'No Tags Here');
+    expect(song.artist, Song.unknownArtist);
+    expect(song.album, isNull);
   });
 }

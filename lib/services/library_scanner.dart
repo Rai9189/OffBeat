@@ -1,11 +1,12 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/song.dart';
 
-/// Finds MP3 files inside the chosen music folders.
+/// Finds MP3 files inside the chosen music folders and reads their tags.
 class LibraryScanner {
   const LibraryScanner();
 
@@ -24,9 +25,33 @@ class LibraryScanner {
       _collect(Directory(folder), paths);
     }
 
-    final songs = paths.map(Song.fromPath).toList()
+    final songs = paths.map(readSong).toList()
       ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
     return songs;
+  }
+
+  /// Reads the ID3 tags of one file. Missing tags fall back to the file
+  /// name (title) and "Unknown artist".
+  static Song readSong(String path) {
+    final fallback = Song.fromPath(path);
+    try {
+      final tags = readMetadata(File(path));
+      return Song(
+        path: path,
+        title: _clean(tags.title) ?? fallback.title,
+        artist: _clean(tags.artist) ?? Song.unknownArtist,
+        album: _clean(tags.album),
+        duration: tags.duration,
+      );
+    } catch (_) {
+      // Broken or untagged file: still list it, playback decides later.
+      return fallback;
+    }
+  }
+
+  static String? _clean(String? value) {
+    final trimmed = value?.replaceAll('\u0000', '').trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
 
   static void _collect(Directory dir, Set<String> paths) {
