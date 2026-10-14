@@ -31,7 +31,7 @@ class _SeekBarState extends State<SeekBar> {
     final value = (_dragValue ?? widget.position.inMilliseconds.toDouble())
         .clamp(0.0, max > 0 ? max : 0.0);
     final timeStyle = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: OffBeatColors.textSecondary);
+        ?.copyWith(color: context.colors.onSurfaceVariant);
 
     return Column(
       mainAxisSize: MainAxisSize.min,

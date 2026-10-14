@@ -66,15 +66,15 @@ class _PlaylistTile extends ConsumerWidget {
     final count = playlist.songCount;
 
     return ListTile(
-      leading: const CircleAvatar(
-        backgroundColor: OffBeatColors.surface,
-        foregroundColor: OffBeatColors.accent,
-        child: Icon(Icons.queue_music),
+      leading: CircleAvatar(
+        backgroundColor: context.colors.surfaceContainer,
+        foregroundColor: context.colors.primary,
+        child: const Icon(Icons.queue_music),
       ),
       title: Text(playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         '$count ${count == 1 ? 'song' : 'songs'}',
-        style: const TextStyle(color: OffBeatColors.textSecondary),
+        style: TextStyle(color: context.colors.onSurfaceVariant),
       ),
       onTap: () =>
           Navigator.of(context).push(PlaylistDetailScreen.route(playlist.id)),

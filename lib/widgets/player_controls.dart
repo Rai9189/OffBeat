@@ -35,8 +35,8 @@ class PlayerControls extends ConsumerWidget {
           tooltip: isPlaying ? 'Pause' : 'Play',
           iconSize: 40,
           style: IconButton.styleFrom(
-            backgroundColor: OffBeatColors.accent,
-            foregroundColor: OffBeatColors.ink,
+            backgroundColor: context.colors.primary,
+            foregroundColor: context.colors.onPrimary,
           ),
           icon: Icon(
             isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
@@ -65,7 +65,7 @@ class _ShuffleButton extends ConsumerWidget {
     return IconButton(
       tooltip: enabled ? 'Shuffle on' : 'Shuffle off',
       icon: const Icon(Icons.shuffle_rounded),
-      color: enabled ? OffBeatColors.accent : OffBeatColors.textSecondary,
+      color: enabled ? context.colors.primary : context.colors.onSurfaceVariant,
       onPressed: ref.read(audioHandlerProvider).toggleShuffle,
     );
   }
@@ -86,8 +86,8 @@ class _RepeatButton extends ConsumerWidget {
       tooltip: tooltip,
       icon: Icon(icon),
       color: mode == PlayerRepeatMode.off
-          ? OffBeatColors.textSecondary
-          : OffBeatColors.accent,
+          ? context.colors.onSurfaceVariant
+          : context.colors.primary,
       onPressed: ref.read(audioHandlerProvider).cycleRepeatMode,
     );
   }

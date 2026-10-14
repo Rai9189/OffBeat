@@ -27,7 +27,7 @@ class MiniPlayer extends ConsumerWidget {
         : 0.0;
 
     return Material(
-      color: OffBeatColors.surface,
+      color: context.colors.surfaceContainer,
       child: SafeArea(
         top: false,
         child: InkWell(
@@ -66,7 +66,9 @@ class MiniPlayer extends ConsumerWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: OffBeatColors.textSecondary),
+                                ?.copyWith(
+                                  color: context.colors.onSurfaceVariant,
+                                ),
                           ),
                         ],
                       ),

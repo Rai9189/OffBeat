@@ -39,7 +39,7 @@ class SongTile extends StatelessWidget {
 
     return ListTile(
       selected: isCurrent,
-      selectedColor: OffBeatColors.accent,
+      selectedColor: context.colors.primary,
       onTap: onTap,
       onLongPress: onLongPress,
       contentPadding: const EdgeInsets.only(left: 16, right: 4),
@@ -49,15 +49,15 @@ class SongTile extends StatelessWidget {
         subtitle,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: OffBeatColors.textSecondary),
+        style: TextStyle(color: context.colors.onSurfaceVariant),
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (isCurrent)
-            const Padding(
-              padding: EdgeInsets.only(right: 4),
-              child: Icon(Icons.equalizer, color: OffBeatColors.accent),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Icon(Icons.equalizer, color: context.colors.primary),
             ),
           if (onToggleFavorite != null)
             IconButton(
@@ -67,8 +67,8 @@ class SongTile extends StatelessWidget {
               icon: Icon(
                 song.isFavorite ? Icons.favorite : Icons.favorite_border,
                 color: song.isFavorite
-                    ? OffBeatColors.accent
-                    : OffBeatColors.textSecondary,
+                    ? context.colors.primary
+                    : context.colors.onSurfaceVariant,
               ),
               onPressed: onToggleFavorite,
             ),

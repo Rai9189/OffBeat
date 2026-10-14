@@ -99,7 +99,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                   key: ValueKey(song.path),
                   direction: DismissDirection.endToStart,
                   background: Container(
-                    color: OffBeatColors.surface,
+                    color: context.colors.surfaceContainer,
                     alignment: Alignment.centerRight,
                     padding: const EdgeInsets.only(right: 24),
                     child: const Icon(Icons.remove_circle_outline),

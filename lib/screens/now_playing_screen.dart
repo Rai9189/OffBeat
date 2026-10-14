@@ -82,7 +82,7 @@ class NowPlayingScreen extends ConsumerWidget {
                           textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.bodyLarge?.copyWith(
-                            color: OffBeatColors.textSecondary,
+                            color: context.colors.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -114,7 +114,7 @@ class _FavoriteButton extends ConsumerWidget {
     return IconButton(
       tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
       icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border),
-      color: isFavorite ? OffBeatColors.accent : null,
+      color: isFavorite ? context.colors.primary : null,
       onPressed: () =>
           ref.read(songRepositoryProvider).setFavorite(path, !isFavorite),
     );

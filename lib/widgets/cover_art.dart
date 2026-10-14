@@ -35,7 +35,7 @@ class CoverArt extends StatelessWidget {
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
 
     final Widget image = coverPath == null
-        ? _placeholder(side)
+        ? _placeholder(context, side)
         : Image.file(
             File(coverPath!),
             width: side,
@@ -44,7 +44,7 @@ class CoverArt extends StatelessWidget {
             // Decode at display size so long lists stay light on memory.
             cacheWidth: (side * pixelRatio).round(),
             gaplessPlayback: true,
-            errorBuilder: (_, _, _) => _placeholder(side),
+            errorBuilder: (_, _, _) => _placeholder(context, side),
           );
 
     return ClipRRect(
@@ -53,9 +53,9 @@ class CoverArt extends StatelessWidget {
     );
   }
 
-  Widget _placeholder(double side) {
+  Widget _placeholder(BuildContext context, double side) {
     return ColoredBox(
-      color: OffBeatColors.surface,
+      color: context.colors.surfaceContainer,
       child: Padding(
         padding: EdgeInsets.all(side * 0.12),
         child: SvgPicture.asset(

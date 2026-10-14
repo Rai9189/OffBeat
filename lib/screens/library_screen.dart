@@ -147,7 +147,7 @@ class _EmptyLibrary extends ConsumerWidget {
               'or pick a folder with your MP3 files.',
               textAlign: TextAlign.center,
               style: textTheme.bodyMedium?.copyWith(
-                color: OffBeatColors.textSecondary,
+                color: context.colors.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 24),

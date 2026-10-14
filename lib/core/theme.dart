@@ -65,3 +65,11 @@ abstract final class AppTheme {
     );
   }
 }
+
+/// Short access to the current theme's colors: `context.colors.primary`.
+///
+/// Widgets use these instead of [OffBeatColors] so they also look right in
+/// the light theme.
+extension ThemeColors on BuildContext {
+  ColorScheme get colors => Theme.of(this).colorScheme;
+}
