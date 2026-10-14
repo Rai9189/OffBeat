@@ -25,7 +25,6 @@ Future<void> main() async {
 
   final audioHandler = await _initAudioHandler();
 
-  // Later: initialize the database (week 6) here.
   runApp(
     ProviderScope(
       overrides: [audioHandlerProvider.overrideWithValue(audioHandler)],
