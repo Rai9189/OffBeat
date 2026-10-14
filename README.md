@@ -1,17 +1,38 @@
-# offbeat
+# OffBeat
 
-Offline MP3 player for Android and Windows.
+Offline MP3 player for Android and Windows, built with Flutter.
 
-## Getting Started
+No account, no streaming, no internet. OffBeat plays the MP3 files that are
+already on your device.
 
-This project is a starting point for a Flutter application.
+## Run
 
-A few resources to get you started if this is your first Flutter project:
+```bash
+flutter pub get
+flutter run            # pick your phone or "Windows" as the device
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Test
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+flutter analyze
+flutter test
+```
+
+## Project layout
+
+```
+lib/
+├── main.dart           # entry point (ProviderScope)
+├── app.dart            # MaterialApp, theme, home screen
+├── core/               # theme colors + small helpers
+├── models/             # Song, Playlist
+├── services/           # audio handler, library scanner, storage (drift)
+├── providers/          # Riverpod state the UI listens to
+├── screens/            # full pages
+└── widgets/            # reusable UI pieces
+assets/logo/            # app logo
+```
+
+Rule of thumb: screens and widgets never call the audio player or the
+database directly. They go through providers.
