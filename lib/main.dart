@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
@@ -16,6 +17,11 @@ Future<void> main() async {
   // just_audio has no Windows support of its own; media_kit provides it.
   // Android keeps using just_audio's built-in player.
   JustAudioMediaKit.ensureInitialized(linux: false, windows: true);
+
+  // Tell the OS we play music. just_audio then pauses automatically for
+  // phone calls and when headphones are unplugged, and resumes after a call.
+  final session = await AudioSession.instance;
+  await session.configure(const AudioSessionConfiguration.music());
 
   final audioHandler = await _initAudioHandler();
 
