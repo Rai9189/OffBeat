@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/theme.dart';
-import 'screens/library_screen.dart';
+import 'screens/home_screen.dart';
 
 class OffBeatApp extends StatelessWidget {
   const OffBeatApp({super.key});
@@ -12,7 +12,7 @@ class OffBeatApp extends StatelessWidget {
       title: 'OffBeat',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark(),
-      home: const LibraryScreen(),
+      home: const HomeScreen(),
     );
   }
 }

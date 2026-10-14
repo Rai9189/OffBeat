@@ -1,42 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:just_audio/just_audio.dart';
 
 import '../core/theme.dart';
 import '../models/song.dart';
 import '../providers/library_provider.dart';
-import '../providers/player_provider.dart';
-import '../widgets/mini_player.dart';
-import '../widgets/song_tile.dart';
-import 'now_playing_screen.dart';
+import '../widgets/song_list.dart';
 
+/// All songs, or a welcome screen when the library is still empty.
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(libraryProvider);
-
-    ref.listen(libraryProvider.select((s) => s.message), (_, message) {
-      if (message == null) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(message)));
-    });
-
-    ref.listen(failedSongProvider, (_, failed) {
-      final song = failed.value;
-      if (song == null) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text("Skipped \"${song.title}\": can't play this file"),
-          ),
-        );
-    });
-
     final songs = ref.watch(songsProvider).value ?? const <Song>[];
     final hasSongs = songs.isNotEmpty;
 
@@ -44,7 +21,7 @@ class LibraryScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('OffBeat'),
         actions: [
-          if (hasSongs) ...[
+          if (hasSongs)
             IconButton(
               tooltip: 'Rescan folders',
               icon: const Icon(Icons.refresh),
@@ -52,14 +29,6 @@ class LibraryScreen extends ConsumerWidget {
                   ? null
                   : () => ref.read(libraryProvider.notifier).rescan(),
             ),
-            IconButton(
-              tooltip: 'Add folder',
-              icon: const Icon(Icons.create_new_folder_outlined),
-              onPressed: library.isScanning
-                  ? null
-                  : () => ref.read(libraryProvider.notifier).addFolder(),
-            ),
-          ],
         ],
         bottom: library.isScanning
             ? const PreferredSize(
@@ -69,50 +38,9 @@ class LibraryScreen extends ConsumerWidget {
             : null,
       ),
       body: hasSongs
-          ? _SongList(songs: songs)
+          ? SongList(songs: songs)
           : _EmptyLibrary(isScanning: library.isScanning),
-      bottomNavigationBar: hasSongs
-          ? MiniPlayer(
-              onTap: () => Navigator.of(context).push(NowPlayingScreen.route()),
-            )
-          : null,
     );
-  }
-}
-
-class _SongList extends ConsumerWidget {
-  const _SongList({required this.songs});
-
-  final List<Song> songs;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final currentSong = ref.watch(currentSongProvider).value;
-
-    return ListView.builder(
-      itemCount: songs.length,
-      itemBuilder: (context, index) {
-        final song = songs[index];
-        return SongTile(
-          song: song,
-          isCurrent: song == currentSong,
-          onTap: () => _play(context, ref, index),
-        );
-      },
-    );
-  }
-
-  Future<void> _play(BuildContext context, WidgetRef ref, int index) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await ref.read(audioHandlerProvider).playQueue(songs, index);
-    } on PlayerException {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text("Can't play ${songs[index].title}")),
-        );
-    }
   }
 }
 
