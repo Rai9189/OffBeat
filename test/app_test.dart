@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/app.dart';
 import 'package:offbeat/providers/database_provider.dart';
+import 'package:offbeat/providers/playback_memory_provider.dart';
 import 'package:offbeat/services/storage/database.dart';
 
 void main() {
@@ -12,7 +13,11 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          // Needs the real audio player; not available in widget tests.
+          playbackMemoryProvider.overrideWithValue(null),
+        ],
         child: const OffBeatApp(),
       ),
     );

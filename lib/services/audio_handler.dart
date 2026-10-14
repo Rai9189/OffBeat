@@ -50,22 +50,46 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     (index) => index != null && index < _queue.length ? _queue[index] : null,
   );
 
+  /// The song that is loaded right now (playing or paused).
+  Song? get currentSong {
+    final index = _player.currentIndex;
+    return index != null && index < _queue.length ? _queue[index] : null;
+  }
+
+  Duration get position => _player.position;
+  bool get playing => _player.playing;
+  bool get shuffleEnabled => _player.shuffleModeEnabled;
+  PlayerRepeatMode get repeatMode => _toRepeatMode(_player.loopMode);
+
   /// Plays [songs] as the queue, starting at [index].
   ///
   /// When the same songs are already loaded, it only jumps to [index].
   Future<void> playQueue(List<Song> songs, int index) async {
     if (songs.isEmpty || index < 0 || index >= songs.length) return;
 
-    if (!_sameSongs(songs, _queue)) {
-      _queue = songs;
-      queue.add([for (final song in songs) _toMediaItem(song)]);
-      await _player.setAudioSources([
-        for (final song in songs) AudioSource.file(song.path, tag: song),
-      ], initialIndex: index);
-    } else {
+    if (_sameSongs(songs, _queue)) {
       await _player.seek(Duration.zero, index: index);
+    } else {
+      await loadQueue(songs, index);
     }
     await play();
+  }
+
+  /// Loads [songs] as the queue at [index] and [position] without playing,
+  /// e.g. to continue where the user left off.
+  Future<void> loadQueue(
+    List<Song> songs,
+    int index, {
+    Duration position = Duration.zero,
+  }) async {
+    if (songs.isEmpty || index < 0 || index >= songs.length) return;
+    _queue = songs;
+    queue.add([for (final song in songs) _toMediaItem(song)]);
+    await _player.setAudioSources(
+      [for (final song in songs) AudioSource.file(song.path, tag: song)],
+      initialIndex: index,
+      initialPosition: position,
+    );
   }
 
   @override

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/library_provider.dart';
+import '../providers/playback_memory_provider.dart';
 import '../providers/player_provider.dart';
 import '../widgets/mini_player.dart';
 import 'favorites_screen.dart';
@@ -50,6 +51,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(playbackMemoryProvider);
     _listenForMessages();
 
     return Scaffold(
