@@ -7,6 +7,8 @@ import '../core/theme.dart';
 import '../models/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
+import '../widgets/player_controls.dart';
+import '../widgets/seek_bar.dart';
 
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
@@ -55,6 +57,7 @@ class LibraryScreen extends ConsumerWidget {
       body: hasSongs
           ? _SongList(songs: library.songs)
           : _EmptyLibrary(isScanning: library.isScanning),
+      bottomNavigationBar: hasSongs ? const _PlayerPanel() : null,
     );
   }
 }
@@ -153,6 +156,49 @@ class _EmptyLibrary extends ConsumerWidget {
               label: const Text('Choose music folder'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Simple player at the bottom of the screen. Becomes the mini player and
+/// the Now Playing screen in week 3.
+class _PlayerPanel extends ConsumerWidget {
+  const _PlayerPanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final song = ref.watch(currentSongProvider).value;
+    if (song == null) return const SizedBox.shrink();
+
+    final handler = ref.watch(audioHandlerProvider);
+    final position = ref.watch(positionProvider).value ?? Duration.zero;
+    final duration = ref.watch(durationProvider).value ?? Duration.zero;
+
+    return Material(
+      color: OffBeatColors.surface,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                song.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              SeekBar(
+                position: position,
+                duration: duration,
+                onSeek: handler.seek,
+              ),
+              const PlayerControls(),
+            ],
+          ),
         ),
       ),
     );
