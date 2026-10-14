@@ -3,25 +3,95 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/theme.dart';
-import '../models/song.dart';
+import '../core/utils/song_filter.dart';
 import '../providers/library_provider.dart';
 import '../widgets/song_list.dart';
 
-/// All songs, or a welcome screen when the library is still empty.
-class LibraryScreen extends ConsumerWidget {
+/// All songs with search and sort, or a welcome screen when the library is
+/// still empty.
+class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LibraryScreen> createState() => LibraryScreenState();
+}
+
+class LibraryScreenState extends ConsumerState<LibraryScreen> {
+  final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
+  bool _searching = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  /// Opens the search field and focuses it (also used by Ctrl+F).
+  void startSearch() {
+    setState(() => _searching = true);
+    _searchFocus.requestFocus();
+  }
+
+  void _stopSearch() {
+    _searchController.clear();
+    ref.read(librarySearchProvider.notifier).set('');
+    setState(() => _searching = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final library = ref.watch(libraryProvider);
-    final songs = ref.watch(songsProvider).value ?? const <Song>[];
-    final hasSongs = songs.isNotEmpty;
+    final hasSongs = ref.watch(
+      songsProvider.select((songs) => songs.value?.isNotEmpty ?? false),
+    );
+    final visibleSongs = ref.watch(visibleSongsProvider);
+    final sort = ref.watch(librarySortProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('OffBeat'),
+        leading: _searching
+            ? IconButton(
+                tooltip: 'Close search',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: _stopSearch,
+              )
+            : null,
+        title: _searching
+            ? TextField(
+                controller: _searchController,
+                focusNode: _searchFocus,
+                decoration: const InputDecoration(
+                  hintText: 'Search title or artist',
+                  border: InputBorder.none,
+                ),
+                onChanged: ref.read(librarySearchProvider.notifier).set,
+              )
+            : const Text('OffBeat'),
         actions: [
+          if (hasSongs && !_searching)
+            IconButton(
+              tooltip: 'Search',
+              icon: const Icon(Icons.search),
+              onPressed: startSearch,
+            ),
           if (hasSongs)
+            PopupMenuButton<SongSort>(
+              tooltip: 'Sort',
+              icon: const Icon(Icons.sort),
+              initialValue: sort,
+              onSelected: ref.read(librarySortProvider.notifier).set,
+              itemBuilder: (context) => [
+                for (final option in SongSort.values)
+                  CheckedPopupMenuItem(
+                    value: option,
+                    checked: option == sort,
+                    child: Text(option.label),
+                  ),
+              ],
+            ),
+          if (hasSongs && !_searching)
             IconButton(
               tooltip: 'Rescan folders',
               icon: const Icon(Icons.refresh),
@@ -38,7 +108,7 @@ class LibraryScreen extends ConsumerWidget {
             : null,
       ),
       body: hasSongs
-          ? SongList(songs: songs)
+          ? SongList(songs: visibleSongs, emptyText: 'No songs match.')
           : _EmptyLibrary(isScanning: library.isScanning),
     );
   }

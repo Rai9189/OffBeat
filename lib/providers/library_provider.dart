@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/utils/song_filter.dart';
 import '../models/song.dart';
 import '../services/audio_permission.dart';
 import '../services/library_scanner.dart';
@@ -11,6 +12,39 @@ import 'database_provider.dart';
 /// Every song in the library, straight from the database.
 final songsProvider = StreamProvider<List<Song>>(
   (ref) => ref.watch(songRepositoryProvider).watchAll(),
+);
+
+/// Text typed in the library search field.
+final librarySearchProvider = NotifierProvider<LibrarySearch, String>(
+  LibrarySearch.new,
+);
+
+class LibrarySearch extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void set(String query) => state = query;
+}
+
+/// How the library is sorted.
+final librarySortProvider = NotifierProvider<LibrarySort, SongSort>(
+  LibrarySort.new,
+);
+
+class LibrarySort extends Notifier<SongSort> {
+  @override
+  SongSort build() => SongSort.title;
+
+  void set(SongSort sort) => state = sort;
+}
+
+/// The library as shown: filtered by the search text and sorted.
+final visibleSongsProvider = Provider<List<Song>>(
+  (ref) => filterAndSortSongs(
+    ref.watch(songsProvider).value ?? const [],
+    ref.watch(librarySearchProvider),
+    ref.watch(librarySortProvider),
+  ),
 );
 
 /// Songs marked with a heart.
