@@ -5,10 +5,11 @@ import 'package:just_audio/just_audio.dart';
 import '../models/song.dart';
 import '../providers/database_provider.dart';
 import '../providers/player_provider.dart';
+import 'song_actions.dart';
 import 'song_tile.dart';
 
 /// A scrollable list of songs. Tapping a song plays this list as the queue,
-/// starting at that song.
+/// starting at that song; long-press opens more actions.
 class SongList extends ConsumerWidget {
   const SongList({super.key, required this.songs, this.emptyText});
 
@@ -38,6 +39,7 @@ class SongList extends ConsumerWidget {
           song: song,
           isCurrent: song == currentSong,
           onTap: () => playSongs(context, ref, songs, index),
+          onLongPress: () => showSongActions(context, ref, song),
           onToggleFavorite: () => ref
               .read(songRepositoryProvider)
               .setFavorite(song.path, !song.isFavorite),

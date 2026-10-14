@@ -8,6 +8,7 @@ import '../providers/player_provider.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/player_controls.dart';
 import '../widgets/seek_bar.dart';
+import '../widgets/song_actions.dart';
 
 /// Full-screen player: big cover, title, seek bar and all controls.
 class NowPlayingScreen extends ConsumerWidget {
@@ -37,7 +38,16 @@ class NowPlayingScreen extends ConsumerWidget {
         ),
         title: const Text('Now Playing'),
         centerTitle: true,
-        actions: [if (song != null) _FavoriteButton(path: song.path)],
+        actions: [
+          if (song != null) ...[
+            IconButton(
+              tooltip: 'Add to playlist',
+              icon: const Icon(Icons.playlist_add),
+              onPressed: () => showAddToPlaylist(context, ref, song),
+            ),
+            _FavoriteButton(path: song.path),
+          ],
+        ],
       ),
       body: song == null
           ? const Center(child: Text('Nothing is playing'))
