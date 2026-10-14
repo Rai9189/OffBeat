@@ -56,9 +56,19 @@ class OffBeatAudioHandler {
     if (_player.hasNext) await _player.seekToNext();
   }
 
+  /// Like most music players: after the first 3 seconds, Previous goes back
+  /// to the start of the song; otherwise it goes to the previous song.
   Future<void> previous() async {
-    if (_player.hasPrevious) await _player.seekToPrevious();
+    if (restartsOnPrevious(_player.position) || !_player.hasPrevious) {
+      await _player.seek(Duration.zero);
+    } else {
+      await _player.seekToPrevious();
+    }
   }
 
   Future<void> dispose() => _player.dispose();
 }
+
+/// Whether pressing Previous at [position] restarts the current song.
+bool restartsOnPrevious(Duration position) =>
+    position > const Duration(seconds: 3);
