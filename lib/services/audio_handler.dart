@@ -40,6 +40,8 @@ class OffBeatAudioHandler {
   ///
   /// When the same list is already loaded, it only jumps to [index].
   Future<void> playQueue(List<Song> songs, int index) async {
+    if (songs.isEmpty || index < 0 || index >= songs.length) return;
+
     if (!identical(songs, _queue)) {
       _queue = songs;
       await _player.setAudioSources([
@@ -58,6 +60,8 @@ class OffBeatAudioHandler {
 
   Future<void> seek(Duration position) => _player.seek(position);
 
+  /// Goes to the next song. On the last song (with repeat off) nothing
+  /// happens; with repeat all, it wraps around to the first song.
   Future<void> next() async {
     if (_player.hasNext) await _player.seekToNext();
   }
