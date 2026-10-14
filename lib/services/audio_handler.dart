@@ -1,20 +1,34 @@
+import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/repeat_mode.dart';
 import '../models/song.dart';
 
-/// Wraps the audio player and its queue.
+/// The app's single audio player and its queue.
 ///
+/// It is an audio_service handler: on Android the system notification, lock
+/// screen and headset buttons call the same methods as the app's buttons.
 /// Screens never talk to just_audio directly; they go through
-/// `player_provider.dart`, which uses this class. In week 5 this becomes an
-/// audio_service handler so playback keeps running in the background.
-class OffBeatAudioHandler {
+/// `player_provider.dart`, which uses this class.
+class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
+  OffBeatAudioHandler() {
+    // Keep the system's view of the player (notification, lock screen) in
+    // sync with just_audio.
+    _player.playbackEventStream.listen(
+      (_) => _broadcastState(),
+      onError: (Object _) => _broadcastState(),
+    );
+    _player.playingStream.listen((_) => _broadcastState());
+    _player.shuffleModeEnabledStream.listen((_) => _broadcastState());
+    _player.loopModeStream.listen((_) => _broadcastState());
+  }
+
   /// When a file can't be played, skip to the next one (up to 3 in a row)
   /// instead of stopping.
   final AudioPlayer _player = AudioPlayer(maxSkipsOnError: 3);
   List<Song> _queue = const [];
 
-  List<Song> get queue => _queue;
+  List<Song> get songs => _queue;
 
   /// Songs that failed to play (broken or deleted files).
   Stream<Song> get failedSongStream => _player.errorStream
@@ -44,37 +58,71 @@ class OffBeatAudioHandler {
 
     if (!identical(songs, _queue)) {
       _queue = songs;
+      queue.add([for (final song in songs) _toMediaItem(song)]);
       await _player.setAudioSources([
         for (final song in songs) AudioSource.file(song.path, tag: song),
       ], initialIndex: index);
     } else {
       await _player.seek(Duration.zero, index: index);
     }
-    // play() only completes when playback stops, so don't await it.
+    await play();
+  }
+
+  @override
+  Future<void> play() async {
+    // just_audio's play() only completes when playback stops, so don't
+    // await it.
     _player.play();
   }
 
-  void play() => _player.play();
-
+  @override
   Future<void> pause() => _player.pause();
 
+  @override
+  Future<void> stop() async {
+    await _player.stop();
+    await super.stop();
+  }
+
+  @override
   Future<void> seek(Duration position) => _player.seek(position);
 
   /// Goes to the next song. On the last song (with repeat off) nothing
   /// happens; with repeat all, it wraps around to the first song.
-  Future<void> next() async {
+  @override
+  Future<void> skipToNext() async {
     if (_player.hasNext) await _player.seekToNext();
   }
 
   /// Like most music players: after the first 3 seconds, Previous goes back
   /// to the start of the song; otherwise it goes to the previous song.
-  Future<void> previous() async {
+  @override
+  Future<void> skipToPrevious() async {
     if (restartsOnPrevious(_player.position) || !_player.hasPrevious) {
       await _player.seek(Duration.zero);
     } else {
       await _player.seekToPrevious();
     }
   }
+
+  @override
+  Future<void> skipToQueueItem(int index) async {
+    if (index < 0 || index >= _queue.length) return;
+    await _player.seek(Duration.zero, index: index);
+  }
+
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) =>
+      setShuffle(shuffleMode != AudioServiceShuffleMode.none);
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) =>
+      setPlayerRepeatMode(switch (repeatMode) {
+        AudioServiceRepeatMode.none => PlayerRepeatMode.off,
+        AudioServiceRepeatMode.one => PlayerRepeatMode.one,
+        AudioServiceRepeatMode.all ||
+        AudioServiceRepeatMode.group => PlayerRepeatMode.all,
+      });
 
   Future<void> setShuffle(bool enabled) async {
     // Make a fresh random order each time shuffle is switched on.
@@ -84,13 +132,67 @@ class OffBeatAudioHandler {
 
   Future<void> toggleShuffle() => setShuffle(!_player.shuffleModeEnabled);
 
-  Future<void> setRepeatMode(PlayerRepeatMode mode) =>
+  Future<void> setPlayerRepeatMode(PlayerRepeatMode mode) =>
       _player.setLoopMode(_toLoopMode(mode));
 
   Future<void> cycleRepeatMode() =>
-      setRepeatMode(_toRepeatMode(_player.loopMode).next);
+      setPlayerRepeatMode(_toRepeatMode(_player.loopMode).next);
 
   Future<void> dispose() => _player.dispose();
+
+  void _broadcastState() {
+    final index = _player.currentIndex;
+    final playing = _player.playing;
+
+    if (index != null && index < _queue.length) {
+      final item = _toMediaItem(_queue[index]);
+      if (mediaItem.value?.id != item.id) mediaItem.add(item);
+    }
+
+    playbackState.add(
+      playbackState.value.copyWith(
+        controls: [
+          MediaControl.skipToPrevious,
+          if (playing) MediaControl.pause else MediaControl.play,
+          MediaControl.skipToNext,
+        ],
+        systemActions: const {
+          MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
+        },
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState: switch (_player.processingState) {
+          ProcessingState.idle => AudioProcessingState.idle,
+          ProcessingState.loading => AudioProcessingState.loading,
+          ProcessingState.buffering => AudioProcessingState.buffering,
+          ProcessingState.ready => AudioProcessingState.ready,
+          ProcessingState.completed => AudioProcessingState.completed,
+        },
+        playing: playing,
+        updatePosition: _player.position,
+        bufferedPosition: _player.bufferedPosition,
+        speed: _player.speed,
+        queueIndex: index,
+        shuffleMode: _player.shuffleModeEnabled
+            ? AudioServiceShuffleMode.all
+            : AudioServiceShuffleMode.none,
+        repeatMode: switch (_player.loopMode) {
+          LoopMode.off => AudioServiceRepeatMode.none,
+          LoopMode.one => AudioServiceRepeatMode.one,
+          LoopMode.all => AudioServiceRepeatMode.all,
+        },
+      ),
+    );
+  }
+
+  static MediaItem _toMediaItem(Song song) => MediaItem(
+    id: song.path,
+    title: song.title,
+    artist: song.artist,
+    album: song.album,
+    duration: song.duration,
+  );
 
   static PlayerRepeatMode _toRepeatMode(LoopMode mode) => switch (mode) {
     LoopMode.off => PlayerRepeatMode.off,

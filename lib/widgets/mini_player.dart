@@ -84,7 +84,7 @@ class MiniPlayer extends ConsumerWidget {
                     IconButton(
                       tooltip: 'Next',
                       icon: const Icon(Icons.skip_next_rounded),
-                      onPressed: handler.next,
+                      onPressed: handler.skipToNext,
                     ),
                   ],
                 ),

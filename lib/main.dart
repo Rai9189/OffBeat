@@ -1,16 +1,50 @@
+import 'dart:io';
+
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 
 import 'app.dart';
+import 'core/theme.dart';
+import 'providers/player_provider.dart';
+import 'services/audio_handler.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // just_audio has no Windows support of its own; media_kit provides it.
   // Android keeps using just_audio's built-in player.
   JustAudioMediaKit.ensureInitialized(linux: false, windows: true);
 
-  // Later: initialize audio_service (week 5) and the database (week 6) here.
-  runApp(const ProviderScope(child: OffBeatApp()));
+  final audioHandler = await _initAudioHandler();
+
+  // Later: initialize the database (week 6) here.
+  runApp(
+    ProviderScope(
+      overrides: [audioHandlerProvider.overrideWithValue(audioHandler)],
+      child: const OffBeatApp(),
+    ),
+  );
+}
+
+/// On Android the handler runs inside audio_service, which keeps music
+/// playing in the background and shows the media notification. audio_service
+/// has no Windows support, so there the handler is used directly.
+Future<OffBeatAudioHandler> _initAudioHandler() {
+  if (!Platform.isAndroid) return Future.value(OffBeatAudioHandler());
+
+  return AudioService.init(
+    builder: OffBeatAudioHandler.new,
+    config: const AudioServiceConfig(
+      androidNotificationChannelId: 'com.rai9189.offbeat.playback',
+      androidNotificationChannelName: 'Playback',
+      androidNotificationChannelDescription: 'Music controls',
+      notificationColor: OffBeatColors.accent,
+      // Keep the service in the foreground while paused, so resuming from
+      // the notification or a headset never hits Android's background
+      // start limits.
+      androidStopForegroundOnPause: false,
+    ),
+  );
 }

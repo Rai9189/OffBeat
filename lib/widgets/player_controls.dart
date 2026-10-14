@@ -28,7 +28,7 @@ class PlayerControls extends ConsumerWidget {
           tooltip: 'Previous',
           iconSize: 36,
           icon: const Icon(Icons.skip_previous_rounded),
-          onPressed: handler.previous,
+          onPressed: handler.skipToPrevious,
         ),
         if (!showModes) const SizedBox(width: 16),
         IconButton.filled(
@@ -48,7 +48,7 @@ class PlayerControls extends ConsumerWidget {
           tooltip: 'Next',
           iconSize: 36,
           icon: const Icon(Icons.skip_next_rounded),
-          onPressed: handler.next,
+          onPressed: handler.skipToNext,
         ),
         if (showModes) const _RepeatButton(),
       ],
