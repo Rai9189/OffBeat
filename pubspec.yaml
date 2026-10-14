@@ -38,6 +38,7 @@ dependencies:
   flutter_svg: ^2.3.0
   path: ^1.9.1
   permission_handler: ^13.0.2
+  file_picker: ^13.1.0
 
 dev_dependencies:
   flutter_test:
