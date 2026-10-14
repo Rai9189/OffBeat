@@ -1,5 +1,7 @@
 package com.rai9189.offbeat
 
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 
-class MainActivity : FlutterActivity()
+// AudioServiceActivity shares the Flutter engine with the background audio
+// service, so the app and the notification control the same player.
+class MainActivity : AudioServiceActivity()
