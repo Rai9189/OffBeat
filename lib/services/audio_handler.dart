@@ -57,6 +57,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   Duration get position => _player.position;
+  Duration? get duration => _player.duration;
   bool get playing => _player.playing;
   bool get shuffleEnabled => _player.shuffleModeEnabled;
   PlayerRepeatMode get repeatMode => _toRepeatMode(_player.loopMode);

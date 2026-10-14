@@ -59,6 +59,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     ref.watch(playbackMemoryProvider);
     _listenForMessages();
+    // Ctrl+F jumps to the library, which then opens its search field.
+    ref.listen(searchRequestProvider, (_, _) => _selectTab(0));
 
     final tabs = IndexedStack(
       index: _tab,

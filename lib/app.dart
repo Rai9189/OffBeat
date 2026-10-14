@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme.dart';
 import 'providers/theme_provider.dart';
 import 'screens/home_screen.dart';
+import 'widgets/player_shortcuts.dart';
 
 class OffBeatApp extends ConsumerWidget {
   const OffBeatApp({super.key});
@@ -17,6 +18,7 @@ class OffBeatApp extends ConsumerWidget {
       darkTheme: AppTheme.dark(),
       themeMode: ref.watch(themeModeProvider),
       home: const HomeScreen(),
+      builder: (context, child) => PlayerShortcuts(child: child!),
     );
   }
 }

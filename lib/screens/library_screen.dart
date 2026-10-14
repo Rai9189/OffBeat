@@ -42,6 +42,9 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(searchRequestProvider, (_, _) {
+      if (ref.read(songsProvider).value?.isNotEmpty ?? false) startSearch();
+    });
     final library = ref.watch(libraryProvider);
     final hasSongs = ref.watch(
       songsProvider.select((songs) => songs.value?.isNotEmpty ?? false),

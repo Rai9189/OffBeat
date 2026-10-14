@@ -26,6 +26,19 @@ class LibrarySearch extends Notifier<String> {
   void set(String query) => state = query;
 }
 
+/// Counts Ctrl+F presses. The home screen and library listen to it to open
+/// the search field.
+final searchRequestProvider = NotifierProvider<SearchRequest, int>(
+  SearchRequest.new,
+);
+
+class SearchRequest extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void request() => state++;
+}
+
 /// How the library is sorted.
 final librarySortProvider = NotifierProvider<LibrarySort, SongSort>(
   LibrarySort.new,
