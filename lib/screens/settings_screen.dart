@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
+import '../core/app_info.dart';
 import '../core/theme.dart';
 import '../providers/library_provider.dart';
+import '../providers/theme_provider.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -54,6 +57,52 @@ class SettingsScreen extends ConsumerWidget {
             enabled: !busy && library.folders.isNotEmpty,
             onTap: notifier.rescan,
           ),
+          const _SectionHeader('Appearance'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: SegmentedButton<ThemeMode>(
+              segments: const [
+                ButtonSegment(
+                  value: ThemeMode.dark,
+                  icon: Icon(Icons.dark_mode_outlined),
+                  label: Text('Dark'),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.light,
+                  icon: Icon(Icons.light_mode_outlined),
+                  label: Text('Light'),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.system,
+                  icon: Icon(Icons.brightness_auto_outlined),
+                  label: Text('System'),
+                ),
+              ],
+              selected: {ref.watch(themeModeProvider)},
+              onSelectionChanged: (selection) =>
+                  ref.read(themeModeProvider.notifier).set(selection.single),
+            ),
+          ),
+          const _SectionHeader('About'),
+          ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const Text('About OffBeat'),
+            subtitle: const Text('Version $appVersion'),
+            onTap: () => showAboutDialog(
+              context: context,
+              applicationName: 'OffBeat',
+              applicationVersion: appVersion,
+              applicationIcon: SvgPicture.asset(
+                'assets/logo/offbeat.svg',
+                width: 48,
+                height: 48,
+              ),
+              applicationLegalese:
+                  'Your music, no internet.\nPlays the MP3 files on your '
+                  'device. No account, no streaming.',
+            ),
+          ),
+          const SizedBox(height: 24),
         ],
       ),
     );

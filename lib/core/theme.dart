@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 /// All OffBeat brand colors live here.
 ///
-/// To change the color theme later, edit only this class.
+/// To change the color theme later, edit only this file.
 abstract final class OffBeatColors {
   /// Main background ("Ink").
   static const ink = Color(0xFF111114);
@@ -18,11 +18,17 @@ abstract final class OffBeatColors {
 
   /// Secondary text (artist name, durations, hints).
   static const textSecondary = Color(0xFF9A9AA6);
+
+  // Light theme. The accent is darker so it stays readable on white.
+  static const paper = Color(0xFFF7F6F3);
+  static const paperSurface = Color(0xFFEAE8E3);
+  static const accentOnLight = Color(0xFFA35F00);
+  static const textSecondaryOnLight = Color(0xFF5E5E6A);
 }
 
 abstract final class AppTheme {
-  static ThemeData dark() {
-    const colorScheme = ColorScheme(
+  static ThemeData dark() => _build(
+    const ColorScheme(
       brightness: Brightness.dark,
       primary: OffBeatColors.accent,
       onPrimary: OffBeatColors.ink,
@@ -35,33 +41,49 @@ abstract final class AppTheme {
       onSurfaceVariant: OffBeatColors.textSecondary,
       surfaceContainer: OffBeatColors.surface,
       surfaceContainerHigh: OffBeatColors.surface,
-    );
+    ),
+  );
 
+  static ThemeData light() => _build(
+    const ColorScheme(
+      brightness: Brightness.light,
+      primary: OffBeatColors.accentOnLight,
+      onPrimary: Colors.white,
+      secondary: OffBeatColors.accent,
+      onSecondary: OffBeatColors.ink,
+      error: Color(0xFFC62828),
+      onError: Colors.white,
+      surface: OffBeatColors.paper,
+      onSurface: OffBeatColors.ink,
+      onSurfaceVariant: OffBeatColors.textSecondaryOnLight,
+      surfaceContainer: OffBeatColors.paperSurface,
+      surfaceContainerHigh: OffBeatColors.paperSurface,
+    ),
+  );
+
+  static ThemeData _build(ColorScheme colors) {
     return ThemeData(
       useMaterial3: true,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: OffBeatColors.ink,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: OffBeatColors.ink,
-        foregroundColor: OffBeatColors.textPrimary,
+      colorScheme: colors,
+      scaffoldBackgroundColor: colors.surface,
+      appBarTheme: AppBarTheme(
+        backgroundColor: colors.surface,
+        foregroundColor: colors.onSurface,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
       ),
-      cardTheme: const CardThemeData(
-        color: OffBeatColors.surface,
-        elevation: 0,
+      cardTheme: CardThemeData(color: colors.surfaceContainer, elevation: 0),
+      listTileTheme: ListTileThemeData(
+        iconColor: colors.onSurfaceVariant,
+        textColor: colors.onSurface,
       ),
-      listTileTheme: const ListTileThemeData(
-        iconColor: OffBeatColors.textSecondary,
-        textColor: OffBeatColors.textPrimary,
+      sliderTheme: SliderThemeData(
+        activeTrackColor: colors.primary,
+        thumbColor: colors.primary,
+        inactiveTrackColor: colors.surfaceContainer,
       ),
-      sliderTheme: const SliderThemeData(
-        activeTrackColor: OffBeatColors.accent,
-        thumbColor: OffBeatColors.accent,
-        inactiveTrackColor: OffBeatColors.surface,
-      ),
-      dividerColor: OffBeatColors.surface,
+      dividerColor: colors.surfaceContainer,
     );
   }
 }
