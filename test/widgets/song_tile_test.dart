@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/models/song.dart';
+import 'package:offbeat/widgets/equalizer_indicator.dart';
 import 'package:offbeat/widgets/song_tile.dart';
 
 void main() {
@@ -26,13 +27,13 @@ void main() {
 
     expect(find.text('My Song'), findsOneWidget);
     expect(find.text('My Artist · 4:05'), findsOneWidget);
-    expect(find.byIcon(Icons.equalizer), findsNothing);
+    expect(find.byType(EqualizerIndicator), findsNothing);
   });
 
-  testWidgets('shows an equalizer icon for the current song', (tester) async {
+  testWidgets('shows an equalizer for the current song', (tester) async {
     await pumpTile(tester, isCurrent: true);
 
-    expect(find.byIcon(Icons.equalizer), findsOneWidget);
+    expect(find.byType(EqualizerIndicator), findsOneWidget);
   });
 
   testWidgets('heart button reflects and toggles favorite', (tester) async {

@@ -30,6 +30,7 @@ class SongList extends ConsumerWidget {
     }
 
     final currentSong = ref.watch(currentSongProvider).value;
+    final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
 
     return ListView.builder(
       itemCount: songs.length,
@@ -38,6 +39,7 @@ class SongList extends ConsumerWidget {
         return SongTile(
           song: song,
           isCurrent: song == currentSong,
+          isPlaying: isPlaying,
           onTap: () => playSongs(context, ref, songs, index),
           onLongPress: () => showSongActions(context, ref, song),
           onToggleFavorite: () => ref

@@ -42,6 +42,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     });
     final songs = _songs ?? ref.watch(playlistSongsProvider(_id)).value ?? [];
     final currentSong = ref.watch(currentSongProvider).value;
+    final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -108,6 +109,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                   child: SongTile(
                     song: song,
                     isCurrent: song == currentSong,
+                    isPlaying: isPlaying,
                     onTap: () => playSongs(context, ref, songs, index),
                     trailing: ReorderableDragStartListener(
                       index: index,

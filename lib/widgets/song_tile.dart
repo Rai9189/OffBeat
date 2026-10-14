@@ -4,6 +4,7 @@ import '../core/theme.dart';
 import '../core/utils/format_duration.dart';
 import '../models/song.dart';
 import 'cover_art.dart';
+import 'equalizer_indicator.dart';
 
 /// One row in a song list: cover, title, artist, duration and a heart.
 /// The song that is playing is highlighted in the accent color.
@@ -12,6 +13,7 @@ class SongTile extends StatelessWidget {
     super.key,
     required this.song,
     this.isCurrent = false,
+    this.isPlaying = false,
     this.onTap,
     this.onLongPress,
     this.onToggleFavorite,
@@ -20,6 +22,10 @@ class SongTile extends StatelessWidget {
 
   final Song song;
   final bool isCurrent;
+
+  /// Whether the current song is playing (animates the equalizer).
+  final bool isPlaying;
+
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -56,8 +62,8 @@ class SongTile extends StatelessWidget {
         children: [
           if (isCurrent)
             Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Icon(Icons.equalizer, color: context.colors.primary),
+              padding: const EdgeInsets.only(right: 8),
+              child: EqualizerIndicator(animating: isPlaying),
             ),
           if (onToggleFavorite != null)
             IconButton(
