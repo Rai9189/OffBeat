@@ -79,7 +79,7 @@ class NowPlayingScreen extends ConsumerWidget {
                           onSeek: handler.seek,
                         ),
                         const SizedBox(height: 8),
-                        const PlayerControls(),
+                        const PlayerControls(showModes: true),
                       ],
                     ),
                   ),

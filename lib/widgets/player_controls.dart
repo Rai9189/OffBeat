@@ -2,11 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import '../models/repeat_mode.dart';
 import '../providers/player_provider.dart';
 
-/// Previous, play/pause and next buttons.
+/// Previous, play/pause and next buttons, with optional shuffle and repeat
+/// buttons on the sides.
 class PlayerControls extends ConsumerWidget {
-  const PlayerControls({super.key});
+  const PlayerControls({super.key, this.showModes = false});
+
+  /// Also show the shuffle and repeat buttons (used on Now Playing).
+  final bool showModes;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -14,15 +19,18 @@ class PlayerControls extends ConsumerWidget {
     final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisAlignment: showModes
+          ? MainAxisAlignment.spaceBetween
+          : MainAxisAlignment.center,
       children: [
+        if (showModes) const _ShuffleButton(),
         IconButton(
           tooltip: 'Previous',
           iconSize: 36,
           icon: const Icon(Icons.skip_previous_rounded),
           onPressed: handler.previous,
         ),
-        const SizedBox(width: 16),
+        if (!showModes) const SizedBox(width: 16),
         IconButton.filled(
           tooltip: isPlaying ? 'Pause' : 'Play',
           iconSize: 40,
@@ -35,14 +43,52 @@ class PlayerControls extends ConsumerWidget {
           ),
           onPressed: isPlaying ? handler.pause : handler.play,
         ),
-        const SizedBox(width: 16),
+        if (!showModes) const SizedBox(width: 16),
         IconButton(
           tooltip: 'Next',
           iconSize: 36,
           icon: const Icon(Icons.skip_next_rounded),
           onPressed: handler.next,
         ),
+        if (showModes) const _RepeatButton(),
       ],
+    );
+  }
+}
+
+class _ShuffleButton extends ConsumerWidget {
+  const _ShuffleButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(shuffleProvider).value ?? false;
+    return IconButton(
+      tooltip: enabled ? 'Shuffle on' : 'Shuffle off',
+      icon: const Icon(Icons.shuffle_rounded),
+      color: enabled ? OffBeatColors.accent : OffBeatColors.textSecondary,
+      onPressed: ref.read(audioHandlerProvider).toggleShuffle,
+    );
+  }
+}
+
+class _RepeatButton extends ConsumerWidget {
+  const _RepeatButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(repeatModeProvider).value ?? PlayerRepeatMode.off;
+    final (icon, tooltip) = switch (mode) {
+      PlayerRepeatMode.off => (Icons.repeat_rounded, 'Repeat off'),
+      PlayerRepeatMode.all => (Icons.repeat_rounded, 'Repeat all'),
+      PlayerRepeatMode.one => (Icons.repeat_one_rounded, 'Repeat one'),
+    };
+    return IconButton(
+      tooltip: tooltip,
+      icon: Icon(icon),
+      color: mode == PlayerRepeatMode.off
+          ? OffBeatColors.textSecondary
+          : OffBeatColors.accent,
+      onPressed: ref.read(audioHandlerProvider).cycleRepeatMode,
     );
   }
 }
