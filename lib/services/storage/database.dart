@@ -1,0 +1,71 @@
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+
+part 'database.g.dart';
+
+// After changing a table, regenerate database.g.dart with:
+//   dart run build_runner build
+
+/// Every MP3 found by the last scan.
+@DataClassName('SongRow')
+class Songs extends Table {
+  TextColumn get path => text()();
+  TextColumn get title => text()();
+  TextColumn get artist => text()();
+  TextColumn get album => text().nullable()();
+  IntColumn get durationMs => integer().nullable()();
+  TextColumn get coverPath => text().nullable()();
+  DateTimeColumn get addedAt => dateTime()();
+  BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {path};
+}
+
+@DataClassName('PlaylistRow')
+class Playlists extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
+/// Which songs are in which playlist, and in what order.
+/// Rows disappear automatically when the playlist or the song is deleted.
+@DataClassName('PlaylistSongRow')
+class PlaylistSongs extends Table {
+  IntColumn get playlistId =>
+      integer().references(Playlists, #id, onDelete: KeyAction.cascade)();
+  TextColumn get songPath =>
+      text().references(Songs, #path, onDelete: KeyAction.cascade)();
+  IntColumn get position => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {playlistId, songPath};
+}
+
+/// Simple key/value store for settings (folders, last song, theme, ...).
+@DataClassName('SettingRow')
+class Settings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {key};
+}
+
+@DriftDatabase(tables: [Songs, Playlists, PlaylistSongs, Settings])
+class AppDatabase extends _$AppDatabase {
+  AppDatabase([QueryExecutor? executor])
+    : super(executor ?? driftDatabase(name: 'offbeat'));
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    beforeOpen: (details) async {
+      // SQLite only enforces "onDelete: cascade" with this switched on.
+      await customStatement('PRAGMA foreign_keys = ON');
+    },
+  );
+}
