@@ -1,0 +1,96 @@
+import 'package:drift/drift.dart';
+
+import '../../models/song.dart';
+import 'database.dart';
+
+/// Result of saving a fresh scan into the database.
+typedef SyncResult = ({int added, int removed});
+
+/// Reads and writes the song library.
+class SongRepository {
+  SongRepository(this._db);
+
+  final AppDatabase _db;
+
+  /// All songs, sorted by title. Emits again whenever the library changes.
+  Stream<List<Song>> watchAll() {
+    final query = _db.select(_db.songs)
+      ..orderBy([
+        (s) => OrderingTerm(expression: s.title.collate(Collate.noCase)),
+      ]);
+    return query.watch().map((rows) => rows.map(toSong).toList());
+  }
+
+  Future<List<Song>> getAll() => watchAll().first;
+
+  /// Saves the result of a scan:
+  /// - new files are added (with today as "added" date),
+  /// - known files get fresh tags but keep their favorite flag and date,
+  /// - files that are gone are deleted (and drop out of every playlist).
+  Future<SyncResult> sync(List<Song> scanned, {DateTime? now}) {
+    final addedAt = now ?? DateTime.now();
+    return _db.transaction(() async {
+      final existing = (await _db.select(_db.songs).get())
+          .map((row) => row.path)
+          .toSet();
+      final scannedPaths = scanned.map((s) => s.path).toSet();
+
+      await _db.batch((batch) {
+        for (final song in scanned) {
+          batch.insert(
+            _db.songs,
+            SongsCompanion.insert(
+              path: song.path,
+              title: song.title,
+              artist: song.artist,
+              album: Value(song.album),
+              durationMs: Value(song.duration?.inMilliseconds),
+              coverPath: Value(song.coverPath),
+              addedAt: addedAt,
+            ),
+            onConflict: DoUpdate(
+              (_) => SongsCompanion(
+                title: Value(song.title),
+                artist: Value(song.artist),
+                album: Value(song.album),
+                durationMs: Value(song.duration?.inMilliseconds),
+                coverPath: Value(song.coverPath),
+              ),
+            ),
+          );
+        }
+      });
+
+      final missing = existing.difference(scannedPaths).toList();
+      // Delete in chunks to stay below SQLite's limit on query variables.
+      for (var i = 0; i < missing.length; i += 500) {
+        final chunk = missing.sublist(i, (i + 500).clamp(0, missing.length));
+        await (_db.delete(_db.songs)..where((s) => s.path.isIn(chunk))).go();
+      }
+
+      return (
+        added: scannedPaths.difference(existing).length,
+        removed: missing.length,
+      );
+    });
+  }
+
+  Future<void> setFavorite(String path, bool isFavorite) {
+    return (_db.update(_db.songs)..where((s) => s.path.equals(path))).write(
+      SongsCompanion(isFavorite: Value(isFavorite)),
+    );
+  }
+
+  static Song toSong(SongRow row) => Song(
+    path: row.path,
+    title: row.title,
+    artist: row.artist,
+    album: row.album,
+    duration: row.durationMs == null
+        ? null
+        : Duration(milliseconds: row.durationMs!),
+    coverPath: row.coverPath,
+    addedAt: row.addedAt,
+    isFavorite: row.isFavorite,
+  );
+}

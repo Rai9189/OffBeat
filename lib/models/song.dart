@@ -9,6 +9,8 @@ class Song {
     this.album,
     this.duration,
     this.coverPath,
+    this.addedAt,
+    this.isFavorite = false,
   });
 
   /// Song with only the file name as title, used when the file has no tags.
@@ -28,6 +30,22 @@ class Song {
 
   /// Cover image saved in the app cache, or null when the file has none.
   final String? coverPath;
+
+  /// When the song first showed up in a scan. Null until saved.
+  final DateTime? addedAt;
+
+  final bool isFavorite;
+
+  Song copyWith({bool? isFavorite}) => Song(
+    path: path,
+    title: title,
+    artist: artist,
+    album: album,
+    duration: duration,
+    coverPath: coverPath,
+    addedAt: addedAt,
+    isFavorite: isFavorite ?? this.isFavorite,
+  );
 
   /// Name of the folder the file is in, e.g. `Download`.
   String get folderName => p.basename(p.dirname(path));
