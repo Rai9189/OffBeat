@@ -34,6 +34,9 @@ class SongList extends ConsumerWidget {
 
     return ListView.builder(
       itemCount: songs.length,
+      // All rows have the same height; measuring one keeps scrolling smooth
+      // in libraries with hundreds of songs.
+      prototypeItem: songs.isEmpty ? null : SongTile(song: songs.first),
       itemBuilder: (context, index) {
         final song = songs[index];
         return SongTile(
