@@ -1,5 +1,6 @@
 import 'package:just_audio/just_audio.dart';
 
+import '../models/repeat_mode.dart';
 import '../models/song.dart';
 
 /// Wraps the audio player and its queue.
@@ -24,6 +25,11 @@ class OffBeatAudioHandler {
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
+
+  Stream<bool> get shuffleStream => _player.shuffleModeEnabledStream;
+
+  Stream<PlayerRepeatMode> get repeatModeStream =>
+      _player.loopModeStream.map(_toRepeatMode);
 
   /// The song that is playing (or paused) right now.
   Stream<Song?> get currentSongStream => _player.currentIndexStream.map(
@@ -66,7 +72,33 @@ class OffBeatAudioHandler {
     }
   }
 
+  Future<void> setShuffle(bool enabled) async {
+    // Make a fresh random order each time shuffle is switched on.
+    if (enabled) await _player.shuffle();
+    await _player.setShuffleModeEnabled(enabled);
+  }
+
+  Future<void> toggleShuffle() => setShuffle(!_player.shuffleModeEnabled);
+
+  Future<void> setRepeatMode(PlayerRepeatMode mode) =>
+      _player.setLoopMode(_toLoopMode(mode));
+
+  Future<void> cycleRepeatMode() =>
+      setRepeatMode(_toRepeatMode(_player.loopMode).next);
+
   Future<void> dispose() => _player.dispose();
+
+  static PlayerRepeatMode _toRepeatMode(LoopMode mode) => switch (mode) {
+    LoopMode.off => PlayerRepeatMode.off,
+    LoopMode.all => PlayerRepeatMode.all,
+    LoopMode.one => PlayerRepeatMode.one,
+  };
+
+  static LoopMode _toLoopMode(PlayerRepeatMode mode) => switch (mode) {
+    PlayerRepeatMode.off => LoopMode.off,
+    PlayerRepeatMode.all => LoopMode.all,
+    PlayerRepeatMode.one => LoopMode.one,
+  };
 }
 
 /// Whether pressing Previous at [position] restarts the current song.
