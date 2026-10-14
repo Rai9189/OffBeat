@@ -8,6 +8,7 @@ import '../models/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../widgets/mini_player.dart';
+import 'now_playing_screen.dart';
 import '../widgets/song_tile.dart';
 
 class LibraryScreen extends ConsumerWidget {
@@ -57,7 +58,11 @@ class LibraryScreen extends ConsumerWidget {
       body: hasSongs
           ? _SongList(songs: library.songs)
           : _EmptyLibrary(isScanning: library.isScanning),
-      bottomNavigationBar: hasSongs ? const MiniPlayer() : null,
+      bottomNavigationBar: hasSongs
+          ? MiniPlayer(
+              onTap: () => Navigator.of(context).push(NowPlayingScreen.route()),
+            )
+          : null,
     );
   }
 }
