@@ -9,6 +9,7 @@ import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../widgets/player_controls.dart';
 import '../widgets/seek_bar.dart';
+import '../widgets/song_tile.dart';
 
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
@@ -75,18 +76,9 @@ class _SongList extends ConsumerWidget {
       itemCount: songs.length,
       itemBuilder: (context, index) {
         final song = songs[index];
-        final isCurrent = song == currentSong;
-        return ListTile(
-          selected: isCurrent,
-          selectedColor: OffBeatColors.accent,
-          leading: Icon(isCurrent ? Icons.equalizer : Icons.music_note),
-          title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(
-            song.folderName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: OffBeatColors.textSecondary),
-          ),
+        return SongTile(
+          song: song,
+          isCurrent: song == currentSong,
           onTap: () => _play(context, ref, index),
         );
       },
