@@ -41,11 +41,16 @@ Gradle cache in `E:\dev\gradle`, pub cache in `E:\dev\pub-cache`.
 Known limits (fixed in later weeks):
 - Folders are not remembered yet; scan again after restarting the app (week 6).
 - Music stops when the app goes to the background (week 5).
-- Title is the file name; artist/album/cover come in week 3.
 
-## Next: week 3
+## Week 3 · Metadata & main UI
 
-ID3 metadata, cover art, mini player, Now Playing screen.
+- [x] Title, artist, album, duration from ID3 tags (`audio_metadata_reader`);
+      falls back to file name and "Unknown artist"
+- [x] Covers saved once as files in the app cache (`covers/<md5>.jpg`),
+      decoded at display size in lists
+- [x] `CoverArt` (logo placeholder) and `SongTile` (highlight + equalizer icon)
+- [x] `MiniPlayer` at the bottom, tap opens `NowPlayingScreen`
+- [x] Player state lives in `player_provider.dart`; screens never touch just_audio
 
 ## Handy commands
 
