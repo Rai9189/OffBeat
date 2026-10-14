@@ -36,9 +36,7 @@ Gradle cache in `E:\dev\gradle`, pub cache in `E:\dev\pub-cache`.
 - [x] Song list, tap to play, current song highlighted
 - [x] Player: `just_audio` (+ `just_audio_media_kit` on Windows)
 - [x] Seek bar + play/pause, previous, next
-- [ ] **You:** test on the phone and on Windows
-
-Known limits (fixed in later weeks):
+- [ ] **You:** test on the phone and on Windows (see checklist at the end)
 
 ## Week 3 · Metadata & main UI
 
@@ -112,6 +110,52 @@ python3 tool/render_icons.py
 dart run flutter_launcher_icons
 dart run flutter_native_splash:create
 ```
+
+## Week 8 · Release & bonus
+
+- [x] Release signing from `android/key.properties` (see README)
+- [x] README: features, shortcuts, build and install steps
+- [x] Bonus: sleep timer (15–90 min, tested)
+- [x] Bonus: synced lyrics from a matching `.lrc` file (parser tested)
+- [x] Bonus: export/import playlists as JSON; songs matched by file name,
+      then title + artist (tested across "devices")
+- [ ] **You:** run the checklist below on the phone and on Windows
+- [ ] **You:** create the release keystore, `flutter build apk --release`,
+      install, then `git tag v1.0.0`
+
+## Test checklist (from the plan, chapter 7)
+
+Playback
+- [ ] Play, pause, next, previous, seek
+- [ ] Auto-next to the end of the list
+- [ ] Shuffle and all three repeat modes
+- [ ] Broken / deleted file is skipped with a message
+- [ ] Song without tags and without cover
+- [ ] File names with special characters / emoji
+
+Background (Android)
+- [ ] Screen off for 30 minutes, music keeps playing
+- [ ] Controls in the notification and on the lock screen
+- [ ] Incoming call → pause → resume
+- [ ] Unplug headphones → pause
+
+Data
+- [ ] Force-close the app → last song and position come back
+- [ ] Add an MP3 → Rescan → it shows up
+- [ ] Delete an MP3 → Rescan → gone from the list and playlists
+- [ ] Playlists: create, fill, reorder, delete
+
+Devices
+- [ ] Android 16 (and an older Android if available)
+- [ ] Airplane mode / no internet
+- [ ] Windows: resize the window (phone ↔ laptop layout), shortcuts
+- [ ] 500+ songs: scrolling and search stay smooth
+
+## Ideas for v1.1
+
+Equalizer (Android), crossfade, album and artist views, play statistics,
+home screen widget, edit ID3 tags, FLAC/M4A/OGG/WAV, theme from the cover,
+phone ↔ laptop sync over local Wi-Fi.
 
 ## Handy commands
 
