@@ -6,6 +6,7 @@ import '../models/playlist.dart';
 import '../providers/database_provider.dart';
 import '../providers/playlist_provider.dart';
 import '../widgets/dialogs.dart';
+import 'playlist_detail_screen.dart';
 
 class PlaylistsScreen extends ConsumerWidget {
   const PlaylistsScreen({super.key});
@@ -75,6 +76,8 @@ class _PlaylistTile extends ConsumerWidget {
         '$count ${count == 1 ? 'song' : 'songs'}',
         style: const TextStyle(color: OffBeatColors.textSecondary),
       ),
+      onTap: () =>
+          Navigator.of(context).push(PlaylistDetailScreen.route(playlist.id)),
       trailing: PopupMenuButton<_PlaylistAction>(
         tooltip: 'More',
         onSelected: (action) => switch (action) {
