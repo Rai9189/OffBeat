@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:just_audio/just_audio.dart';
 
 import '../core/theme.dart';
 import '../models/song.dart';
 import '../providers/library_provider.dart';
+import '../providers/player_provider.dart';
 
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
@@ -57,19 +59,24 @@ class LibraryScreen extends ConsumerWidget {
   }
 }
 
-class _SongList extends StatelessWidget {
+class _SongList extends ConsumerWidget {
   const _SongList({required this.songs});
 
   final List<Song> songs;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final currentSong = ref.watch(currentSongProvider).value;
+
     return ListView.builder(
       itemCount: songs.length,
       itemBuilder: (context, index) {
         final song = songs[index];
+        final isCurrent = song == currentSong;
         return ListTile(
-          leading: const Icon(Icons.music_note),
+          selected: isCurrent,
+          selectedColor: OffBeatColors.accent,
+          leading: Icon(isCurrent ? Icons.equalizer : Icons.music_note),
           title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
             song.folderName,
@@ -77,9 +84,23 @@ class _SongList extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: OffBeatColors.textSecondary),
           ),
+          onTap: () => _play(context, ref, index),
         );
       },
     );
+  }
+
+  Future<void> _play(BuildContext context, WidgetRef ref, int index) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(audioHandlerProvider).playQueue(songs, index);
+    } on PlayerException {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text("Can't play ${songs[index].title}")),
+        );
+    }
   }
 }
 
