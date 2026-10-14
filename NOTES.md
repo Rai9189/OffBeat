@@ -19,13 +19,33 @@
 - [x] Dark OffBeat theme (`lib/core/theme.dart`)
 - [x] Logo in `assets/logo/offbeat.svg`, shown on the empty library screen
 - [x] `formatDuration` helper + unit tests
-- [ ] **You:** install Flutter, Android Studio (SDK), Visual Studio 2022
-      ("Desktop development with C++"), run `flutter doctor`
-- [ ] **You:** `flutter run` on the phone and on Windows
+- [x] Laptop setup: Flutter, Android SDK (command-line tools, no Android
+      Studio), JDK 25, VS Build Tools 2026
+- [x] App runs on the phone (Samsung A34, Android 16) and on Windows
 
-## Next: week 2
+Laptop paths: project in `E:\dev\OffBeat`, Android SDK in `E:\dev\Android`,
+Gradle cache in `E:\dev\gradle`, pub cache in `E:\dev\pub-cache`.
 
-Permissions, folder picker, MP3 scan, play with `just_audio`.
+## Week 2 · Scan folder & play songs
+
+- [x] Audio read permissions (`READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` ≤ API 32)
+- [x] Runtime permission request (`permission_handler`)
+- [x] `Song` model (title from file name for now)
+- [x] `LibraryScanner`: recursive `.mp3` search in a background isolate + tests
+- [x] "Scan my music" (Music + Download) and "Choose music folder" (`file_picker`)
+- [x] Song list, tap to play, current song highlighted
+- [x] Player: `just_audio` (+ `just_audio_media_kit` on Windows)
+- [x] Seek bar + play/pause, previous, next
+- [ ] **You:** test on the phone and on Windows
+
+Known limits (fixed in later weeks):
+- Folders are not remembered yet; scan again after restarting the app (week 6).
+- Music stops when the app goes to the background (week 5).
+- Title is the file name; artist/album/cover come in week 3.
+
+## Next: week 3
+
+ID3 metadata, cover art, mini player, Now Playing screen.
 
 ## Handy commands
 
