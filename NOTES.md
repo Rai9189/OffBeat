@@ -52,6 +52,15 @@ Known limits (fixed in later weeks):
 - [x] `MiniPlayer` at the bottom, tap opens `NowPlayingScreen`
 - [x] Player state lives in `player_provider.dart`; screens never touch just_audio
 
+## Week 4 · Queue, shuffle, repeat
+
+- [x] Whole song list is the queue (`setAudioSources`), auto-next built in
+- [x] Shuffle (new random order each time) and repeat off → all → one
+- [x] Previous: after 3 s restarts the song, otherwise previous song (tested)
+- [x] Broken/deleted files are skipped (`maxSkipsOnError: 3`) with a snackbar
+- [x] Empty queue / invalid index ignored; Next on the last song does nothing
+      unless repeat all is on
+
 ## Handy commands
 
 ```bash
