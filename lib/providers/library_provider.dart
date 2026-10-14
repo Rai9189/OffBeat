@@ -1,5 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../models/song.dart';
 import '../services/audio_permission.dart';
@@ -92,7 +94,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   Future<void> _scan(List<String> folders) async {
     state = state.copyWith(folders: folders, isScanning: true);
-    final songs = await ref.read(libraryScannerProvider).scan(folders);
+    final cacheDir = await getApplicationCacheDirectory();
+    final songs = await ref
+        .read(libraryScannerProvider)
+        .scan(folders, coverDir: p.join(cacheDir.path, 'covers'));
     state = state.copyWith(
       songs: songs,
       isScanning: false,

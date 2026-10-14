@@ -23,10 +23,20 @@ void main() {
   }
 
   /// Writes a minimal ID3v2.3 tag (no audio) with the given text frames.
-  String writeTagged(String relativePath, Map<String, String> frames) {
+  String writeTagged(
+    String relativePath,
+    Map<String, String> frames, {
+    List<int>? jpegCover,
+  }) {
     final body = BytesBuilder();
-    frames.forEach((id, text) {
-      final data = [0, ...latin1.encode(text)]; // 0 = ISO-8859-1
+    final allFrames = <String, List<int>>{
+      for (final e in frames.entries)
+        e.key: [0, ...latin1.encode(e.value)], // 0 = ISO-8859-1
+      if (jpegCover != null)
+        // encoding, mime + \0, type 3 (front cover), empty description \0
+        'APIC': [0, ...ascii.encode('image/jpeg'), 0, 3, 0, ...jpegCover],
+    };
+    allFrames.forEach((id, data) {
       body
         ..add(ascii.encode(id))
         ..add([
@@ -128,5 +138,45 @@ void main() {
     expect(song.title, 'No Tags Here');
     expect(song.artist, Song.unknownArtist);
     expect(song.album, isNull);
+  });
+
+  test('saves the embedded cover into the cover folder', () {
+    final coverDir = p.join(root.path, 'covers');
+    final path = writeTagged(
+      'with_cover.mp3',
+      {'TIT2': 'Cover Song'},
+      jpegCover: [0xFF, 0xD8, 0xFF, 1, 2, 3],
+    );
+
+    final song = LibraryScanner.scanSync([
+      root.path,
+    ], coverDir: coverDir).single;
+
+    expect(song.path, path);
+    expect(song.coverPath, isNotNull);
+    expect(p.isWithin(coverDir, song.coverPath!), isTrue);
+    expect(File(song.coverPath!).readAsBytesSync(), [
+      0xFF,
+      0xD8,
+      0xFF,
+      1,
+      2,
+      3,
+    ]);
+
+    // A second scan reuses the cached file.
+    final again = LibraryScanner.readSong(path, coverDir: coverDir);
+    expect(again.coverPath, song.coverPath);
+  });
+
+  test('has no cover when the file has none', () {
+    final coverDir = p.join(root.path, 'covers');
+    writeTagged('no_cover.mp3', {'TIT2': 'Plain'});
+
+    final song = LibraryScanner.scanSync([
+      root.path,
+    ], coverDir: coverDir).single;
+
+    expect(song.coverPath, isNull);
   });
 }
