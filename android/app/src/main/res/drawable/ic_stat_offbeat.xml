@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification icon: the OffBeat bars in white (Android tints it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="352"
+    android:viewportHeight="352">
+    <group
+        android:translateX="-76"
+        android:translateY="-67">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M116,236H116A20,20 0 0 1 136,256V296A20,20 0 0 1 116,316H116A20,20 0 0 1 96,296V256A20,20 0 0 1 116,236Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M184,186H184A20,20 0 0 1 204,206V296A20,20 0 0 1 184,316H184A20,20 0 0 1 164,296V206A20,20 0 0 1 184,186Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M252,116H252A20,20 0 0 1 272,136V246A20,20 0 0 1 252,266H252A20,20 0 0 1 232,246V136A20,20 0 0 1 252,116Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M320,206H320A20,20 0 0 1 340,226V296A20,20 0 0 1 320,316H320A20,20 0 0 1 300,296V226A20,20 0 0 1 320,206Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M388,246H388A20,20 0 0 1 408,266V296A20,20 0 0 1 388,316H388A20,20 0 0 1 368,296V266A20,20 0 0 1 388,246Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M103,356H401A7,7 0 0 1 408,363V363A7,7 0 0 1 401,370H103A7,7 0 0 1 96,363V363A7,7 0 0 1 103,356Z" />
+    </group>
+</vector>

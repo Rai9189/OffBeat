@@ -46,6 +46,7 @@ Future<OffBeatAudioHandler> _initAudioHandler() {
       androidNotificationChannelName: 'Playback',
       androidNotificationChannelDescription: 'Music controls',
       notificationColor: OffBeatColors.accent,
+      androidNotificationIcon: 'drawable/ic_stat_offbeat',
       // Keep the service in the foreground while paused, so resuming from
       // the notification or a headset never hits Android's background
       // start limits.
