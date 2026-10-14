@@ -62,6 +62,7 @@ dev_dependencies:
   drift_dev: ^2.35.1
   build_runner: ^2.16.2
   flutter_launcher_icons: ^0.14.4
+  flutter_native_splash: ^2.4.8
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -123,3 +124,14 @@ flutter_launcher_icons:
     generate: true
     image_path: assets/icon/icon.png
     icon_size: 256
+
+# Dark splash screen with the logo.
+# Regenerate with: dart run flutter_native_splash:create
+flutter_native_splash:
+  color: "#111114"
+  image: assets/icon/splash.png
+  android_12:
+    color: "#111114"
+    image: assets/icon/splash.png
+  ios: false
+  web: false
