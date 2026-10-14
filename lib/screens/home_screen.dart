@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../widgets/mini_player.dart';
+import 'favorites_screen.dart';
 import 'library_screen.dart';
 import 'now_playing_screen.dart';
 import 'settings_screen.dart';
@@ -25,6 +26,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       selectedIcon: Icons.library_music,
       label: 'Library',
       screen: LibraryScreen(),
+    ),
+    (
+      icon: Icons.favorite_border,
+      selectedIcon: Icons.favorite,
+      label: 'Favorites',
+      screen: FavoritesScreen(),
     ),
     (
       icon: Icons.settings_outlined,

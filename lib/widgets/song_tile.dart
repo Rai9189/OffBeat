@@ -5,7 +5,7 @@ import '../core/utils/format_duration.dart';
 import '../models/song.dart';
 import 'cover_art.dart';
 
-/// One row in a song list: cover, title, artist and duration.
+/// One row in a song list: cover, title, artist, duration and a heart.
 /// The song that is playing is highlighted in the accent color.
 class SongTile extends StatelessWidget {
   const SongTile({
@@ -14,6 +14,7 @@ class SongTile extends StatelessWidget {
     this.isCurrent = false,
     this.onTap,
     this.onLongPress,
+    this.onToggleFavorite,
     this.trailing,
   });
 
@@ -22,36 +23,58 @@ class SongTile extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
-  /// Replaces the duration on the right, e.g. a drag handle in playlists.
+  /// Shows the heart button when set.
+  final VoidCallback? onToggleFavorite;
+
+  /// Extra widget at the end, e.g. a drag handle in playlists.
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final duration = song.duration;
+    final subtitle = [
+      song.artist,
+      if (duration != null) formatDuration(duration),
+    ].join(' · ');
 
     return ListTile(
       selected: isCurrent,
       selectedColor: OffBeatColors.accent,
       onTap: onTap,
       onLongPress: onLongPress,
+      contentPadding: const EdgeInsets.only(left: 16, right: 4),
       leading: CoverArt(coverPath: song.coverPath, size: 48, borderRadius: 6),
       title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        song.artist,
+        subtitle,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(color: OffBeatColors.textSecondary),
       ),
-      trailing:
-          trailing ??
-          (isCurrent
-              ? const Icon(Icons.equalizer, color: OffBeatColors.accent)
-              : duration == null
-              ? null
-              : Text(
-                  formatDuration(duration),
-                  style: const TextStyle(color: OffBeatColors.textSecondary),
-                )),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isCurrent)
+            const Padding(
+              padding: EdgeInsets.only(right: 4),
+              child: Icon(Icons.equalizer, color: OffBeatColors.accent),
+            ),
+          if (onToggleFavorite != null)
+            IconButton(
+              tooltip: song.isFavorite
+                  ? 'Remove from favorites'
+                  : 'Add to favorites',
+              icon: Icon(
+                song.isFavorite ? Icons.favorite : Icons.favorite_border,
+                color: song.isFavorite
+                    ? OffBeatColors.accent
+                    : OffBeatColors.textSecondary,
+              ),
+              onPressed: onToggleFavorite,
+            ),
+          ?trailing,
+        ],
+      ),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/song.dart';
+import '../providers/database_provider.dart';
 import '../providers/player_provider.dart';
 import 'song_tile.dart';
 
@@ -37,6 +38,9 @@ class SongList extends ConsumerWidget {
           song: song,
           isCurrent: song == currentSong,
           onTap: () => playSongs(context, ref, songs, index),
+          onToggleFavorite: () => ref
+              .read(songRepositoryProvider)
+              .setFavorite(song.path, !song.isFavorite),
         );
       },
     );

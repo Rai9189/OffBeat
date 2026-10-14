@@ -13,6 +13,25 @@ final songsProvider = StreamProvider<List<Song>>(
   (ref) => ref.watch(songRepositoryProvider).watchAll(),
 );
 
+/// Songs marked with a heart.
+final favoriteSongsProvider = Provider<List<Song>>(
+  (ref) => [
+    for (final song in ref.watch(songsProvider).value ?? const <Song>[])
+      if (song.isFavorite) song,
+  ],
+);
+
+/// Whether the song at [path] is a favorite, kept up to date from the
+/// database (the player's copy of a song does not change).
+final isFavoriteProvider = Provider.family<bool, String>(
+  (ref, path) => ref.watch(
+    songsProvider.select(
+      (songs) =>
+          songs.value?.any((s) => s.path == path && s.isFavorite) ?? false,
+    ),
+  ),
+);
+
 class LibraryState {
   const LibraryState({
     this.folders = const [],

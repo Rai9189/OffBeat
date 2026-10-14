@@ -25,14 +25,31 @@ void main() {
     await pumpTile(tester);
 
     expect(find.text('My Song'), findsOneWidget);
-    expect(find.text('My Artist'), findsOneWidget);
-    expect(find.text('4:05'), findsOneWidget);
+    expect(find.text('My Artist · 4:05'), findsOneWidget);
+    expect(find.byIcon(Icons.equalizer), findsNothing);
   });
 
   testWidgets('shows an equalizer icon for the current song', (tester) async {
     await pumpTile(tester, isCurrent: true);
 
     expect(find.byIcon(Icons.equalizer), findsOneWidget);
-    expect(find.text('4:05'), findsNothing);
+  });
+
+  testWidgets('heart button reflects and toggles favorite', (tester) async {
+    var toggled = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SongTile(
+            song: song.copyWith(isFavorite: true),
+            onToggleFavorite: () => toggled = true,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.favorite), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.favorite));
+    expect(toggled, isTrue);
   });
 }

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import '../providers/database_provider.dart';
+import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/player_controls.dart';
@@ -35,6 +37,7 @@ class NowPlayingScreen extends ConsumerWidget {
         ),
         title: const Text('Now Playing'),
         centerTitle: true,
+        actions: [if (song != null) _FavoriteButton(path: song.path)],
       ),
       body: song == null
           ? const Center(child: Text('Nothing is playing'))
@@ -86,6 +89,24 @@ class NowPlayingScreen extends ConsumerWidget {
                 ),
               ),
             ),
+    );
+  }
+}
+
+class _FavoriteButton extends ConsumerWidget {
+  const _FavoriteButton({required this.path});
+
+  final String path;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isFavorite = ref.watch(isFavoriteProvider(path));
+    return IconButton(
+      tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
+      icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border),
+      color: isFavorite ? OffBeatColors.accent : null,
+      onPressed: () =>
+          ref.read(songRepositoryProvider).setFavorite(path, !isFavorite),
     );
   }
 }
