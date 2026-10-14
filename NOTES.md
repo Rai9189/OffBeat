@@ -71,7 +71,7 @@ Known limits (fixed in later weeks):
 - [x] `androidStopForegroundOnPause: false` so resuming from the notification
       or a headset never hits Android 12+ background start limits
 - [x] Windows: same handler without audio_service (not supported there);
-      keyboard media keys come with the shortcuts in week 7
+      keyboard media keys handled by the app's shortcuts (week 7)
 - If Android still kills playback: turn off battery optimization for OffBeat
 
 ## Week 6 · Database, favorites, playlists
@@ -89,6 +89,29 @@ Known limits (fixed in later weeks):
 - [x] Long-press a song → favorite / add to playlist (or a new one)
 - [x] Search (title/artist) and sort (title, artist, recently added)
 - [x] Continue from the last song and position; shuffle/repeat remembered
+
+## Week 7 · Polish: laptop, icons, theme
+
+- [x] Widgets use theme colors (`context.colors`); light theme added
+- [x] Settings: Appearance (Dark / Light / System, saved) and About
+- [x] Wider than 800 px: sidebar (`NavigationRail`) + list + Now Playing panel
+- [x] Shortcuts (tested): Space play/pause, ←/→ seek 5 s, Ctrl+←/→ prev/next,
+      Ctrl+F search, keyboard media keys (ignored while typing)
+- [x] App icon from the logo (`tool/render_icons.py` → `flutter_launcher_icons`):
+      legacy + adaptive + monochrome (Android 13+), Windows `.ico`
+- [x] Notification icon (`drawable/ic_stat_offbeat.xml`, white bars)
+- [x] Dark splash screen (`flutter_native_splash`, Android 12+ too)
+- [x] Animated equalizer on the playing song; cover Hero into Now Playing
+- [x] 600-song list test: only visible rows are built, scroll stays smooth
+
+If the logo changes: update the shapes in `tool/render_icons.py` and
+`assets/logo/offbeat.svg`, then:
+
+```bash
+python3 tool/render_icons.py
+dart run flutter_launcher_icons
+dart run flutter_native_splash:create
+```
 
 ## Handy commands
 
