@@ -1,0 +1,56 @@
+import 'package:just_audio/just_audio.dart';
+
+import '../models/song.dart';
+
+/// Wraps the audio player and its queue.
+///
+/// Screens never talk to just_audio directly; they go through
+/// `player_provider.dart`, which uses this class. In week 5 this becomes an
+/// audio_service handler so playback keeps running in the background.
+class OffBeatAudioHandler {
+  final AudioPlayer _player = AudioPlayer();
+  List<Song> _queue = const [];
+
+  List<Song> get queue => _queue;
+
+  Stream<PlayerState> get playerStateStream => _player.playerStateStream;
+  Stream<Duration> get positionStream => _player.positionStream;
+  Stream<Duration?> get durationStream => _player.durationStream;
+
+  /// The song that is playing (or paused) right now.
+  Stream<Song?> get currentSongStream => _player.currentIndexStream.map(
+    (index) => index != null && index < _queue.length ? _queue[index] : null,
+  );
+
+  /// Plays [songs] as the queue, starting at [index].
+  ///
+  /// When the same list is already loaded, it only jumps to [index].
+  Future<void> playQueue(List<Song> songs, int index) async {
+    if (!identical(songs, _queue)) {
+      _queue = songs;
+      await _player.setAudioSources([
+        for (final song in songs) AudioSource.file(song.path, tag: song),
+      ], initialIndex: index);
+    } else {
+      await _player.seek(Duration.zero, index: index);
+    }
+    // play() only completes when playback stops, so don't await it.
+    _player.play();
+  }
+
+  void play() => _player.play();
+
+  Future<void> pause() => _player.pause();
+
+  Future<void> seek(Duration position) => _player.seek(position);
+
+  Future<void> next() async {
+    if (_player.hasNext) await _player.seekToNext();
+  }
+
+  Future<void> previous() async {
+    if (_player.hasPrevious) await _player.seekToPrevious();
+  }
+
+  Future<void> dispose() => _player.dispose();
+}
