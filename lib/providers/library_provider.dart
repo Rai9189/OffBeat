@@ -109,6 +109,10 @@ class LibraryState {
 
 final libraryScannerProvider = Provider((ref) => const LibraryScanner());
 
+/// Shown when the audio permission is denied; the UI adds a Settings button.
+const permissionDeniedMessage =
+    'OffBeat needs permission to read your music files.';
+
 final libraryProvider = NotifierProvider<LibraryNotifier, LibraryState>(
   LibraryNotifier.new,
 );
@@ -173,9 +177,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
   Future<bool> _ensurePermission() async {
     final granted = await requestAudioPermission();
     if (!granted) {
-      state = state.copyWith(
-        message: 'OffBeat needs permission to read your music files.',
-      );
+      state = state.copyWith(message: permissionDeniedMessage);
     }
     return granted;
   }
