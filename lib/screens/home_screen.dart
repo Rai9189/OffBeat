@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../providers/library_provider.dart';
 import '../providers/playback_memory_provider.dart';
 import '../providers/player_provider.dart';
+import '../services/audio_permission.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/now_playing_view.dart';
 import 'favorites_screen.dart';
@@ -168,7 +169,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// is open.
   void _listenForMessages() {
     ref.listen(libraryProvider.select((s) => s.message), (_, message) {
-      if (message != null) _showSnackBar(message);
+      if (message == null) return;
+      _showSnackBar(
+        message,
+        // If the user said "Don't allow" before, Android won't ask again;
+        // the permission has to be switched on in the app's settings.
+        action: message == permissionDeniedMessage
+            ? SnackBarAction(
+                label: 'Settings',
+                onPressed: openPermissionSettings,
+              )
+            : null,
+      );
     });
     ref.listen(failedSongProvider, (_, failed) {
       final song = failed.value;
@@ -178,9 +190,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
-  void _showSnackBar(String message) {
+  void _showSnackBar(String message, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(SnackBar(content: Text(message), action: action));
   }
 }
