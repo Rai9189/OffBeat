@@ -4,62 +4,136 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/playlist.dart';
 import '../models/song.dart';
 import '../providers/database_provider.dart';
+import '../providers/library_provider.dart';
+import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
 import '../screens/playlists_screen.dart';
 import 'cover_art.dart';
 
-/// Bottom sheet with actions for one song (opened with a long-press).
+/// Bottom sheet with actions for one song (opened with its ⋮ button).
 Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
+  final isFavorite = ref.read(isFavoriteProvider(song.path));
+  final isHidden = ref.read(hiddenSongsProvider).contains(song.path);
+
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    builder: (sheetContext) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: CoverArt(coverPath: song.coverPath, size: 48),
-            title: Text(
-              song.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(song.artist, maxLines: 1),
+    isScrollControlled: true,
+    builder: (sheetContext) {
+      // Closes the sheet, then runs the action.
+      VoidCallback close(void Function() action) => () {
+        Navigator.of(sheetContext).pop();
+        action();
+      };
+
+      return SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: CoverArt(coverPath: song.coverPath, size: 48),
+                title: Text(
+                  song.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(song.artist, maxLines: 1),
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.queue_play_next),
+                title: const Text('Play next'),
+                onTap: close(() => playNext(context, ref, [song])),
+              ),
+              ListTile(
+                leading: const Icon(Icons.add_to_queue),
+                title: const Text('Add to queue'),
+                onTap: close(() => addToQueue(context, ref, [song])),
+              ),
+              ListTile(
+                leading: const Icon(Icons.playlist_add),
+                title: const Text('Add to playlist'),
+                onTap: close(() => showAddToPlaylist(context, ref, [song])),
+              ),
+              ListTile(
+                leading: Icon(
+                  isFavorite ? Icons.favorite : Icons.favorite_border,
+                ),
+                title: Text(
+                  isFavorite ? 'Remove from favorites' : 'Add to favorites',
+                ),
+                onTap: close(
+                  () => ref
+                      .read(songRepositoryProvider)
+                      .setFavorite(song.path, !isFavorite),
+                ),
+              ),
+              ListTile(
+                leading: Icon(
+                  isHidden
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                title: Text(isHidden ? 'Show in library' : 'Hide song'),
+                onTap: close(
+                  () => isHidden
+                      ? ref.read(hiddenSongsProvider.notifier).show([song.path])
+                      : hideSongs(context, ref, [song]),
+                ),
+              ),
+            ],
           ),
-          const Divider(),
-          ListTile(
-            leading: Icon(
-              song.isFavorite ? Icons.favorite : Icons.favorite_border,
-            ),
-            title: Text(
-              song.isFavorite ? 'Remove from favorites' : 'Add to favorites',
-            ),
-            onTap: () {
-              Navigator.of(sheetContext).pop();
-              ref
-                  .read(songRepositoryProvider)
-                  .setFavorite(song.path, !song.isFavorite);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.playlist_add),
-            title: const Text('Add to playlist'),
-            onTap: () {
-              Navigator.of(sheetContext).pop();
-              showAddToPlaylist(context, ref, song);
-            },
-          ),
-        ],
-      ),
-    ),
+        ),
+      );
+    },
   );
 }
 
-/// Lets the user pick a playlist (or create one) and adds [song] to it.
+/// Puts [songs] right after the current song.
+Future<void> playNext(BuildContext context, WidgetRef ref, List<Song> songs) {
+  _showMessage(context, '${_songCount(songs.length)} will play next');
+  return ref.read(audioHandlerProvider).playNext(songs);
+}
+
+/// Puts [songs] at the end of the queue.
+Future<void> addToQueue(BuildContext context, WidgetRef ref, List<Song> songs) {
+  _showMessage(context, 'Added ${_songCount(songs.length)} to the queue');
+  return ref.read(audioHandlerProvider).addToQueue(songs);
+}
+
+/// Hides [songs] from the library, with an Undo button.
+Future<void> hideSongs(BuildContext context, WidgetRef ref, List<Song> songs) {
+  final paths = [for (final song in songs) song.path];
+  final hidden = ref.read(hiddenSongsProvider.notifier);
+  _showMessage(
+    context,
+    'Hid ${_songCount(songs.length)}. Show again in Settings.',
+    undo: () => hidden.show(paths),
+  );
+  return hidden.hide(paths);
+}
+
+String _songCount(int count) => '$count ${count == 1 ? 'song' : 'songs'}';
+
+void _showMessage(BuildContext context, String text, {VoidCallback? undo}) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(text),
+        action: undo == null
+            ? null
+            : SnackBarAction(label: 'Undo', onPressed: undo),
+      ),
+    );
+}
+
+/// Lets the user pick a playlist (or create one) and adds [songs] to it.
 Future<void> showAddToPlaylist(
   BuildContext context,
   WidgetRef ref,
-  Song song,
+  List<Song> songs,
 ) async {
   final messenger = ScaffoldMessenger.of(context);
   const newPlaylist = -1;
@@ -106,14 +180,20 @@ Future<void> showAddToPlaylist(
       : chosenId;
   if (playlistId == null) return;
 
-  final added = await ref
-      .read(playlistRepositoryProvider)
-      .addSong(playlistId, song.path);
+  final repo = ref.read(playlistRepositoryProvider);
+  var added = 0;
+  for (final song in songs) {
+    if (await repo.addSong(playlistId, song.path)) added++;
+  }
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: Text(added ? 'Added to playlist' : 'Already in this playlist'),
+        content: Text(switch (added) {
+          0 => 'Already in this playlist',
+          _ when songs.length == 1 => 'Added to playlist',
+          _ => 'Added ${_songCount(added)} to playlist',
+        }),
       ),
     );
 }

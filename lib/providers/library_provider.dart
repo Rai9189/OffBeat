@@ -9,6 +9,7 @@ import '../core/utils/song_filter.dart';
 import '../models/song.dart';
 import '../services/audio_permission.dart';
 import '../services/library_scanner.dart';
+import '../services/storage/settings_repository.dart';
 import 'database_provider.dart';
 
 /// Every song in the database, including songs in hidden folders.
@@ -16,17 +17,20 @@ final allSongsProvider = StreamProvider<List<Song>>(
   (ref) => ref.watch(songRepositoryProvider).watchAll(),
 );
 
-/// The library: every song except those in hidden folders.
+/// The library: every song except hidden ones and those in hidden folders.
 final songsProvider = Provider<AsyncValue<List<Song>>>((ref) {
-  final hidden = ref.watch(hiddenFoldersProvider);
+  final hiddenFolders = ref.watch(hiddenFoldersProvider);
+  final hiddenSongs = ref.watch(hiddenSongsProvider);
   return ref
       .watch(allSongsProvider)
       .whenData(
-        (songs) => hidden.isEmpty
+        (songs) => hiddenFolders.isEmpty && hiddenSongs.isEmpty
             ? songs
             : [
                 for (final song in songs)
-                  if (!hidden.contains(p.dirname(song.path))) song,
+                  if (!hiddenFolders.contains(p.dirname(song.path)) &&
+                      !hiddenSongs.contains(song.path))
+                    song,
               ],
       );
 });
@@ -41,30 +45,48 @@ final songFoldersProvider = Provider<Map<String, int>>((ref) {
 });
 
 /// Folders whose songs the user hid in Settings.
-final hiddenFoldersProvider = NotifierProvider<HiddenFolders, Set<String>>(
-  HiddenFolders.new,
+final hiddenFoldersProvider = NotifierProvider<HiddenPaths, Set<String>>(
+  () => HiddenPaths(
+    (settings) => settings.getHiddenFolders(),
+    (settings, folders) => settings.setHiddenFolders(folders),
+  ),
 );
 
-class HiddenFolders extends Notifier<Set<String>> {
+/// Single songs the user hid (the files stay on the device).
+final hiddenSongsProvider = NotifierProvider<HiddenPaths, Set<String>>(
+  () => HiddenPaths(
+    (settings) => settings.getHiddenSongs(),
+    (settings, paths) => settings.setHiddenSongs(paths),
+  ),
+);
+
+/// A saved set of hidden folder or song paths.
+class HiddenPaths extends Notifier<Set<String>> {
+  HiddenPaths(this._load, this._save);
+
+  final Future<Set<String>> Function(SettingsRepository) _load;
+  final Future<void> Function(SettingsRepository, Set<String>) _save;
+
   @override
   Set<String> build() {
-    _load();
+    _load(ref.read(settingsRepositoryProvider)).then((saved) {
+      if (ref.mounted) state = saved;
+    });
     return const {};
   }
 
-  Future<void> _load() async {
-    final folders = await ref
-        .read(settingsRepositoryProvider)
-        .getHiddenFolders();
-    if (ref.mounted) state = folders;
-  }
+  /// Hides [path], or shows it again.
+  Future<void> toggle(String path) =>
+      state.contains(path) ? show([path]) : hide([path]);
 
-  /// Hides the songs in [folder], or shows them again.
-  Future<void> toggle(String folder) {
-    state = state.contains(folder)
-        ? ({...state}..remove(folder))
-        : {...state, folder};
-    return ref.read(settingsRepositoryProvider).setHiddenFolders(state);
+  Future<void> hide(Iterable<String> paths) => _set({...state, ...paths});
+
+  Future<void> show(Iterable<String> paths) =>
+      _set(state.difference(paths.toSet()));
+
+  Future<void> _set(Set<String> paths) {
+    state = paths;
+    return _save(ref.read(settingsRepositoryProvider), paths);
   }
 }
 

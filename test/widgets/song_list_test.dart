@@ -43,4 +43,33 @@ void main() {
 
     expect(find.text('Nothing here'), findsOneWidget);
   });
+
+  testWidgets('long-press selects songs; back stops selecting', (tester) async {
+    final songs = [
+      for (var i = 0; i < 3; i++)
+        Song(path: '/music/$i.mp3', title: 'Song $i', artist: 'Artist'),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: SongList(songs: songs)),
+        ),
+      ),
+    );
+    expect(find.text('Play all'), findsOneWidget);
+
+    await tester.longPress(find.text('Song 0'));
+    await tester.pump();
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(find.text('Play all'), findsNothing);
+
+    await tester.tap(find.text('Song 2'));
+    await tester.pump();
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Cancel'));
+    await tester.pump();
+    expect(find.text('Play all'), findsOneWidget);
+  });
 }

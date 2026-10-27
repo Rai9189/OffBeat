@@ -45,3 +45,8 @@ final repeatModeProvider = StreamProvider<PlayerRepeatMode>(
 final lyricsProvider = FutureProvider.family<List<LyricLine>, String>(
   (ref, songPath) => loadLyrics(songPath),
 );
+
+/// The queue in play order and the index of the current song.
+final queueProvider = StreamProvider<({List<QueueEntry> entries, int? index})>(
+  (ref) => ref.watch(audioHandlerProvider).queueStream,
+);

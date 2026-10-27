@@ -10,7 +10,8 @@ import 'lyrics_view.dart';
 import 'player_controls.dart';
 import 'seek_bar.dart';
 import 'sleep_timer_button.dart';
-import 'song_actions.dart';
+import 'queue_sheet.dart';
+import 'song_list.dart';
 
 /// Big cover, title, seek bar and all controls. Used full-screen on phones
 /// and as the right-hand panel on wide windows.
@@ -106,7 +107,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
   }
 }
 
-/// Sleep timer, "add to playlist" and heart buttons for the current song.
+/// Sleep timer, queue, heart and ⋮ buttons for the current song.
 class NowPlayingActions extends ConsumerWidget {
   const NowPlayingActions({super.key});
 
@@ -121,9 +122,9 @@ class NowPlayingActions extends ConsumerWidget {
       children: [
         const SleepTimerButton(),
         IconButton(
-          tooltip: 'Add to playlist',
-          icon: const Icon(Icons.playlist_add),
-          onPressed: () => showAddToPlaylist(context, ref, song),
+          tooltip: 'Queue',
+          icon: const Icon(Icons.queue_music),
+          onPressed: () => showQueue(context),
         ),
         IconButton(
           tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
@@ -133,6 +134,7 @@ class NowPlayingActions extends ConsumerWidget {
               .read(songRepositoryProvider)
               .setFavorite(song.path, !isFavorite),
         ),
+        SongMoreButton(song: song),
       ],
     );
   }

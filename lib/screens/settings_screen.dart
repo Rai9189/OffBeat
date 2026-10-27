@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/app_info.dart';
 import '../core/theme.dart';
+import '../models/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/theme_provider.dart';
 
@@ -18,6 +19,11 @@ class SettingsScreen extends ConsumerWidget {
     final busy = library.isScanning;
     final songFolders = ref.watch(songFoldersProvider);
     final hiddenFolders = ref.watch(hiddenFoldersProvider);
+    final hiddenPaths = ref.watch(hiddenSongsProvider);
+    final hiddenSongs = [
+      for (final song in ref.watch(allSongsProvider).value ?? const <Song>[])
+        if (hiddenPaths.contains(song.path)) song,
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -77,6 +83,25 @@ class SettingsScreen extends ConsumerWidget {
                 hidden: hiddenFolders.contains(folder),
                 onToggle: () =>
                     ref.read(hiddenFoldersProvider.notifier).toggle(folder),
+              ),
+          ],
+          if (hiddenSongs.isNotEmpty) ...[
+            const _SectionHeader('Hidden songs'),
+            for (final song in hiddenSongs)
+              ListTile(
+                leading: const Icon(Icons.music_off_outlined),
+                title: Text(
+                  song.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(song.artist, maxLines: 1),
+                trailing: IconButton(
+                  tooltip: 'Show ${song.title}',
+                  icon: const Icon(Icons.visibility_outlined),
+                  onPressed: () =>
+                      ref.read(hiddenSongsProvider.notifier).show([song.path]),
+                ),
               ),
           ],
           const _SectionHeader('Appearance'),

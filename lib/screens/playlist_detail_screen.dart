@@ -67,13 +67,6 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
           ],
         ],
       ),
-      floatingActionButton: songs.isEmpty
-          ? null
-          : FloatingActionButton(
-              tooltip: 'Play',
-              onPressed: () => playSongs(context, ref, songs, 0),
-              child: const Icon(Icons.play_arrow_rounded),
-            ),
       bottomNavigationBar: MiniPlayer(
         onTap: () => Navigator.of(context).push(NowPlayingScreen.route()),
       ),
@@ -83,14 +76,18 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                 padding: EdgeInsets.all(32),
                 child: Text(
                   'This playlist is empty.\n'
-                  'Long-press a song in your library to add it.',
+                  'Tap ⋮ next to a song in your library to add it.',
                   textAlign: TextAlign.center,
                 ),
               ),
             )
           : ReorderableListView.builder(
               buildDefaultDragHandles: false,
-              padding: const EdgeInsets.only(bottom: 88),
+              header: PlayAllBar(
+                songs: songs,
+                title:
+                    '${songs.length} ${songs.length == 1 ? 'song' : 'songs'}',
+              ),
               itemCount: songs.length,
               onReorderItem: (oldIndex, newIndex) =>
                   _move(songs, oldIndex, newIndex),
@@ -111,12 +108,18 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                     isCurrent: song == currentSong,
                     isPlaying: isPlaying,
                     onTap: () => playSongs(context, ref, songs, index),
-                    trailing: ReorderableDragStartListener(
-                      index: index,
-                      child: const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Icon(Icons.drag_handle),
-                      ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SongMoreButton(song: song),
+                        ReorderableDragStartListener(
+                          index: index,
+                          child: const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Icon(Icons.drag_handle),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 );

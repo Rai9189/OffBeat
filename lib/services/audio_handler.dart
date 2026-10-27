@@ -1,8 +1,14 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/repeat_mode.dart';
 import '../models/song.dart';
+
+/// One song in the queue; [id] tells apart two entries of the same song.
+typedef QueueEntry = ({Song song, Object id});
 
 /// The app's single audio player and its queue.
 ///
@@ -19,56 +25,84 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       onError: (Object _) => _broadcastState(),
     );
     _player.playingStream.listen((_) => _broadcastState());
-    _player.shuffleModeEnabledStream.listen((_) => _broadcastState());
     _player.loopModeStream.listen((_) => _broadcastState());
+    _player.sequenceStream.listen(
+      (sources) => queue.add([for (final s in sources) _toMediaItem(_song(s))]),
+    );
   }
 
   /// When a file can't be played, skip to the next one (up to 3 in a row)
   /// instead of stopping.
   final AudioPlayer _player = AudioPlayer(maxSkipsOnError: 3);
-  List<Song> _queue = const [];
 
-  List<Song> get songs => _queue;
+  /// Shuffle reorders the queue itself (the current song keeps playing), so
+  /// the queue always lists songs in the order they will play.
+  /// [_unshuffled] is the order to go back to when shuffle is switched off.
+  bool _shuffle = false;
+  List<Song> _unshuffled = const [];
+  final _shuffleChanges = StreamController<bool>.broadcast();
+
+  /// The queue, in play order.
+  List<Song> get songs => [for (final s in _player.sequence) _song(s)];
+
+  /// The queue and the index of the current song in it. Each entry has an
+  /// id of its own, because the same song can be queued twice.
+  Stream<({List<QueueEntry> entries, int? index})> get queueStream =>
+      _player.sequenceStateStream.map(
+        (state) => (
+          entries: [for (final s in state.sequence) (song: _song(s), id: s)],
+          index: state.sequence.isEmpty ? null : state.currentIndex,
+        ),
+      );
 
   /// Songs that failed to play (broken or deleted files).
   Stream<Song> get failedSongStream => _player.errorStream
       .map((error) => error.index)
-      .where((index) => index != null && index < _queue.length)
-      .map((index) => _queue[index!]);
+      .where((index) => index != null && index < _player.sequence.length)
+      .map((index) => _song(_player.sequence[index!]));
 
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
 
-  Stream<bool> get shuffleStream => _player.shuffleModeEnabledStream;
+  Stream<bool> get shuffleStream async* {
+    yield _shuffle;
+    yield* _shuffleChanges.stream;
+  }
 
   Stream<PlayerRepeatMode> get repeatModeStream =>
       _player.loopModeStream.map(_toRepeatMode);
 
   /// The song that is playing (or paused) right now.
-  Stream<Song?> get currentSongStream => _player.currentIndexStream.map(
-    (index) => index != null && index < _queue.length ? _queue[index] : null,
-  );
+  Stream<Song?> get currentSongStream =>
+      _player.sequenceStateStream.map((state) {
+        final source = state.currentSource;
+        return source == null ? null : _song(source);
+      }).distinct();
 
   /// The song that is loaded right now (playing or paused).
   Song? get currentSong {
     final index = _player.currentIndex;
-    return index != null && index < _queue.length ? _queue[index] : null;
+    final sequence = _player.sequence;
+    return index != null && index < sequence.length
+        ? _song(sequence[index])
+        : null;
   }
 
   Duration get position => _player.position;
   Duration? get duration => _player.duration;
   bool get playing => _player.playing;
-  bool get shuffleEnabled => _player.shuffleModeEnabled;
+  bool get shuffleEnabled => _shuffle;
   PlayerRepeatMode get repeatMode => _toRepeatMode(_player.loopMode);
 
   /// Plays [songs] as the queue, starting at [index].
   ///
-  /// When the same songs are already loaded, it only jumps to [index].
+  /// With shuffle on, the song goes first and a new random order follows.
+  /// With shuffle off and the same songs loaded, it only jumps to the song.
   Future<void> playQueue(List<Song> songs, int index) async {
     if (songs.isEmpty || index < 0 || index >= songs.length) return;
 
-    if (_sameSongs(songs, _queue)) {
+    if (!_shuffle && _sameSongs(songs, this.songs)) {
       await _player.seek(Duration.zero, index: index);
     } else {
       await loadQueue(songs, index);
@@ -76,21 +110,70 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     await play();
   }
 
+  /// Plays all [songs] from the first one, with shuffle off.
+  Future<void> playAll(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    _setShuffleFlag(false);
+    await loadQueue(songs, 0);
+    await play();
+  }
+
+  /// Plays all [songs] in a new random order, with shuffle on.
+  Future<void> shuffleAll(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    _setShuffleFlag(true);
+    await loadQueue(songs, Random().nextInt(songs.length));
+    await play();
+  }
+
   /// Loads [songs] as the queue at [index] and [position] without playing,
-  /// e.g. to continue where the user left off.
+  /// e.g. to continue where the user left off. With shuffle on, the song at
+  /// [index] comes first and the others are shuffled after it.
   Future<void> loadQueue(
     List<Song> songs,
     int index, {
     Duration position = Duration.zero,
   }) async {
     if (songs.isEmpty || index < 0 || index >= songs.length) return;
-    _queue = songs;
-    queue.add([for (final song in songs) _toMediaItem(song)]);
+    if (_shuffle) {
+      _unshuffled = songs;
+      songs = shuffledFrom(songs, index);
+      index = 0;
+    }
     await _player.setAudioSources(
-      [for (final song in songs) AudioSource.file(song.path, tag: song)],
+      [for (final song in songs) _source(song)],
       initialIndex: index,
       initialPosition: position,
     );
+  }
+
+  /// Puts [songs] right after the current song.
+  Future<void> playNext(List<Song> songs) async {
+    final index = _player.currentIndex;
+    if (index == null) return playQueue(songs, 0);
+    await _player.insertAudioSources(index + 1, [
+      for (final song in songs) _source(song),
+    ]);
+  }
+
+  /// Puts [songs] at the end of the queue.
+  Future<void> addToQueue(List<Song> songs) async {
+    if (_player.currentIndex == null) return playQueue(songs, 0);
+    await _player.addAudioSources([for (final song in songs) _source(song)]);
+  }
+
+  Future<void> removeFromQueue(int index) => _player.removeAudioSourceAt(index);
+
+  Future<void> moveInQueue(int from, int to) =>
+      _player.moveAudioSource(from, to);
+
+  /// Removes every song after the current one.
+  Future<void> clearUpcoming() async {
+    final index = _player.currentIndex;
+    final length = _player.sequence.length;
+    if (index != null && index + 1 < length) {
+      await _player.removeAudioSourceRange(index + 1, length);
+    }
   }
 
   @override
@@ -132,7 +215,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> skipToQueueItem(int index) async {
-    if (index < 0 || index >= _queue.length) return;
+    if (index < 0 || index >= _player.sequence.length) return;
     await _player.seek(Duration.zero, index: index);
   }
 
@@ -149,13 +232,23 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         AudioServiceRepeatMode.group => PlayerRepeatMode.all,
       });
 
+  /// Shuffles the songs around the current one, or puts the queue back in
+  /// the order it had before shuffling.
   Future<void> setShuffle(bool enabled) async {
-    // Make a fresh random order each time shuffle is switched on.
-    if (enabled) await _player.shuffle();
-    await _player.setShuffleModeEnabled(enabled);
+    if (enabled == _shuffle) return;
+    final queued = songs;
+    _setShuffleFlag(enabled);
+    final index = _player.currentIndex;
+    if (index == null) return;
+    if (enabled) {
+      _unshuffled = queued;
+      await _rearrange(shuffledFrom(queued, index));
+    } else {
+      await _rearrange(unshuffled(_unshuffled, queued));
+    }
   }
 
-  Future<void> toggleShuffle() => setShuffle(!_player.shuffleModeEnabled);
+  Future<void> toggleShuffle() => setShuffle(!_shuffle);
 
   Future<void> setPlayerRepeatMode(PlayerRepeatMode mode) =>
       _player.setLoopMode(_toLoopMode(mode));
@@ -163,15 +256,47 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> cycleRepeatMode() =>
       setPlayerRepeatMode(_toRepeatMode(_player.loopMode).next);
 
-  Future<void> dispose() => _player.dispose();
+  Future<void> dispose() async {
+    await _shuffleChanges.close();
+    await _player.dispose();
+  }
+
+  void _setShuffleFlag(bool enabled) {
+    if (enabled == _shuffle) return;
+    _shuffle = enabled;
+    _shuffleChanges.add(enabled);
+    _broadcastState();
+  }
+
+  /// Changes the queue to [order] without interrupting the current song:
+  /// the songs around it are removed and put back in the new order.
+  Future<void> _rearrange(List<Song> order) async {
+    final index = _player.currentIndex!;
+    final length = _player.sequence.length;
+    final at = order.indexOf(songs[index]);
+    if (index + 1 < length) {
+      await _player.removeAudioSourceRange(index + 1, length);
+    }
+    if (index > 0) await _player.removeAudioSourceRange(0, index);
+    if (at > 0) {
+      await _player.insertAudioSources(0, [
+        for (final song in order.sublist(0, at)) _source(song),
+      ]);
+    }
+    if (at + 1 < order.length) {
+      await _player.addAudioSources([
+        for (final song in order.sublist(at + 1)) _source(song),
+      ]);
+    }
+  }
 
   void _broadcastState() {
     final index = _player.currentIndex;
     final playing = _player.playing;
 
-    if (index != null && index < _queue.length) {
-      final item = _toMediaItem(_queue[index]);
-      if (mediaItem.value?.id != item.id) mediaItem.add(item);
+    final song = currentSong;
+    if (song != null && mediaItem.value?.id != song.path) {
+      mediaItem.add(_toMediaItem(song));
     }
 
     playbackState.add(
@@ -199,7 +324,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         bufferedPosition: _player.bufferedPosition,
         speed: _player.speed,
         queueIndex: index,
-        shuffleMode: _player.shuffleModeEnabled
+        shuffleMode: _shuffle
             ? AudioServiceShuffleMode.all
             : AudioServiceShuffleMode.none,
         repeatMode: switch (_player.loopMode) {
@@ -219,6 +344,11 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     }
     return true;
   }
+
+  static AudioSource _source(Song song) =>
+      AudioSource.file(song.path, tag: song);
+
+  static Song _song(IndexedAudioSource source) => source.tag as Song;
 
   /// What the notification and lock screen show for [song].
   static MediaItem _toMediaItem(Song song) => MediaItem(
@@ -246,3 +376,21 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 /// Whether pressing Previous at [position] restarts the current song.
 bool restartsOnPrevious(Duration position) =>
     position > const Duration(seconds: 3);
+
+/// [songs] with the song at [index] first and the others shuffled after it.
+List<Song> shuffledFrom(List<Song> songs, int index, [Random? random]) => [
+  songs[index],
+  ...([...songs]..removeAt(index))..shuffle(random),
+];
+
+/// [queue] put back in the order of [original] (the queue before shuffling).
+/// Songs added while shuffled go at the end; removed ones stay out.
+List<Song> unshuffled(List<Song> original, List<Song> queue) {
+  // ponytail: a song queued twice comes back once; fine for a music queue.
+  final left = queue.toSet();
+  return [
+    for (final song in original)
+      if (left.remove(song)) song,
+    ...left,
+  ];
+}

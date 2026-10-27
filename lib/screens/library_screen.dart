@@ -115,24 +115,10 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
             : null,
       ),
       body: hasSongs
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                  child: Text(
-                    songCountLabel(visibleSongs.length, totalSongs),
-                    style: Theme.of(context).textTheme.labelLarge
-                        ?.copyWith(color: context.colors.onSurfaceVariant),
-                  ),
-                ),
-                Expanded(
-                  child: SongList(
-                    songs: visibleSongs,
-                    emptyText: 'No songs match.',
-                  ),
-                ),
-              ],
+          ? SongList(
+              songs: visibleSongs,
+              title: songCountLabel(visibleSongs.length, totalSongs),
+              emptyText: 'No songs match.',
             )
           : _EmptyLibrary(isScanning: library.isScanning),
     );
