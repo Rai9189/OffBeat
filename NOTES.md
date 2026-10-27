@@ -123,6 +123,24 @@ dart run flutter_native_splash:create
 - [ ] **You:** create the release keystore, `flutter build apk --release`,
       install, then `git tag v1.0.0`
 
+## Player & editor pack (2026-10-27)
+
+Plan: `~/.claude/plans/saya-mau-nambah-fitur-synchronous-waffle.md`.
+Test results are in `CATATAN.md`.
+
+- [x] Phase 0: scan whole device, hide folders, UTF-16 title fix (bc18446)
+- [x] Phase 2: queue sheet, play next, play all, ⋮ menu, multi-select,
+      hide songs (18abf1e)
+- [x] Phase 3: all-files access, delete, edit tags/cover/lyrics, rename
+      (468c17c)
+- [ ] Phase 4: speed, pitch, equalizer, bass boost (reverb dropped: too
+      weak on Samsung). Open bug: after an app restart the saved EQ/bass
+      sounds weaker than after moving a slider
+- [x] Phase 5: skins, accent color, color from cover (tested on the phone)
+- [x] Phase 6: ringtone cutter (re-encodes to .m4a, optional fade) and
+      fade between songs (tested on the phone)
+- [ ] **You:** Windows: speed, pitch, skins, fade between songs
+
 ## Test checklist (from the plan, chapter 7)
 
 Playback
@@ -153,9 +171,10 @@ Devices
 
 ## Ideas for v1.1
 
-Equalizer (Android), crossfade, album and artist views, play statistics,
-home screen widget, edit ID3 tags, FLAC/M4A/OGG/WAV, theme from the cover,
-phone ↔ laptop sync over local Wi-Fi.
+Done in the player & editor pack: equalizer, fade between songs, edit
+ID3 tags, theme from the cover. Still open: album and artist views, play
+statistics, home screen widget, FLAC/M4A/OGG/WAV, phone ↔ laptop sync over
+local Wi-Fi, a real crossfade (two players overlapping).
 
 ## Handy commands
 

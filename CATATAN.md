@@ -1,5 +1,29 @@
 # Catatan
 
+## 2026-10-27 · Fase 5 (tema) dan Fase 6 (ringtone, fade) (sudah dites OK, belum di-commit)
+
+- [x] Skin Default/AMOLED/Retro/Neon, warna aksen, "Color from cover", tersimpan setelah
+      aplikasi dibuka ulang.
+- [x] Ringtone cutter: preview, Set sebagai Phone/Notification/Alarm, Save only, fade.
+- [x] Fade between songs: lagu habis sendiri, next/previous, tersimpan.
+
+Batasan yang diketahui:
+- Warna notifikasi tetap oranye (dipasang sekali saat aplikasi dibuka).
+- Ringtone SIM 2 di HP dual SIM mungkin tidak ikut berubah (belum dicek).
+
+Belum dites:
+- [ ] Windows: Speed, Pitch, skin/aksen, Fade between songs.
+- [ ] Preview ringtone sekarang ikut fade kalau switch "Fade in & out" nyala.
+
+## Ide fitur baru (nanti)
+
+- Tampilan Album & Artist.
+- Format FLAC/M4A/OGG/WAV (sekarang hanya MP3).
+- Statistik putar (paling sering diputar, terakhir diputar).
+- Widget home screen.
+- Sinkronisasi HP ↔ laptop lewat Wi-Fi lokal.
+- Crossfade sungguhan (dua lagu bertumpuk).
+
 ## 2026-10-27 · Perbaikan pencarian lirik (belum dites, belum di-commit)
 
 Masalah: pencarian lirik lagu "Air Supply - Two Less Lonely People in the World (Lyrics)"
@@ -51,3 +75,32 @@ Uji di HP:
 - [x] Search lyrics → Save → Show lyrics di Now Playing.
 - [x] Buka lagu yang sudah diedit di aplikasi musik lain. Tag, cover, dan lirik sama.
 - [x] Hapus dari perangkat (lewat ⋮ dan multi-select).
+
+## 2026-10-27 · Fase 4: Sound (belum selesai, belum di-commit)
+
+Layar Sound ada di Now Playing → ≋. Isinya Speed, Pitch, Bass boost, dan Equalizer
+(preset HP + slider per band). Semua setelan berlaku untuk semua lagu dan disimpan.
+
+Hasil uji di Samsung A34 (headset Bluetooth):
+- Equalizer: bekerja jelas.
+- Bass boost bawaan Android (NXP): hampir tidak terasa. Diganti dengan menaikkan band
+  rendah EQ (≤ 250 Hz); cara ini terasa jelas.
+- Reverb: maksimal pun lemah (batas Android). **Dihapus** atas keputusan kamu.
+- Speed & pitch: bekerja, tersimpan setelah aplikasi dibuka ulang. Di satu lagu musik
+  latarnya terdengar pecah, di lagu lain aman, jadi kemungkinan karena lagunya.
+
+Masalah yang masih terbuka:
+- Setelah aplikasi ditutup lalu dibuka dan lagu diputar, bass boost/EQ terdengar
+  "lumayan" tapi belum sama persis dengan saat slider digeser sendiri.
+  - Sudah diperbaiki: (1) equalizer OffBeat diberi prioritas lebih tinggi; (2) setelan
+    dipasang ulang 1 detik setelah lagu mulai; (3) equalizer dimatikan lalu dinyalakan
+    supaya perintah "nyalakan" tidak dilewati Android.
+  - Dugaan sisa: jalur audio Bluetooth siap lebih dari 1 detik, jadi Android memindahkan
+    efek setelah setelan dipasang ulang. Belum dicek di log (pemeriksa perintah sedang error).
+
+Uji berikutnya (Claude bisa membaca status equalizer lewat adb saat lagu diputar):
+- [ ] Bass boost 100% → tutup aplikasi → buka → putar lagu tanpa buka Sound. Bass sama
+      kuat dengan saat digeser sendiri?
+- [ ] Pause → play lagi, dan pindah ke lagu berikutnya. Suara tetap sama?
+- [ ] Coba juga tanpa Bluetooth (speaker HP atau headset kabel), untuk membandingkan.
+- [ ] Windows: Speed dan Pitch bekerja (belum pernah dites).

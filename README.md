@@ -2,8 +2,9 @@
 
 Offline MP3 player for Android and Windows, built with Flutter.
 
-No account, no streaming, no internet. OffBeat plays the MP3 files that are
-already on your device.
+No account, no streaming. OffBeat plays the MP3 files that are already on
+your device. The internet is only used when you search for a cover
+(iTunes, Google Images) or lyrics (LRCLIB).
 
 ## Features
 
@@ -13,15 +14,28 @@ already on your device.
 - Title, artist, album, duration and cover from ID3 tags
 - Mini player, Now Playing screen, queue with auto-next, shuffle and
   repeat (off / all / one)
+- Queue sheet (tap to jump, drag to reorder, swipe to remove), Play next,
+  Add to queue, Play all / Shuffle all
+- ⋮ menu on every song and multi-select (long-press): add to playlist or
+  queue, hide, delete from the device
+- Hide single songs or whole folders from the library
+- Edit tags (title, artist, album, genre, year, track, ...), the cover
+  (from a file or an online search, with cropping), lyrics and the file
+  name; written into the MP3 file (Android asks for "All files access")
+- Sound (Now Playing → ≋): speed, pitch, fade between songs; on Android
+  also an equalizer with the phone's presets and a bass boost
+- Ringtone cutter (Android): pick a part of a song, preview it, save it as
+  the phone, notification or alarm sound, with an optional fade
 - Keeps playing in the background, with controls in the notification, on
   the lock screen and on headset buttons (Android); pauses for calls and
   when headphones are unplugged
 - Favorites, playlists (drag to reorder, swipe to remove), search and sort
 - Continues where you left off
 - Laptop layout (sidebar + Now Playing panel) and keyboard shortcuts
-- Dark and light theme
-- Bonus: sleep timer, synced lyrics from `.lrc` files, export/import
-  playlists between devices
+- Dark, light or system theme; skins (Default, AMOLED, Retro, Neon), an
+  accent color, or an accent that follows the playing song's cover
+- Bonus: sleep timer, synced lyrics from `.lrc` files or the song's tag,
+  export/import playlists between devices
 
 ### Keyboard shortcuts
 
