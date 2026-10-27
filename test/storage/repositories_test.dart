@@ -60,6 +60,42 @@ void main() {
     });
   });
 
+  group('SongRepository.update', () {
+    test('a renamed song keeps its favorite and its playlist spot', () async {
+      await songs.sync([song('a'), song('b')], now: DateTime(2026, 1, 1));
+      await songs.setFavorite('/music/a.mp3', true);
+      final id = await playlists.create('Mix');
+      await playlists.addSong(id, '/music/a.mp3');
+      await playlists.addSong(id, '/music/b.mp3');
+
+      await songs.update(
+        const Song(path: '/music/new.mp3', title: 'New', artist: 'X'),
+        oldPath: '/music/a.mp3',
+      );
+
+      final all = await songs.getAll();
+      expect(all.map((s) => s.path), ['/music/b.mp3', '/music/new.mp3']);
+      final renamed = all.last;
+      expect(renamed.isFavorite, isTrue);
+      expect(renamed.addedAt, DateTime(2026, 1, 1));
+      expect((await playlists.watchSongs(id).first).map((s) => s.path), [
+        '/music/new.mp3',
+        '/music/b.mp3',
+      ]);
+    });
+
+    test('delete drops songs and their playlist entries', () async {
+      await songs.sync([song('a'), song('b')]);
+      final id = await playlists.create('Mix');
+      await playlists.addSong(id, '/music/a.mp3');
+
+      await songs.delete(['/music/a.mp3']);
+
+      expect((await songs.getAll()).map((s) => s.title), ['b']);
+      expect(await playlists.watchSongs(id).first, isEmpty);
+    });
+  });
+
   group('PlaylistRepository', () {
     setUp(() => songs.sync([song('a'), song('b'), song('c')]));
 

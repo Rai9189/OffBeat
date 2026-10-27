@@ -46,4 +46,13 @@ void main() {
       ]);
     });
   });
+
+  test('an edited song replaces every queued copy', () {
+    final a = Song.fromPath('/a.mp3');
+    final b = Song.fromPath('/b.mp3');
+    final edited = Song(path: '/new.mp3', title: 'New', artist: 'X');
+    final queue = withReplaced([a, b, a], '/a.mp3', edited);
+    expect(queue.map((s) => s.path), ['/new.mp3', '/b.mp3', '/new.mp3']);
+    expect(queue.first.title, 'New');
+  });
 }

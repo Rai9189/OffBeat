@@ -6,9 +6,12 @@ import '../models/song.dart';
 import '../providers/database_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
+import '../providers/song_editor_provider.dart';
+import '../screens/edit_song_screen.dart';
 import '../providers/playlist_provider.dart';
 import '../screens/playlists_screen.dart';
 import 'cover_art.dart';
+import 'dialogs.dart';
 
 /// Bottom sheet with actions for one song (opened with its ⋮ button).
 Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
@@ -70,6 +73,18 @@ Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
                 ),
               ),
               ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit tags & details'),
+                onTap: close(
+                  () => Navigator.of(context).push(EditSongScreen.route(song)),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Delete from device'),
+                onTap: close(() => deleteSongs(context, ref, [song])),
+              ),
+              ListTile(
                 leading: Icon(
                   isHidden
                       ? Icons.visibility_outlined
@@ -112,6 +127,38 @@ Future<void> hideSongs(BuildContext context, WidgetRef ref, List<Song> songs) {
     undo: () => hidden.show(paths),
   );
   return hidden.hide(paths);
+}
+
+/// Asks, then deletes the files of [songs] from the device.
+Future<void> deleteSongs(
+  BuildContext context,
+  WidgetRef ref,
+  List<Song> songs,
+) async {
+  final one = songs.length == 1;
+  final confirmed = await showConfirmDialog(
+    context,
+    title: one ? 'Delete song?' : 'Delete ${songs.length} songs?',
+    message: one
+        ? '"${songs.single.title}" will be deleted from your device. '
+              "This can't be undone."
+        : "The files will be deleted from your device. This can't be undone.",
+  );
+  if (!confirmed || !context.mounted) return;
+
+  final messenger = ScaffoldMessenger.of(context);
+  String message;
+  try {
+    final failed = await ref.read(songEditorProvider).delete(songs);
+    message = failed == 0
+        ? 'Deleted ${_songCount(songs.length)}'
+        : "Couldn't delete ${_songCount(failed)}";
+  } on WriteAccessDenied catch (error) {
+    message = error.toString();
+  }
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 }
 
 String _songCount(int count) => '$count ${count == 1 ? 'song' : 'songs'}';

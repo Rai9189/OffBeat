@@ -6,13 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../core/utils/lrc_parser.dart';
 import '../providers/player_provider.dart';
+import '../services/lyrics_loader.dart';
 
-/// Synced lyrics. The current line is highlighted and kept in the middle;
-/// tap a line to jump there.
+/// Synced lyrics: the current line is highlighted and kept in the middle;
+/// tap a line to jump there. Plain lyrics are shown as scrollable text.
 class LyricsView extends ConsumerStatefulWidget {
-  const LyricsView({super.key, required this.lines});
+  const LyricsView({super.key, required this.lyrics});
 
-  final List<LyricLine> lines;
+  final Lyrics lyrics;
 
   @override
   ConsumerState<LyricsView> createState() => _LyricsViewState();
@@ -22,6 +23,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
   static const _lineHeight = 44.0;
   final _scroll = ScrollController();
   int _current = -1;
+  late final List<LyricLine> _lines = widget.lyrics.lines;
 
   @override
   void dispose() {
@@ -42,20 +44,31 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    if (_lines.isEmpty) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Text(
+          widget.lyrics.text,
+          textAlign: TextAlign.center,
+          style: textTheme.titleMedium?.copyWith(height: 1.6),
+        ),
+      );
+    }
+
     final position = ref.watch(positionProvider).value ?? Duration.zero;
-    final current = currentLyricIndex(widget.lines, position);
+    final current = currentLyricIndex(_lines, position);
     if (current != _current) {
       _current = current;
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(current));
     }
 
-    final textTheme = Theme.of(context).textTheme;
     return ListView.builder(
       controller: _scroll,
       itemExtent: _lineHeight,
-      itemCount: widget.lines.length,
+      itemCount: _lines.length,
       itemBuilder: (context, index) {
-        final line = widget.lines[index];
+        final line = _lines[index];
         final isCurrent = index == current;
         return InkWell(
           borderRadius: BorderRadius.circular(8),

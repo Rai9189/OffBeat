@@ -75,6 +75,46 @@ class SongRepository {
     });
   }
 
+  /// Saves fresh tags of one song (after editing it), keeping its favorite
+  /// flag and "added" date. [oldPath] is its path before a rename; the song
+  /// keeps its place in every playlist.
+  Future<void> update(Song song, {String? oldPath}) {
+    final tags = SongsCompanion(
+      title: Value(song.title),
+      artist: Value(song.artist),
+      album: Value(song.album),
+      durationMs: Value(song.duration?.inMilliseconds),
+      coverPath: Value(song.coverPath),
+    );
+    if (oldPath == null || oldPath == song.path) {
+      return (_db.update(
+        _db.songs,
+      )..where((s) => s.path.equals(song.path))).write(tags);
+    }
+    return _db.transaction(() async {
+      final old = await (_db.select(
+        _db.songs,
+      )..where((s) => s.path.equals(oldPath))).getSingle();
+      await _db
+          .into(_db.songs)
+          .insert(
+            tags.copyWith(
+              path: Value(song.path),
+              addedAt: Value(old.addedAt),
+              isFavorite: Value(old.isFavorite),
+            ),
+          );
+      await (_db.update(_db.playlistSongs)
+            ..where((ps) => ps.songPath.equals(oldPath)))
+          .write(PlaylistSongsCompanion(songPath: Value(song.path)));
+      await (_db.delete(_db.songs)..where((s) => s.path.equals(oldPath))).go();
+    });
+  }
+
+  /// Removes songs whose files were deleted (they drop out of playlists).
+  Future<void> delete(Iterable<String> paths) =>
+      (_db.delete(_db.songs)..where((s) => s.path.isIn(paths))).go();
+
   Future<void> setFavorite(String path, bool isFavorite) {
     return (_db.update(_db.songs)..where((s) => s.path.equals(path))).write(
       SongsCompanion(isFavorite: Value(isFavorite)),

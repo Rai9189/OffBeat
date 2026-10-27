@@ -185,6 +185,10 @@ class LibraryState {
 
 final libraryScannerProvider = Provider((ref) => const LibraryScanner());
 
+/// Where the scanner saves cover images.
+Future<String> coverCacheDir() async =>
+    p.join((await getApplicationCacheDirectory()).path, 'covers');
+
 /// Shown when the audio permission is denied; the UI adds a Settings button.
 const permissionDeniedMessage =
     'OffBeat needs permission to read your music files.';
@@ -268,10 +272,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
     try {
       await ref.read(settingsRepositoryProvider).setMusicFolders(folders);
-      final cacheDir = await getApplicationCacheDirectory();
       final scanned = await ref
           .read(libraryScannerProvider)
-          .scan(folders, coverDir: p.join(cacheDir.path, 'covers'));
+          .scan(folders, coverDir: await coverCacheDir());
       final result = await ref.read(songRepositoryProvider).sync(scanned);
 
       state = state.copyWith(

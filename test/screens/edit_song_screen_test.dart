@@ -1,0 +1,24 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:offbeat/screens/edit_song_screen.dart';
+import 'package:offbeat/services/tag_writer.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  test('reads the song file in a background isolate', () async {
+    final dir = Directory.systemTemp.createTempSync('offbeat_edit_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = p.join(dir.path, 'song.mp3');
+    // Ten silent MPEG-1 Layer III frames.
+    final frame = Uint8List(417)..setAll(0, [0xFF, 0xFB, 0x90, 0x64]);
+    File(path).writeAsBytesSync([for (var i = 0; i < 10; i++) ...frame]);
+    writeTags(path, const SongTags(title: 'Judul'));
+
+    final file = await readSongFile(path);
+
+    expect(file.tags.title, 'Judul');
+    expect(file.size, File(path).lengthSync());
+  });
+}

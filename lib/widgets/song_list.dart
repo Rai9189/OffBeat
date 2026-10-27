@@ -186,10 +186,12 @@ class _SelectionBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Runs an action on the selected songs, then stops selecting.
-    VoidCallback run(void Function(List<Song>) action) => () {
-      action(selected);
-      onDone();
+    // Runs an action on the selected songs, then stops selecting. Waits for
+    // it, so the bar (and its context) stays while the action asks
+    // something, e.g. the delete confirmation.
+    VoidCallback run(Future<void> Function(List<Song>) action) => () async {
+      await action(selected);
+      if (context.mounted) onDone();
     };
 
     return Padding(
@@ -204,6 +206,8 @@ class _SelectionBar extends ConsumerWidget {
           Expanded(
             child: Text(
               '${selected.length} selected',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
@@ -226,6 +230,11 @@ class _SelectionBar extends ConsumerWidget {
             tooltip: 'Hide',
             icon: const Icon(Icons.visibility_off_outlined),
             onPressed: run((songs) => hideSongs(context, ref, songs)),
+          ),
+          IconButton(
+            tooltip: 'Delete from device',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: run((songs) => deleteSongs(context, ref, songs)),
           ),
         ],
       ),

@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../providers/database_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
+import '../services/lyrics_loader.dart';
 import 'cover_art.dart';
 import 'lyrics_view.dart';
 import 'player_controls.dart';
@@ -23,7 +24,7 @@ class NowPlayingView extends ConsumerStatefulWidget {
 }
 
 class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
-  /// Show lyrics instead of the cover (only when the song has a .lrc file).
+  /// Show lyrics instead of the cover (only when the song has lyrics).
   bool _showLyrics = false;
 
   @override
@@ -42,7 +43,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
     final position = ref.watch(positionProvider).value ?? Duration.zero;
     final duration = ref.watch(durationProvider).value ?? song.duration;
     final textTheme = Theme.of(context).textTheme;
-    final lyrics = ref.watch(lyricsProvider(song.path)).value ?? const [];
+    final lyrics = ref.watch(lyricsProvider(song.path)).value ?? Lyrics.none;
 
     return Center(
       child: ConstrainedBox(
@@ -52,8 +53,12 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
           child: Column(
             children: [
               Expanded(
-                child: _showLyrics && lyrics.isNotEmpty
-                    ? LyricsView(key: ValueKey(song.path), lines: lyrics)
+                child: _showLyrics && !lyrics.isEmpty
+                    ? LyricsView(
+                        // A new view when the song or its lyrics change.
+                        key: ValueKey((song.path, lyrics.text)),
+                        lyrics: lyrics,
+                      )
                     : Center(
                         child: Hero(
                           tag: nowPlayingCoverTag,
@@ -82,7 +87,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
                   color: context.colors.onSurfaceVariant,
                 ),
               ),
-              if (lyrics.isNotEmpty)
+              if (!lyrics.isEmpty)
                 TextButton.icon(
                   onPressed: () => setState(() => _showLyrics = !_showLyrics),
                   icon: Icon(

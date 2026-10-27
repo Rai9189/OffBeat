@@ -74,11 +74,14 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       _player.loopModeStream.map(_toRepeatMode);
 
   /// The song that is playing (or paused) right now.
-  Stream<Song?> get currentSongStream =>
-      _player.sequenceStateStream.map((state) {
+  Stream<Song?> get currentSongStream => _player.sequenceStateStream
+      .map((state) {
         final source = state.currentSource;
         return source == null ? null : _song(source);
-      }).distinct();
+        // Songs equal by path; an edited song is a new object with the
+        // same path, so compare objects.
+      })
+      .distinct(identical);
 
   /// The song that is loaded right now (playing or paused).
   Song? get currentSong {
@@ -166,6 +169,32 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> moveInQueue(int from, int to) =>
       _player.moveAudioSource(from, to);
+
+  /// Takes the songs at [paths] out of the queue, e.g. after their files
+  /// were deleted.
+  Future<void> removeSongs(Set<String> paths) async {
+    final queued = songs;
+    for (var i = queued.length - 1; i >= 0; i--) {
+      if (paths.contains(queued[i].path)) await _player.removeAudioSourceAt(i);
+    }
+  }
+
+  /// Puts [song] in place of the queued copies of [oldPath], after its tags
+  /// or file name were edited. The current song reloads where it was.
+  Future<void> replaceSong(String oldPath, Song song) async {
+    _unshuffled = withReplaced(_unshuffled, oldPath, song);
+    final queued = songs;
+    if (!queued.any((s) => s.path == oldPath)) return;
+    // ponytail: reloads the whole queue (a short gap in playback); fine for
+    // the rare edit of a queued song.
+    await _player.setAudioSources(
+      [for (final s in withReplaced(queued, oldPath, song)) _source(s)],
+      initialIndex: _player.currentIndex,
+      initialPosition: _player.position,
+    );
+    final current = currentSong;
+    if (current != null) mediaItem.add(_toMediaItem(current));
+  }
 
   /// Removes every song after the current one.
   Future<void> clearUpcoming() async {
@@ -381,6 +410,11 @@ bool restartsOnPrevious(Duration position) =>
 List<Song> shuffledFrom(List<Song> songs, int index, [Random? random]) => [
   songs[index],
   ...([...songs]..removeAt(index))..shuffle(random),
+];
+
+/// [songs] with every copy of [oldPath] swapped for [song].
+List<Song> withReplaced(List<Song> songs, String oldPath, Song song) => [
+  for (final s in songs) s.path == oldPath ? song : s,
 ];
 
 /// [queue] put back in the order of [original] (the queue before shuffling).
