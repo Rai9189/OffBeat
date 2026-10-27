@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -9,10 +11,62 @@ import '../services/audio_permission.dart';
 import '../services/library_scanner.dart';
 import 'database_provider.dart';
 
-/// Every song in the library, straight from the database.
-final songsProvider = StreamProvider<List<Song>>(
+/// Every song in the database, including songs in hidden folders.
+final allSongsProvider = StreamProvider<List<Song>>(
   (ref) => ref.watch(songRepositoryProvider).watchAll(),
 );
+
+/// The library: every song except those in hidden folders.
+final songsProvider = Provider<AsyncValue<List<Song>>>((ref) {
+  final hidden = ref.watch(hiddenFoldersProvider);
+  return ref
+      .watch(allSongsProvider)
+      .whenData(
+        (songs) => hidden.isEmpty
+            ? songs
+            : [
+                for (final song in songs)
+                  if (!hidden.contains(p.dirname(song.path))) song,
+              ],
+      );
+});
+
+/// Each folder that holds songs, with how many, sorted by path.
+final songFoldersProvider = Provider<Map<String, int>>((ref) {
+  final counts = SplayTreeMap<String, int>();
+  for (final song in ref.watch(allSongsProvider).value ?? const <Song>[]) {
+    counts.update(p.dirname(song.path), (n) => n + 1, ifAbsent: () => 1);
+  }
+  return counts;
+});
+
+/// Folders whose songs the user hid in Settings.
+final hiddenFoldersProvider = NotifierProvider<HiddenFolders, Set<String>>(
+  HiddenFolders.new,
+);
+
+class HiddenFolders extends Notifier<Set<String>> {
+  @override
+  Set<String> build() {
+    _load();
+    return const {};
+  }
+
+  Future<void> _load() async {
+    final folders = await ref
+        .read(settingsRepositoryProvider)
+        .getHiddenFolders();
+    if (ref.mounted) state = folders;
+  }
+
+  /// Hides the songs in [folder], or shows them again.
+  Future<void> toggle(String folder) {
+    state = state.contains(folder)
+        ? ({...state}..remove(folder))
+        : {...state, folder};
+    return ref.read(settingsRepositoryProvider).setHiddenFolders(state);
+  }
+}
 
 /// Text typed in the library search field.
 final librarySearchProvider = NotifierProvider<LibrarySearch, String>(
@@ -72,7 +126,7 @@ final favoriteSongsProvider = Provider<List<Song>>(
 /// database (the player's copy of a song does not change).
 final isFavoriteProvider = Provider.family<bool, String>(
   (ref, path) => ref.watch(
-    songsProvider.select(
+    allSongsProvider.select(
       (songs) =>
           songs.value?.any((s) => s.path == path && s.isFavorite) ?? false,
     ),
@@ -133,7 +187,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     if (ref.mounted) state = state.copyWith(folders: folders);
   }
 
-  /// Scans the usual music folders (Music and Download on Android,
+  /// Scans the default folders (all of the internal storage on Android,
   /// the user's Music folder on Windows).
   Future<void> scanDefaultFolders() async {
     if (!await _ensurePermission()) return;
@@ -141,11 +195,15 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final folders = defaultMusicFolders();
     if (folders.isEmpty) {
       state = state.copyWith(
-        message: 'No Music or Download folder found. Choose a folder instead.',
+        message: 'No music folder found. Choose a folder instead.',
       );
       return;
     }
-    await _scan({...state.folders, ...folders}.toList());
+    // Saved folders inside the new ones would only be walked twice.
+    final kept = state.folders.where(
+      (f) => !folders.any((d) => p.equals(d, f) || p.isWithin(d, f)),
+    );
+    await _scan([...kept, ...folders]);
   }
 
   /// Lets the user pick a folder, then adds it to the library.

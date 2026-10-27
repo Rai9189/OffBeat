@@ -94,7 +94,22 @@ class LibraryScanner {
 
   static String? _clean(String? value) {
     final trimmed = value?.replaceAll('\u0000', '').trim();
-    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+    return trimmed == null || trimmed.isEmpty ? null : fixSwappedUtf16(trimmed);
+  }
+
+  /// audio_metadata_reader 1.8.1 decodes every UTF-16 tag as little-endian,
+  /// so big-endian tags come out byte-swapped: "Hello" turns into
+  /// "￾䠀攀氀氀漀". A leading U+FFFE (a misread big-endian BOM) proves the
+  /// swap; without it (big-endian tags with no BOM) we only swap back when
+  /// that gives plain Latin text, so real CJK titles stay as they are.
+  static String fixSwappedUtf16(String text) {
+    final hasSwappedBom = text.startsWith('￾');
+    final units = hasSwappedBom ? text.substring(1).codeUnits : text.codeUnits;
+    final swapped = [
+      for (final unit in units) ((unit & 0xFF) << 8) | (unit >> 8),
+    ];
+    final isLatin = swapped.every((unit) => unit >= 0x20 && unit < 0x250);
+    return hasSwappedBom || isLatin ? String.fromCharCodes(swapped) : text;
   }
 
   static void _collect(Directory dir, Set<String> paths) {
@@ -116,14 +131,23 @@ class LibraryScanner {
   }
 }
 
-/// Common music folders that exist on this device.
+/// Folders to scan by default: the internal storage and any SD card on
+/// Android, the user's Music folder on Windows.
 List<String> defaultMusicFolders() {
   final candidates = <String>[];
   if (Platform.isAndroid) {
-    candidates.addAll([
-      '/storage/emulated/0/Music',
-      '/storage/emulated/0/Download',
-    ]);
+    candidates.add('/storage/emulated/0');
+    // SD cards and USB drives are mounted as /storage/XXXX-XXXX.
+    try {
+      for (final entry in Directory('/storage').listSync()) {
+        final name = p.basename(entry.path);
+        if (entry is Directory && name != 'emulated' && name != 'self') {
+          candidates.add(entry.path);
+        }
+      }
+    } on FileSystemException {
+      // No access to /storage: internal storage only.
+    }
   } else if (Platform.isWindows) {
     final home = Platform.environment['USERPROFILE'];
     if (home != null) candidates.add(p.join(home, 'Music'));

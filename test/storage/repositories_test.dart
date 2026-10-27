@@ -114,6 +114,7 @@ void main() {
   group('SettingsRepository', () {
     test('has sensible defaults', () async {
       expect(await settings.getMusicFolders(), isEmpty);
+      expect(await settings.getHiddenFolders(), isEmpty);
       expect(await settings.getLastSongPath(), isNull);
       expect(await settings.getLastPosition(), Duration.zero);
       expect(await settings.getShuffle(), isFalse);
@@ -123,12 +124,14 @@ void main() {
 
     test('stores and reads values', () async {
       await settings.setMusicFolders(['/music', '/download']);
+      await settings.setHiddenFolders({'/music/ringtones'});
       await settings.setLastPlayed('/music/a.mp3', const Duration(seconds: 42));
       await settings.setShuffle(true);
       await settings.setRepeatMode(PlayerRepeatMode.one);
       await settings.setThemeMode('light');
 
       expect(await settings.getMusicFolders(), ['/music', '/download']);
+      expect(await settings.getHiddenFolders(), {'/music/ringtones'});
       expect(await settings.getLastSongPath(), '/music/a.mp3');
       expect(await settings.getLastPosition(), const Duration(seconds: 42));
       expect(await settings.getShuffle(), isTrue);

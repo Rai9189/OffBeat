@@ -8,13 +8,51 @@ Future<String?> showNameDialog(
   String initialName = '',
   String confirmLabel = 'Save',
 }) async {
-  final controller = TextEditingController(text: initialName);
   final name = await showDialog<String>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
+    builder: (context) => _NameDialog(
+      title: title,
+      initialName: initialName,
+      confirmLabel: confirmLabel,
+    ),
+  );
+  final trimmed = name?.trim();
+  return trimmed == null || trimmed.isEmpty ? null : trimmed;
+}
+
+/// Owns its text controller, so the controller is only disposed once the
+/// dialog has finished closing (showDialog returns before the exit animation
+/// ends, while the TextField still uses it).
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({
+    required this.title,
+    required this.initialName,
+    required this.confirmLabel,
+  });
+
+  final String title;
+  final String initialName;
+  final String confirmLabel;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _controller = TextEditingController(text: widget.initialName);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
       content: TextField(
-        controller: controller,
+        controller: _controller,
         autofocus: true,
         textCapitalization: TextCapitalization.sentences,
         decoration: const InputDecoration(hintText: 'Name'),
@@ -26,15 +64,12 @@ Future<String?> showNameDialog(
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(controller.text),
-          child: Text(confirmLabel),
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: Text(widget.confirmLabel),
         ),
       ],
-    ),
-  );
-  controller.dispose();
-  final trimmed = name?.trim();
-  return trimmed == null || trimmed.isEmpty ? null : trimmed;
+    );
+  }
 }
 
 /// Yes/no question for destructive actions. Returns true when confirmed.

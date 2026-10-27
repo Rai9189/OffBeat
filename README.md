@@ -7,7 +7,8 @@ already on your device.
 
 ## Features
 
-- Scans your Music/Download folders (or any folder you pick) for MP3 files,
+- Scans the whole phone storage (Music folder on Windows, or any folder you
+  pick) for MP3 files, including subfolders,
   once; **Rescan** picks up new and deleted files
 - Title, artist, album, duration and cover from ID3 tags
 - Mini player, Now Playing screen, queue with auto-next, shuffle and

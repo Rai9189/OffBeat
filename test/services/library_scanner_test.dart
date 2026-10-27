@@ -27,11 +27,13 @@ void main() {
     String relativePath,
     Map<String, String> frames, {
     List<int>? jpegCover,
+    Map<String, List<int>> rawFrames = const {},
   }) {
     final body = BytesBuilder();
     final allFrames = <String, List<int>>{
       for (final e in frames.entries)
         e.key: [0, ...latin1.encode(e.value)], // 0 = ISO-8859-1
+      ...rawFrames,
       if (jpegCover != null)
         // encoding, mime + \0, type 3 (front cover), empty description \0
         'APIC': [0, ...ascii.encode('image/jpeg'), 0, 3, 0, ...jpegCover],
@@ -128,6 +130,46 @@ void main() {
     expect(song.title, 'Real Title');
     expect(song.artist, 'Some Artist');
     expect(song.album, 'Some Album');
+  });
+
+  test('reads UTF-16 big-endian tags without turning them into CJK', () {
+    // Encoding 1 = UTF-16 with BOM; FE FF = big-endian.
+    List<int> utf16Be(String s) => [
+      1,
+      0xFE,
+      0xFF,
+      for (final unit in s.codeUnits) ...[unit >> 8, unit & 0xFF],
+    ];
+    // FF FE = little-endian, which the package already reads correctly.
+    List<int> utf16Le(String s) => [
+      1,
+      0xFF,
+      0xFE,
+      for (final unit in s.codeUnits) ...[unit & 0xFF, unit >> 8],
+    ];
+    final path = writeTagged(
+      'utf16.mp3',
+      const {},
+      rawFrames: {'TIT2': utf16Be('Café Song'), 'TPE1': utf16Le('周杰伦')},
+    );
+
+    final song = LibraryScanner.readSong(path);
+
+    expect(song.title, 'Café Song');
+    expect(song.artist, '周杰伦');
+  });
+
+  test('fixSwappedUtf16 leaves normal text alone', () {
+    expect(LibraryScanner.fixSwappedUtf16('Hello World'), 'Hello World');
+    expect(LibraryScanner.fixSwappedUtf16('周杰伦'), '周杰伦');
+    expect(LibraryScanner.fixSwappedUtf16('Beyoncé'), 'Beyoncé');
+    expect(LibraryScanner.fixSwappedUtf16('䠀攀氀氀漀'), 'Hello');
+    // Big-endian CJK with its misread BOM.
+    final swappedCjk = String.fromCharCodes([
+      0xFFFE,
+      for (final unit in '周杰伦'.codeUnits) ((unit & 0xFF) << 8) | (unit >> 8),
+    ]);
+    expect(LibraryScanner.fixSwappedUtf16(swappedCjk), '周杰伦');
   });
 
   test('falls back to file name and unknown artist without tags', () {

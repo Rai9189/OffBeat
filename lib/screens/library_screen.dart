@@ -43,13 +43,17 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     ref.listen(searchRequestProvider, (_, _) {
-      if (ref.read(songsProvider).value?.isNotEmpty ?? false) startSearch();
+      if (ref.read(allSongsProvider).value?.isNotEmpty ?? false) startSearch();
     });
     final library = ref.watch(libraryProvider);
+    // Hidden folders don't count: hiding everything is not an empty library.
     final hasSongs = ref.watch(
-      songsProvider.select((songs) => songs.value?.isNotEmpty ?? false),
+      allSongsProvider.select((songs) => songs.value?.isNotEmpty ?? false),
     );
     final visibleSongs = ref.watch(visibleSongsProvider);
+    final totalSongs = ref.watch(
+      songsProvider.select((songs) => songs.value?.length ?? 0),
+    );
     final sort = ref.watch(librarySortProvider);
 
     return Scaffold(
@@ -111,10 +115,34 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
             : null,
       ),
       body: hasSongs
-          ? SongList(songs: visibleSongs, emptyText: 'No songs match.')
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Text(
+                    songCountLabel(visibleSongs.length, totalSongs),
+                    style: Theme.of(context).textTheme.labelLarge
+                        ?.copyWith(color: context.colors.onSurfaceVariant),
+                  ),
+                ),
+                Expanded(
+                  child: SongList(
+                    songs: visibleSongs,
+                    emptyText: 'No songs match.',
+                  ),
+                ),
+              ],
+            )
           : _EmptyLibrary(isScanning: library.isScanning),
     );
   }
+}
+
+/// "12 songs", or "3 of 12 songs" while a search hides some.
+String songCountLabel(int visible, int total) {
+  final noun = total == 1 ? 'song' : 'songs';
+  return visible == total ? '$total $noun' : '$visible of $total $noun';
 }
 
 class _EmptyLibrary extends ConsumerWidget {
@@ -146,8 +174,8 @@ class _EmptyLibrary extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Scan your Music and Download folders, '
-              'or pick a folder with your MP3 files.',
+              'Scan your device for MP3 files, '
+              'or pick a folder with your music.',
               textAlign: TextAlign.center,
               style: textTheme.bodyMedium?.copyWith(
                 color: context.colors.onSurfaceVariant,

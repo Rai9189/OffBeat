@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:path/path.dart' as p;
 
 import '../core/app_info.dart';
 import '../core/theme.dart';
@@ -15,6 +16,8 @@ class SettingsScreen extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     final notifier = ref.read(libraryProvider.notifier);
     final busy = library.isScanning;
+    final songFolders = ref.watch(songFoldersProvider);
+    final hiddenFolders = ref.watch(hiddenFoldersProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -51,12 +54,31 @@ class SettingsScreen extends ConsumerWidget {
             onTap: notifier.addFolder,
           ),
           ListTile(
+            leading: const Icon(Icons.search),
+            title: const Text('Scan whole device'),
+            subtitle: const Text('Add every MP3 file in all folders'),
+            enabled: !busy,
+            onTap: notifier.scanDefaultFolders,
+          ),
+          ListTile(
             leading: const Icon(Icons.refresh),
             title: const Text('Rescan folders'),
             subtitle: const Text('Find new MP3 files and remove deleted ones'),
             enabled: !busy && library.folders.isNotEmpty,
             onTap: notifier.rescan,
           ),
+          if (songFolders.isNotEmpty) ...[
+            const _SectionHeader('Folders with songs'),
+            for (final MapEntry(key: folder, value: count)
+                in songFolders.entries)
+              _SongFolderTile(
+                folder: folder,
+                count: count,
+                hidden: hiddenFolders.contains(folder),
+                onToggle: () =>
+                    ref.read(hiddenFoldersProvider.notifier).toggle(folder),
+              ),
+          ],
           const _SectionHeader('Appearance'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -104,6 +126,48 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
         ],
+      ),
+    );
+  }
+}
+
+/// One folder that holds songs; the eye button hides its songs from the
+/// library (the files stay on the device).
+class _SongFolderTile extends StatelessWidget {
+  const _SongFolderTile({
+    required this.folder,
+    required this.count,
+    required this.hidden,
+    required this.onToggle,
+  });
+
+  final String folder;
+  final int count;
+  final bool hidden;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = p.basename(folder);
+    return Opacity(
+      opacity: hidden ? 0.5 : 1,
+      child: ListTile(
+        leading: Icon(
+          hidden ? Icons.folder_off_outlined : Icons.folder_outlined,
+        ),
+        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          '$count ${count == 1 ? 'song' : 'songs'} · $folder',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: IconButton(
+          tooltip: hidden ? 'Show $name' : 'Hide $name',
+          icon: Icon(
+            hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+          ),
+          onPressed: onToggle,
+        ),
       ),
     );
   }

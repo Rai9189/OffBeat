@@ -10,6 +10,7 @@ class SettingsRepository {
   final AppDatabase _db;
 
   static const _musicFolders = 'musicFolders';
+  static const _hiddenFolders = 'hiddenFolders';
   static const _lastSongPath = 'lastSongPath';
   static const _lastPositionMs = 'lastPositionMs';
   static const _shuffle = 'shuffle';
@@ -24,6 +25,16 @@ class SettingsRepository {
 
   Future<void> setMusicFolders(List<String> folders) =>
       _set(_musicFolders, jsonEncode(folders));
+
+  /// Folders whose songs are hidden from the library.
+  Future<Set<String>> getHiddenFolders() async {
+    final raw = await _get(_hiddenFolders);
+    if (raw == null) return const {};
+    return (jsonDecode(raw) as List).cast<String>().toSet();
+  }
+
+  Future<void> setHiddenFolders(Set<String> folders) =>
+      _set(_hiddenFolders, jsonEncode(folders.toList()));
 
   Future<String?> getLastSongPath() => _get(_lastSongPath);
 
