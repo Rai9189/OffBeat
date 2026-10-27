@@ -55,4 +55,29 @@ void main() {
     expect(queue.map((s) => s.path), ['/new.mp3', '/b.mp3', '/new.mp3']);
     expect(queue.first.title, 'New');
   });
+
+  test('fade volume rises at the start and falls at the end', () {
+    const fade = Duration(seconds: 2);
+    const length = Duration(seconds: 10);
+    double at(int ms) => fadeVolume(Duration(milliseconds: ms), length, fade);
+
+    expect(at(0), 0);
+    expect(at(1000), 0.5);
+    expect(at(5000), 1);
+    expect(at(9000), 0.5);
+    expect(at(10000), 0);
+    expect(fadeVolume(Duration.zero, length, Duration.zero), 1);
+    // A song shorter than both fades never gets to full volume.
+    expect(
+      fadeVolume(const Duration(seconds: 1), const Duration(seconds: 2), fade),
+      0.5,
+    );
+  });
+
+  test('pitch in semitones', () {
+    expect(semitonesToPitch(0), 1);
+    expect(semitonesToPitch(12), closeTo(2, 1e-9));
+    expect(semitonesToPitch(-12), closeTo(0.5, 1e-9));
+    expect(pitchToSemitones(semitonesToPitch(3)), closeTo(3, 1e-9));
+  });
 }

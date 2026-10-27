@@ -1,0 +1,284 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+
+import '../core/theme.dart';
+import '../core/utils/format_duration.dart';
+import '../models/song.dart';
+import '../providers/player_provider.dart';
+import '../services/ringtone.dart';
+import '../widgets/cover_art.dart';
+
+/// Picks a part of [song] and saves it as a ringtone, notification or alarm
+/// sound. Android only.
+class RingtoneScreen extends ConsumerStatefulWidget {
+  const RingtoneScreen({super.key, required this.song});
+
+  static Route<void> route(Song song) =>
+      MaterialPageRoute(builder: (_) => RingtoneScreen(song: song));
+
+  final Song song;
+
+  @override
+  ConsumerState<RingtoneScreen> createState() => _RingtoneScreenState();
+}
+
+class _RingtoneScreenState extends ConsumerState<RingtoneScreen> {
+  static const _nudge = Duration(milliseconds: 100);
+
+  late final _length = widget.song.duration ?? Duration.zero;
+  var _start = Duration.zero;
+  late var _end = _length < const Duration(seconds: 30)
+      ? _length
+      : const Duration(seconds: 30);
+  var _type = RingtoneType.ringtone;
+  var _fade = true;
+  var _busy = false;
+
+  void _setPart(Duration start, Duration end) {
+    if (end - start < _nudge) return;
+    ref.read(clipPreviewProvider.notifier).stop();
+    setState(() {
+      _start = start;
+      _end = end;
+    });
+  }
+
+  Future<void> _save({required bool setDefault}) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    ref.read(clipPreviewProvider.notifier).stop();
+    setState(() => _busy = true);
+    try {
+      final folder = await saveRingtone(
+        songPath: widget.song.path,
+        start: _start,
+        end: _end,
+        fade: _fade,
+        title: '${widget.song.title} (${_type.label.toLowerCase()})',
+        type: _type,
+        setDefault: setDefault,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            setDefault
+                ? 'Set as your ${_type.label.toLowerCase()} sound'
+                : 'Saved in ${p.basename(folder)}',
+          ),
+        ),
+      );
+      navigator.pop();
+    } on PlatformException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            e.code == 'denied'
+                ? 'Allow "Modify system settings" to change the sound'
+                : "Couldn't save the sound: ${e.message}",
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final song = widget.song;
+    final playing = ref.watch(clipPreviewProvider);
+    final preview = ref.read(clipPreviewProvider.notifier);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ringtone')),
+      body: _length == Duration.zero
+          ? const Center(child: Text("This song's length is unknown"))
+          : ListView(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              children: [
+                ListTile(
+                  leading: CoverArt(coverPath: song.coverPath, size: 48),
+                  title: Text(
+                    song.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(song.artist, maxLines: 1),
+                ),
+                const SizedBox(height: 16),
+                RangeSlider(
+                  max: _length.inMilliseconds.toDouble(),
+                  values: RangeValues(
+                    _start.inMilliseconds.toDouble(),
+                    _end.inMilliseconds.toDouble(),
+                  ),
+                  onChanged: _busy
+                      ? null
+                      : (values) => _setPart(
+                          Duration(milliseconds: values.start.round()),
+                          Duration(milliseconds: values.end.round()),
+                        ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    children: [
+                      _Nudger(
+                        label: 'Start',
+                        value: _start,
+                        onLess: _start > Duration.zero
+                            ? () => _setPart(_start - _nudge, _end)
+                            : null,
+                        onMore: () => _setPart(_start + _nudge, _end),
+                      ),
+                      Expanded(
+                        child: Text(
+                          _time(_end - _start),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      _Nudger(
+                        label: 'End',
+                        value: _end,
+                        onLess: () => _setPart(_start, _end - _nudge),
+                        onMore: _end < _length
+                            ? () => _setPart(_start, _end + _nudge)
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Center(
+                  child: FilledButton.tonalIcon(
+                    onPressed: _busy
+                        ? null
+                        : playing
+                        ? preview.stop
+                        : () => preview.play(
+                            song.path,
+                            _start,
+                            _end,
+                            fade: _fade,
+                          ),
+                    icon: Icon(playing ? Icons.stop : Icons.play_arrow),
+                    label: Text(playing ? 'Stop' : 'Preview'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  title: const Text('Fade in & out'),
+                  subtitle: const Text('One second at the start and end'),
+                  value: _fade,
+                  onChanged: _busy
+                      ? null
+                      : (on) {
+                          preview.stop();
+                          setState(() => _fade = on);
+                        },
+                ),
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    'Use as',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: SegmentedButton<RingtoneType>(
+                    segments: [
+                      for (final type in RingtoneType.values)
+                        ButtonSegment(value: type, label: Text(type.label)),
+                    ],
+                    selected: {_type},
+                    onSelectionChanged: _busy
+                        ? null
+                        : (selection) =>
+                              setState(() => _type = selection.single),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _save(setDefault: false),
+                          child: const Text('Save only'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _save(setDefault: true),
+                          child: _busy
+                              ? SizedBox.square(
+                                  dimension: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: context.colors.onPrimary,
+                                  ),
+                                )
+                              : const Text('Set'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+/// `1:23.4`: minutes, seconds and tenths.
+String _time(Duration d) =>
+    '${formatDuration(d)}.${(d.inMilliseconds % 1000) ~/ 100}';
+
+/// A time with buttons that move it 0.1 seconds back or forward.
+class _Nudger extends StatelessWidget {
+  const _Nudger({
+    required this.label,
+    required this.value,
+    required this.onLess,
+    required this.onMore,
+  });
+
+  final String label;
+  final Duration value;
+  final VoidCallback? onLess;
+  final VoidCallback? onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(label, style: TextStyle(color: context.colors.onSurfaceVariant)),
+        Row(
+          children: [
+            IconButton(
+              tooltip: '$label 0.1 s earlier',
+              icon: const Icon(Icons.remove),
+              onPressed: onLess,
+            ),
+            Text(_time(value)),
+            IconButton(
+              tooltip: '$label 0.1 s later',
+              icon: const Icon(Icons.add),
+              onPressed: onMore,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}

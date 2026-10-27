@@ -42,6 +42,16 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   List<Song> _unshuffled = const [];
   final _shuffleChanges = StreamController<bool>.broadcast();
 
+  /// How long every song fades in at its start and out at its end; zero is
+  /// off. The volume follows the position, so it also works for gapless
+  /// changes, where the player never stops between songs.
+  Duration _fade = Duration.zero;
+  final _fadeChanges = StreamController<Duration>.broadcast();
+  StreamSubscription<Duration>? _fadeSubscription;
+
+  /// True while [_jump] fades out by itself.
+  bool _jumping = false;
+
   /// The queue, in play order.
   List<Song> get songs => [for (final s in _player.sequence) _song(s)];
 
@@ -61,6 +71,10 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       .where((index) => index != null && index < _player.sequence.length)
       .map((index) => _song(_player.sequence[index!]));
 
+  /// The Android audio session the sound effects go on.
+  Stream<int?> get androidAudioSessionIdStream =>
+      _player.androidAudioSessionIdStream;
+
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
@@ -68,6 +82,11 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   Stream<bool> get shuffleStream async* {
     yield _shuffle;
     yield* _shuffleChanges.stream;
+  }
+
+  Stream<Duration> get fadeStream async* {
+    yield _fade;
+    yield* _fadeChanges.stream;
   }
 
   Stream<PlayerRepeatMode> get repeatModeStream =>
@@ -105,11 +124,13 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> playQueue(List<Song> songs, int index) async {
     if (songs.isEmpty || index < 0 || index >= songs.length) return;
 
-    if (!_shuffle && _sameSongs(songs, this.songs)) {
-      await _player.seek(Duration.zero, index: index);
-    } else {
-      await loadQueue(songs, index);
-    }
+    await _jump(() async {
+      if (!_shuffle && _sameSongs(songs, this.songs)) {
+        await _player.seek(Duration.zero, index: index);
+      } else {
+        await loadQueue(songs, index);
+      }
+    });
     await play();
   }
 
@@ -117,7 +138,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> playAll(List<Song> songs) async {
     if (songs.isEmpty) return;
     _setShuffleFlag(false);
-    await loadQueue(songs, 0);
+    await _jump(() => loadQueue(songs, 0));
     await play();
   }
 
@@ -125,7 +146,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> shuffleAll(List<Song> songs) async {
     if (songs.isEmpty) return;
     _setShuffleFlag(true);
-    await loadQueue(songs, Random().nextInt(songs.length));
+    await _jump(() => loadQueue(songs, Random().nextInt(songs.length)));
     await play();
   }
 
@@ -228,7 +249,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// happens; with repeat all, it wraps around to the first song.
   @override
   Future<void> skipToNext() async {
-    if (_player.hasNext) await _player.seekToNext();
+    if (_player.hasNext) await _jump(_player.seekToNext);
   }
 
   /// Like most music players: after the first 3 seconds, Previous goes back
@@ -236,16 +257,16 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> skipToPrevious() async {
     if (restartsOnPrevious(_player.position) || !_player.hasPrevious) {
-      await _player.seek(Duration.zero);
+      await _jump(() => _player.seek(Duration.zero));
     } else {
-      await _player.seekToPrevious();
+      await _jump(_player.seekToPrevious);
     }
   }
 
   @override
   Future<void> skipToQueueItem(int index) async {
     if (index < 0 || index >= _player.sequence.length) return;
-    await _player.seek(Duration.zero, index: index);
+    await _jump(() => _player.seek(Duration.zero, index: index));
   }
 
   @override
@@ -279,6 +300,40 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> toggleShuffle() => setShuffle(!_shuffle);
 
+  /// 1 = normal speed. Also called by the system's media controls.
+  @override
+  Future<void> setSpeed(double speed) => _player.setSpeed(speed);
+
+  Stream<double> get speedStream => _player.speedStream;
+
+  /// Higher or lower by [semitones], without changing the speed.
+  Future<void> setPitch(double semitones) =>
+      _player.setPitch(semitonesToPitch(semitones));
+
+  /// The pitch in semitones.
+  Stream<double> get pitchStream => _player.pitchStream.map(pitchToSemitones);
+
+  /// Sets how long songs fade in and out; [Duration.zero] switches it off.
+  void setFade(Duration fade) {
+    _fade = fade;
+    _fadeChanges.add(fade);
+    _fadeSubscription?.cancel();
+    _fadeSubscription = null;
+    if (fade == Duration.zero) {
+      _player.setVolume(1);
+      return;
+    }
+    _fadeSubscription = _player
+        .createPositionStream(
+          minPeriod: const Duration(milliseconds: 50),
+          maxPeriod: const Duration(milliseconds: 100),
+        )
+        .listen((position) {
+          if (_jumping) return;
+          _player.setVolume(fadeVolume(position, _player.duration, _fade));
+        });
+  }
+
   Future<void> setPlayerRepeatMode(PlayerRepeatMode mode) =>
       _player.setLoopMode(_toLoopMode(mode));
 
@@ -287,7 +342,27 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> dispose() async {
     await _shuffleChanges.close();
+    await _fadeSubscription?.cancel();
+    await _fadeChanges.close();
     await _player.dispose();
+  }
+
+  /// Runs [jump] (to another song, or back to the start) after a quick
+  /// fade out, so the music doesn't cut off. The next song then fades in
+  /// with its position.
+  Future<void> _jump(Future<void> Function() jump) async {
+    if (_fade == Duration.zero || !_player.playing) return jump();
+    _jumping = true;
+    try {
+      final volume = _player.volume;
+      for (var step = 4; step >= 0; step--) {
+        await _player.setVolume(volume * step / 5);
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      }
+      await jump();
+    } finally {
+      _jumping = false;
+    }
   }
 
   void _setShuffleFlag(bool enabled) {
@@ -400,6 +475,23 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     PlayerRepeatMode.all => LoopMode.all,
     PlayerRepeatMode.one => LoopMode.one,
   };
+}
+
+/// The pitch factor just_audio uses for [semitones] (12 = one octave up).
+double semitonesToPitch(double semitones) => pow(2, semitones / 12).toDouble();
+
+double pitchToSemitones(double pitch) => 12 * log(pitch) / ln2;
+
+/// The volume at [position] in a song of [duration] that fades in over its
+/// first [fade] and out over its last.
+double fadeVolume(Duration position, Duration? duration, Duration fade) {
+  if (fade <= Duration.zero) return 1;
+  final fadeMs = fade.inMilliseconds;
+  final fadeIn = position.inMilliseconds / fadeMs;
+  final fadeOut = duration == null
+      ? 1.0
+      : (duration - position).inMilliseconds / fadeMs;
+  return min(fadeIn, fadeOut).clamp(0.0, 1.0);
 }
 
 /// Whether pressing Previous at [position] restarts the current song.

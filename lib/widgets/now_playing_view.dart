@@ -13,6 +13,7 @@ import 'seek_bar.dart';
 import 'sleep_timer_button.dart';
 import 'queue_sheet.dart';
 import 'song_list.dart';
+import 'sound_sheet.dart';
 
 /// Big cover, title, seek bar and all controls. Used full-screen on phones
 /// and as the right-hand panel on wide windows.
@@ -126,6 +127,11 @@ class NowPlayingActions extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         const SleepTimerButton(),
+        IconButton(
+          tooltip: 'Sound',
+          icon: const Icon(Icons.graphic_eq),
+          onPressed: () => showSoundSheet(context),
+        ),
         IconButton(
           tooltip: 'Queue',
           icon: const Icon(Icons.queue_music),

@@ -156,6 +156,12 @@ void main() {
       expect(await settings.getShuffle(), isFalse);
       expect(await settings.getRepeatMode(), PlayerRepeatMode.off);
       expect(await settings.getThemeMode(), 'dark');
+      expect(await settings.getSkin(), isNull);
+      expect(await settings.getAccent(), isNull);
+      expect(await settings.getAccentFromCover(), isFalse);
+      expect(await settings.getSpeed(), 1);
+      expect(await settings.getPitch(), 0);
+      expect(await settings.getFade(), Duration.zero);
     });
 
     test('stores and reads values', () async {
@@ -165,6 +171,12 @@ void main() {
       await settings.setShuffle(true);
       await settings.setRepeatMode(PlayerRepeatMode.one);
       await settings.setThemeMode('light');
+      await settings.setSkin('neon');
+      await settings.setAccent(0xFF00E5FF);
+      await settings.setAccentFromCover(true);
+      await settings.setSpeed(1.25);
+      await settings.setPitch(-2);
+      await settings.setFade(const Duration(seconds: 3));
 
       expect(await settings.getMusicFolders(), ['/music', '/download']);
       expect(await settings.getHiddenFolders(), {'/music/ringtones'});
@@ -173,6 +185,12 @@ void main() {
       expect(await settings.getShuffle(), isTrue);
       expect(await settings.getRepeatMode(), PlayerRepeatMode.one);
       expect(await settings.getThemeMode(), 'light');
+      expect(await settings.getSkin(), 'neon');
+      expect(await settings.getAccent(), 0xFF00E5FF);
+      expect(await settings.getAccentFromCover(), isTrue);
+      expect(await settings.getSpeed(), 1.25);
+      expect(await settings.getPitch(), -2);
+      expect(await settings.getFade(), const Duration(seconds: 3));
     });
   });
 }

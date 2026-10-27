@@ -1,23 +1,30 @@
 package com.rai9189.offbeat
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.ActivityNotFoundException
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.IOException
 
 // AudioServiceActivity shares the Flutter engine with the background audio
 // service, so the app and the notification control the same player.
 class MainActivity : AudioServiceActivity() {
     private var channel: MethodChannel? = null
+    private var soundChannel: MethodChannel? = null
     private var pendingResult: MethodChannel.Result? = null
     private var pendingWriteResult: MethodChannel.Result? = null
+    private var pendingWriteSettings: (() -> Unit)? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -31,6 +38,16 @@ class MainActivity : AudioServiceActivity() {
                         openUrl(call.argument<String>("url")!!)
                         result.success(null)
                     }
+                    "saveRingtone" -> saveRingtone(
+                        call.argument<String>("path")!!,
+                        call.argument<Number>("startMs")!!.toLong(),
+                        call.argument<Number>("endMs")!!.toLong(),
+                        call.argument<Boolean>("fade")!!,
+                        call.argument<String>("title")!!,
+                        call.argument<String>("type")!!,
+                        call.argument<Boolean>("setDefault")!!,
+                        result,
+                    )
                     "openSettings" -> {
                         openAppSettings()
                         result.success(null)
@@ -39,11 +56,16 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
         }
+        // Used by lib/services/sound_effects.dart.
+        soundChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SOUND_CHANNEL)
+            .apply { setMethodCallHandler(SoundEffects::handle) }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         channel?.setMethodCallHandler(null)
         channel = null
+        soundChannel?.setMethodCallHandler(null)
+        soundChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -110,9 +132,130 @@ class MainActivity : AudioServiceActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_WRITE) return
-        pendingWriteResult?.success(hasWriteAccess())
-        pendingWriteResult = null
+        when (requestCode) {
+            REQUEST_WRITE -> {
+                pendingWriteResult?.success(hasWriteAccess())
+                pendingWriteResult = null
+            }
+            REQUEST_WRITE_SETTINGS -> {
+                pendingWriteSettings?.invoke()
+                pendingWriteSettings = null
+            }
+        }
+    }
+
+    /**
+     * Cuts [startMs]–[endMs] out of the song at [path] (RingtoneCutter.kt),
+     * saves it in the Ringtones, Notifications or Alarms folder and, with
+     * [setDefault], makes it the phone's sound of that [type]. Answers with
+     * the folder it went to.
+     */
+    private fun saveRingtone(
+        path: String,
+        startMs: Long,
+        endMs: Long,
+        fade: Boolean,
+        title: String,
+        type: String,
+        setDefault: Boolean,
+        result: MethodChannel.Result,
+    ) {
+        // Decoding and encoding take a few seconds: off the main thread.
+        val save = {
+            Thread {
+                val cut = File(cacheDir, "ringtone_cut.m4a")
+                try {
+                    RingtoneCutter.cut(path, cut, startMs * 1000, endMs * 1000, fade)
+                    val folder = writeRingtone(cut, title, type, setDefault)
+                    runOnUiThread { result.success(folder) }
+                } catch (e: Exception) {
+                    runOnUiThread { result.error("failed", e.message, null) }
+                } finally {
+                    cut.delete()
+                }
+            }.start()
+        }
+        // Changing the default sound needs "Modify system settings".
+        if (!setDefault || Settings.System.canWrite(this)) {
+            save()
+            return
+        }
+        if (pendingWriteSettings != null) {
+            result.error("busy", "A permission request is already open", null)
+            return
+        }
+        pendingWriteSettings = {
+            if (Settings.System.canWrite(this)) {
+                save()
+            } else {
+                result.error("denied", "Modify system settings is off", null)
+            }
+        }
+        val intent = Intent(
+            Settings.ACTION_MANAGE_WRITE_SETTINGS,
+            Uri.fromParts("package", packageName, null),
+        )
+        startActivityForResult(intent, REQUEST_WRITE_SETTINGS)
+    }
+
+    private fun writeRingtone(
+        source: File,
+        title: String,
+        type: String,
+        setDefault: Boolean,
+    ): String {
+        val (folder, flag, ringtoneType) = when (type) {
+            "notification" -> Triple(
+                Environment.DIRECTORY_NOTIFICATIONS,
+                MediaStore.Audio.Media.IS_NOTIFICATION,
+                RingtoneManager.TYPE_NOTIFICATION,
+            )
+            "alarm" -> Triple(
+                Environment.DIRECTORY_ALARMS,
+                MediaStore.Audio.Media.IS_ALARM,
+                RingtoneManager.TYPE_ALARM,
+            )
+            else -> Triple(
+                Environment.DIRECTORY_RINGTONES,
+                MediaStore.Audio.Media.IS_RINGTONE,
+                RingtoneManager.TYPE_RINGTONE,
+            )
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "$title.m4a")
+            put(MediaStore.MediaColumns.TITLE, title)
+            put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4")
+            put(flag, true)
+        }
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val uri: Uri
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Android 10+: MediaStore writes the file; no storage permission.
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1)
+            uri = contentResolver.insert(collection, values)
+                ?: throw IOException("Android refused the new file")
+            contentResolver.openOutputStream(uri)!!.use { out ->
+                source.inputStream().use { it.copyTo(out) }
+            }
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = Environment.getExternalStoragePublicDirectory(folder)
+            dir.mkdirs()
+            val file = source.copyTo(File(dir, "$title.m4a"), overwrite = true)
+            @Suppress("DEPRECATION")
+            values.put(MediaStore.MediaColumns.DATA, file.absolutePath)
+            uri = contentResolver.insert(collection, values)
+                ?: throw IOException("Android refused the new file")
+        }
+        if (setDefault) {
+            RingtoneManager.setActualDefaultRingtoneUri(this, ringtoneType, uri)
+        }
+        @Suppress("DEPRECATION")
+        return Environment.getExternalStoragePublicDirectory(folder).absolutePath
     }
 
     override fun onRequestPermissionsResult(
@@ -157,7 +300,9 @@ class MainActivity : AudioServiceActivity() {
 
     private companion object {
         const val CHANNEL = "offbeat/permissions"
+        const val SOUND_CHANNEL = "offbeat/sound"
         const val REQUEST_AUDIO = 4201
         const val REQUEST_WRITE = 4202
+        const val REQUEST_WRITE_SETTINGS = 4203
     }
 }

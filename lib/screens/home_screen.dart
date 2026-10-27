@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../providers/library_provider.dart';
 import '../providers/playback_memory_provider.dart';
 import '../providers/player_provider.dart';
+import '../providers/sound_provider.dart';
 import '../services/audio_permission.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/now_playing_view.dart';
@@ -59,6 +60,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     ref.watch(playbackMemoryProvider);
+    ref.watch(soundEffectsProvider);
     _listenForMessages();
     // Ctrl+F jumps to the library, which then opens its search field.
     ref.listen(searchRequestProvider, (_, _) => _selectTab(0));

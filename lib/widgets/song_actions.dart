@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +10,7 @@ import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/song_editor_provider.dart';
 import '../screens/edit_song_screen.dart';
+import '../screens/ringtone_screen.dart';
 import '../providers/playlist_provider.dart';
 import '../screens/playlists_screen.dart';
 import 'cover_art.dart';
@@ -79,6 +82,15 @@ Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
                   () => Navigator.of(context).push(EditSongScreen.route(song)),
                 ),
               ),
+              if (Platform.isAndroid)
+                ListTile(
+                  leading: const Icon(Icons.notifications_active_outlined),
+                  title: const Text('Set as ringtone'),
+                  onTap: close(
+                    () =>
+                        Navigator.of(context).push(RingtoneScreen.route(song)),
+                  ),
+                ),
               ListTile(
                 leading: const Icon(Icons.delete_outline),
                 title: const Text('Delete from device'),

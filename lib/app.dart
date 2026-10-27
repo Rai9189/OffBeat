@@ -11,12 +11,22 @@ class OffBeatApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final look = ref.watch(appearanceProvider);
+    // While a new cover loads, value keeps the previous cover's color.
+    final accent = ref.watch(coverAccentProvider).value ?? look.accent;
+    ThemeData theme(Brightness brightness) =>
+        AppTheme.build(skin: look.skin, brightness: brightness, accent: accent);
+
     return MaterialApp(
       title: 'OffBeat',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
-      themeMode: ref.watch(themeModeProvider),
+      theme: theme(Brightness.light),
+      darkTheme: theme(Brightness.dark),
+      themeMode: switch (look.skin.brightness) {
+        null => look.mode,
+        Brightness.dark => ThemeMode.dark,
+        Brightness.light => ThemeMode.light,
+      },
       home: const HomeScreen(),
       builder: (context, child) => PlayerShortcuts(child: child!),
     );

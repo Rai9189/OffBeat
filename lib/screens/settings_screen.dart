@@ -20,6 +20,8 @@ class SettingsScreen extends ConsumerWidget {
     final songFolders = ref.watch(songFoldersProvider);
     final hiddenFolders = ref.watch(hiddenFoldersProvider);
     final hiddenPaths = ref.watch(hiddenSongsProvider);
+    final look = ref.watch(appearanceProvider);
+    final appearance = ref.read(appearanceProvider.notifier);
     final hiddenSongs = [
       for (final song in ref.watch(allSongsProvider).value ?? const <Song>[])
         if (hiddenPaths.contains(song.path)) song,
@@ -125,10 +127,61 @@ class SettingsScreen extends ConsumerWidget {
                   label: Text('System'),
                 ),
               ],
-              selected: {ref.watch(themeModeProvider)},
-              onSelectionChanged: (selection) =>
-                  ref.read(themeModeProvider.notifier).set(selection.single),
+              selected: {look.mode},
+              // Only the default skin follows this setting.
+              onSelectionChanged: look.skin == Skin.standard
+                  ? (selection) => appearance.setMode(selection.single)
+                  : null,
             ),
+          ),
+          if (look.skin != Skin.standard)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                'The ${look.skin.label} skin is always '
+                '${look.skin.brightness == Brightness.dark ? 'dark' : 'light'}.',
+                style: TextStyle(color: context.colors.onSurfaceVariant),
+              ),
+            ),
+          const _SubHeader('Skin'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final skin in Skin.values)
+                  ChoiceChip(
+                    label: Text(skin.label),
+                    selected: look.skin == skin,
+                    onSelected: (_) => appearance.setSkin(skin),
+                  ),
+              ],
+            ),
+          ),
+          const _SubHeader('Accent color'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Wrap(
+              children: [
+                for (final (i, color) in OffBeatColors.accents.indexed)
+                  _AccentDot(
+                    color: color,
+                    label: 'Accent color ${i + 1}',
+                    selected: look.accent.toARGB32() == color.toARGB32(),
+                    onTap: () => appearance.setAccent(color),
+                  ),
+              ],
+            ),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.palette_outlined),
+            title: const Text('Color from cover'),
+            subtitle: const Text(
+              'The accent follows the cover of the playing song',
+            ),
+            value: look.accentFromCover,
+            onChanged: appearance.setAccentFromCover,
           ),
           const _SectionHeader('About'),
           ListTile(
@@ -211,6 +264,67 @@ class _SectionHeader extends StatelessWidget {
         title,
         style: Theme.of(context).textTheme.labelLarge
             ?.copyWith(color: context.colors.primary),
+      ),
+    );
+  }
+}
+
+class _SubHeader extends StatelessWidget {
+  const _SubHeader(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+    );
+  }
+}
+
+/// A round color swatch; the chosen one shows a check mark.
+class _AccentDot extends StatelessWidget {
+  const _AccentDot({
+    required this.color,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Color color;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: label,
+      selected: selected,
+      button: true,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 24,
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? context.colors.onSurface : Colors.transparent,
+                width: 2,
+              ),
+            ),
+            child: selected
+                ? Icon(Icons.check, size: 20, color: OffBeatColors.ink)
+                : null,
+          ),
+        ),
       ),
     );
   }

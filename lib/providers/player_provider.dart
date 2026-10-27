@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -26,6 +28,20 @@ final currentSongProvider = Provider<AsyncValue<Song?>>(
     final library = ref.watch(allSongsProvider).value ?? const <Song>[];
     return library.where((s) => s.path == song.path).firstOrNull ?? song;
   }),
+);
+
+final speedProvider = StreamProvider<double>(
+  (ref) => ref.watch(audioHandlerProvider).speedStream,
+);
+
+/// The pitch in semitones.
+final pitchProvider = StreamProvider<double>(
+  (ref) => ref.watch(audioHandlerProvider).pitchStream,
+);
+
+/// How long songs fade in and out; zero is off.
+final fadeProvider = StreamProvider<Duration>(
+  (ref) => ref.watch(audioHandlerProvider).fadeStream,
 );
 
 final playerStateProvider = StreamProvider<PlayerState>(
@@ -61,3 +77,66 @@ final lyricsProvider = FutureProvider.family<Lyrics, String>(
 final queueProvider = StreamProvider<({List<QueueEntry> entries, int? index})>(
   (ref) => ref.watch(audioHandlerProvider).queueStream,
 );
+
+/// Plays one part of a song for the ringtone cutter. It has its own player,
+/// so the queue stays as it is; the song that was playing pauses while the
+/// cutter is open and goes on after. The state is whether the part plays.
+final clipPreviewProvider = NotifierProvider.autoDispose<ClipPreview, bool>(
+  ClipPreview.new,
+);
+
+class ClipPreview extends Notifier<bool> {
+  late AudioPlayer _player;
+  StreamSubscription<Duration>? _fade;
+
+  @override
+  bool build() {
+    final handler = ref.read(audioHandlerProvider);
+    final resume = handler.playing;
+    if (resume) handler.pause();
+    _player = AudioPlayer();
+    final subscription = _player.playerStateStream.listen(
+      (s) =>
+          state = s.playing && s.processingState != ProcessingState.completed,
+    );
+    ref.onDispose(() {
+      subscription.cancel();
+      _fade?.cancel();
+      _player.dispose();
+      if (resume) handler.play();
+    });
+    return false;
+  }
+
+  /// Plays [start]-[end] of the song at [path]; with [fade], with the same
+  /// one-second fade in and out as the saved ringtone.
+  Future<void> play(
+    String path,
+    Duration start,
+    Duration end, {
+    bool fade = false,
+  }) async {
+    await _fade?.cancel();
+    _fade = null;
+    await _player.setVolume(1);
+    await _player.setFilePath(path);
+    await _player.setClip(start: start, end: end);
+    if (fade) {
+      // The position counts from the start of the clip.
+      _fade = _player
+          .createPositionStream(
+            minPeriod: const Duration(milliseconds: 50),
+            maxPeriod: const Duration(milliseconds: 100),
+          )
+          .listen(
+            (position) => _player.setVolume(
+              fadeVolume(position, end - start, const Duration(seconds: 1)),
+            ),
+          );
+    }
+    // play() only finishes when playback stops, so it isn't awaited.
+    _player.play();
+  }
+
+  Future<void> stop() => _player.pause();
+}

@@ -23,6 +23,9 @@ final playbackMemoryProvider = Provider<void>((ref) {
   Future<void> restoreThenTrack() async {
     final shuffle = await settings.getShuffle();
     final repeat = await settings.getRepeatMode();
+    final speed = await settings.getSpeed();
+    final pitch = await settings.getPitch();
+    final fade = await settings.getFade();
     final lastPath = await settings.getLastSongPath();
     final lastPosition = await settings.getLastPosition();
     final songs = await songRepo.getAll();
@@ -39,12 +42,18 @@ final playbackMemoryProvider = Provider<void>((ref) {
     }
     await handler.setShuffle(shuffle);
     await handler.setPlayerRepeatMode(repeat);
+    await handler.setSpeed(speed);
+    await handler.setPitch(pitch);
+    handler.setFade(fade);
     if (disposed) return;
 
     // From now on, save changes.
     subscriptions
       ..add(handler.shuffleStream.skip(1).listen(settings.setShuffle))
       ..add(handler.repeatModeStream.skip(1).listen(settings.setRepeatMode))
+      ..add(handler.speedStream.skip(1).listen(settings.setSpeed))
+      ..add(handler.pitchStream.skip(1).listen(settings.setPitch))
+      ..add(handler.fadeStream.skip(1).listen(settings.setFade))
       ..add(handler.currentSongStream.listen((_) => saveNow()))
       ..add(
         handler.playerStateStream

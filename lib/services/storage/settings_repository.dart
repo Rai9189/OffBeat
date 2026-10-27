@@ -17,6 +17,13 @@ class SettingsRepository {
   static const _shuffle = 'shuffle';
   static const _repeatMode = 'repeatMode';
   static const _themeMode = 'themeMode';
+  static const _skin = 'skin';
+  static const _accent = 'accent';
+  static const _accentFromCover = 'accentFromCover';
+  static const _speed = 'speed';
+  static const _pitch = 'pitch';
+  static const _fadeMs = 'fadeMs';
+  static const _soundEffects = 'soundEffects';
 
   Future<List<String>> getMusicFolders() async {
     final raw = await _get(_musicFolders);
@@ -78,10 +85,50 @@ class SettingsRepository {
   Future<void> setRepeatMode(PlayerRepeatMode mode) =>
       _set(_repeatMode, mode.name);
 
+  /// Playback speed, 1 = normal.
+  Future<double> getSpeed() async =>
+      double.tryParse(await _get(_speed) ?? '') ?? 1;
+
+  Future<void> setSpeed(double speed) => _set(_speed, '$speed');
+
+  /// Pitch in semitones, 0 = normal.
+  Future<double> getPitch() async =>
+      double.tryParse(await _get(_pitch) ?? '') ?? 0;
+
+  Future<void> setPitch(double semitones) => _set(_pitch, '$semitones');
+
+  /// Fade between songs; zero is off.
+  Future<Duration> getFade() async =>
+      Duration(milliseconds: int.tryParse(await _get(_fadeMs) ?? '') ?? 0);
+
+  Future<void> setFade(Duration fade) =>
+      _set(_fadeMs, '${fade.inMilliseconds}');
+
+  /// Equalizer and bass boost as JSON (sound_provider.dart).
+  Future<String?> getSoundEffects() => _get(_soundEffects);
+
+  Future<void> setSoundEffects(String json) => _set(_soundEffects, json);
+
   /// 'dark', 'light' or 'system'. Defaults to dark.
   Future<String> getThemeMode() async => await _get(_themeMode) ?? 'dark';
 
   Future<void> setThemeMode(String mode) => _set(_themeMode, mode);
+
+  /// Skin name (theme.dart), or null for the default skin.
+  Future<String?> getSkin() => _get(_skin);
+
+  Future<void> setSkin(String skin) => _set(_skin, skin);
+
+  /// Accent color as ARGB, or null for the OffBeat orange.
+  Future<int?> getAccent() async => int.tryParse(await _get(_accent) ?? '');
+
+  Future<void> setAccent(int argb) => _set(_accent, '$argb');
+
+  Future<bool> getAccentFromCover() async =>
+      await _get(_accentFromCover) == 'true';
+
+  Future<void> setAccentFromCover(bool enabled) =>
+      _set(_accentFromCover, '$enabled');
 
   Future<String?> _get(String key) async {
     final row = await (_db.select(
