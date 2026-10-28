@@ -27,37 +27,166 @@ void main() {
   List<String> titles(List<Song> list) => [for (final s in list) s.title];
 
   test('sorts by title, ignoring case', () {
-    expect(titles(filterAndSortSongs(songs, '', SongSort.title)), [
-      'another one',
-      'Bohemian Rhapsody',
-      'Clocks',
-    ]);
+    expect(
+      titles(
+        filterAndSortSongs(songs, '', const SortOptions(by: SongSort.title)),
+      ),
+      ['another one', 'Bohemian Rhapsody', 'Clocks'],
+    );
   });
 
   test('sorts by artist, then title', () {
-    expect(titles(filterAndSortSongs(songs, '', SongSort.artist)), [
-      'Clocks',
-      'another one',
-      'Bohemian Rhapsody',
-    ]);
+    expect(
+      titles(
+        filterAndSortSongs(songs, '', const SortOptions(by: SongSort.artist)),
+      ),
+      ['Clocks', 'another one', 'Bohemian Rhapsody'],
+    );
   });
 
-  test('sorts newest first for recently added', () {
-    expect(titles(filterAndSortSongs(songs, '', SongSort.recentlyAdded)), [
-      'another one',
-      'Clocks',
-      'Bohemian Rhapsody',
-    ]);
+  test('sorts newest first for added time', () {
+    expect(
+      titles(
+        filterAndSortSongs(songs, '', const SortOptions(by: SongSort.added)),
+      ),
+      ['another one', 'Clocks', 'Bohemian Rhapsody'],
+    );
   });
 
   test('searches title and artist, ignoring case and spaces', () {
-    expect(titles(filterAndSortSongs(songs, '  QUEEN ', SongSort.title)), [
-      'another one',
-      'Bohemian Rhapsody',
+    expect(
+      titles(
+        filterAndSortSongs(
+          songs,
+          '  QUEEN ',
+          const SortOptions(by: SongSort.title),
+        ),
+      ),
+      ['another one', 'Bohemian Rhapsody'],
+    );
+    expect(
+      titles(
+        filterAndSortSongs(songs, 'clo', const SortOptions(by: SongSort.title)),
+      ),
+      ['Clocks'],
+    );
+    expect(
+      filterAndSortSongs(
+        songs,
+        'nothing',
+        const SortOptions(by: SongSort.title),
+      ),
+      isEmpty,
+    );
+  });
+
+  group('more sorts', () {
+    final mixed = [
+      Song(
+        path: '/x/1',
+        title: '"Fight To Survive."',
+        artist: 'B',
+        album: 'Zeta',
+        duration: const Duration(minutes: 3),
+      ),
+      Song(
+        path: '/y/2',
+        title: 'Echo',
+        artist: 'A',
+        duration: const Duration(minutes: 5),
+      ),
+      Song(
+        path: '/z/3',
+        title: '99 Problems',
+        artist: 'C',
+        album: 'Alpha',
+        duration: const Duration(minutes: 1),
+      ),
+      Song(path: '/w/4', title: 'apple', artist: 'D', album: 'Alpha'),
+    ];
+    List<String> sorted(SortOptions options) =>
+        titles(filterAndSortSongs(mixed, '', options));
+
+    test('skips leading symbols, or puts them under #', () {
+      // Numbers are always under #, at the end.
+      expect(sorted(const SortOptions()), [
+        'apple',
+        'Echo',
+        '"Fight To Survive."',
+        '99 Problems',
+      ]);
+      expect(sorted(const SortOptions(symbolsLast: true)), [
+        'apple',
+        'Echo',
+        '"Fight To Survive."',
+        '99 Problems',
+      ]);
+      // Reversing keeps the # group at the end, reversed inside too.
+      expect(sorted(const SortOptions(symbolsLast: true, reversed: true)), [
+        'Echo',
+        'apple',
+        '99 Problems',
+        '"Fight To Survive."',
+      ]);
+    });
+
+    test('songs without an album stay last either way', () {
+      expect(sorted(const SortOptions(by: SongSort.album)), [
+        '99 Problems',
+        'apple',
+        '"Fight To Survive."',
+        'Echo',
+      ]);
+      expect(sorted(const SortOptions(by: SongSort.album, reversed: true)), [
+        '"Fight To Survive."',
+        '99 Problems',
+        'apple',
+        'Echo',
+      ]);
+    });
+
+    test('sorts by duration and folder', () {
+      expect(sorted(const SortOptions(by: SongSort.duration)).first, 'apple');
+      expect(
+        sorted(const SortOptions(by: SongSort.duration, reversed: true)).first,
+        'Echo',
+      );
+      expect(sorted(const SortOptions(by: SongSort.folder)), [
+        'apple',
+        '"Fight To Survive."',
+        'Echo',
+        '99 Problems',
+      ]);
+    });
+
+    test('random keeps its order until the seed changes', () {
+      const options = SortOptions(by: SongSort.random, seed: 7);
+      expect(sorted(options), sorted(options));
+      expect(sorted(options).toSet(), {for (final song in mixed) song.title});
+    });
+  });
+
+  test('groups by A–Z, ignoring accents; other scripts go under #', () {
+    String group(String title, {bool symbolsLast = false}) =>
+        letterGroup(title, symbolsLast: symbolsLast);
+
+    expect(group('Édith'), 'E');
+    expect(group('Ước Gì'), 'U');
+    expect(group('"Fight"'), 'F');
+    expect(group('"Fight"', symbolsLast: true), '#');
+    expect(group('99 Problems'), '#');
+    expect(group('千本桜'), '#');
+    expect(group('Любовь'), '#');
+
+    final songs = [
+      for (final title in ['千本桜', 'Zebra', 'Édith', 'apple'])
+        Song(path: '/$title', title: title, artist: 'A'),
+    ];
+    expect(titles(filterAndSortSongs(songs, '', const SortOptions())), [
+      'apple',
+      'Édith',
+      'Zebra',
+      '千本桜',
     ]);
-    expect(titles(filterAndSortSongs(songs, 'clo', SongSort.title)), [
-      'Clocks',
-    ]);
-    expect(filterAndSortSongs(songs, 'nothing', SongSort.title), isEmpty);
   });
 }

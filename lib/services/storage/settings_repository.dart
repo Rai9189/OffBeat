@@ -24,6 +24,7 @@ class SettingsRepository {
   static const _pitch = 'pitch';
   static const _fadeMs = 'fadeMs';
   static const _soundEffects = 'soundEffects';
+  static const _librarySort = 'librarySort';
 
   Future<List<String>> getMusicFolders() async {
     final raw = await _get(_musicFolders);
@@ -108,6 +109,11 @@ class SettingsRepository {
   Future<String?> getSoundEffects() => _get(_soundEffects);
 
   Future<void> setSoundEffects(String json) => _set(_soundEffects, json);
+
+  /// How the library is sorted, as JSON (song_filter.dart).
+  Future<String?> getLibrarySort() => _get(_librarySort);
+
+  Future<void> setLibrarySort(String json) => _set(_librarySort, json);
 
   /// 'dark', 'light' or 'system'. Defaults to dark.
   Future<String> getThemeMode() async => await _get(_themeMode) ?? 'dark';

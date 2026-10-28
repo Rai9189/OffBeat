@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/theme.dart';
-import '../core/utils/song_filter.dart';
 import '../providers/library_provider.dart';
 import '../widgets/song_list.dart';
+import '../widgets/sort_sheet.dart';
 
 /// All songs with search and sort, or a welcome screen when the library is
 /// still empty.
@@ -61,7 +61,6 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     final totalSongs = ref.watch(
       songsProvider.select((songs) => songs.value?.length ?? 0),
     );
-    final sort = ref.watch(librarySortProvider);
     final scanning = library.isScanning
         ? const PreferredSize(
             preferredSize: Size.fromHeight(2),
@@ -85,19 +84,10 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
         scanning: library.isScanning && !_refreshing,
         onRefresh: _refresh,
         listActions: [
-          PopupMenuButton<SongSort>(
+          IconButton(
             tooltip: 'Sort',
             icon: const Icon(Icons.sort_rounded),
-            initialValue: sort,
-            onSelected: ref.read(librarySortProvider.notifier).set,
-            itemBuilder: (context) => [
-              for (final option in SongSort.values)
-                CheckedPopupMenuItem(
-                  value: option,
-                  checked: option == sort,
-                  child: Text(option.label),
-                ),
-            ],
+            onPressed: () => showSortSheet(context),
           ),
         ],
         // Always visible, so searching is one tap away.

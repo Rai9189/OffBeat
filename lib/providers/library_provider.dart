@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/widgets.dart';
@@ -116,16 +117,37 @@ class SearchRequest extends Notifier<int> {
   void request() => state++;
 }
 
-/// How the library is sorted.
-final librarySortProvider = NotifierProvider<LibrarySort, SongSort>(
+/// How the library is sorted. Saved, so it stays after a restart.
+final librarySortProvider = NotifierProvider<LibrarySort, SortOptions>(
   LibrarySort.new,
 );
 
-class LibrarySort extends Notifier<SongSort> {
+class LibrarySort extends Notifier<SortOptions> {
   @override
-  SongSort build() => SongSort.title;
+  SortOptions build() {
+    _load();
+    return const SortOptions();
+  }
 
-  void set(SongSort sort) => state = sort;
+  Future<void> _load() async {
+    final raw = await ref.read(settingsRepositoryProvider).getLibrarySort();
+    if (raw == null || !ref.mounted) return;
+    try {
+      state = SortOptions.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } on FormatException {
+      // Unreadable: keep the default.
+    }
+  }
+
+  Future<void> set(SortOptions options) async {
+    state = options;
+    await ref
+        .read(settingsRepositoryProvider)
+        .setLibrarySort(jsonEncode(options.toJson()));
+  }
+
+  /// A new random order.
+  void shuffleAgain() => state = state.copyWith(seed: state.seed + 1);
 }
 
 /// The library as shown: filtered by the search text and sorted.
