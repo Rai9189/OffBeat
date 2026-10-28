@@ -84,8 +84,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          MiniPlayer(
-            onTap: () => Navigator.of(context).push(NowPlayingScreen.route()),
+          // The navigation bar below already keeps clear of the system bar.
+          MediaQuery.removePadding(
+            context: context,
+            removeBottom: true,
+            child: MiniPlayer(
+              onTap: () => Navigator.of(context).push(NowPlayingScreen.route()),
+            ),
           ),
           NavigationBar(
             selectedIndex: _tab,

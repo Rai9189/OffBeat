@@ -69,9 +69,17 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
             ? TextField(
                 controller: _searchController,
                 focusNode: _searchFocus,
+                // A pill, so it reads as a box to type in.
                 decoration: InputDecoration(
                   hintText: 'Search title or artist',
-                  border: InputBorder.none,
+                  filled: true,
+                  fillColor: context.colors.surfaceContainer,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  border: _pill,
+                  enabledBorder: _pill,
+                  focusedBorder: _pill,
                   suffixIcon: ListenableBuilder(
                     listenable: _searchController,
                     builder: (context, _) => _searchController.text.isEmpty
@@ -138,6 +146,11 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 }
+
+const _pill = OutlineInputBorder(
+  borderRadius: BorderRadius.all(Radius.circular(100)),
+  borderSide: BorderSide.none,
+);
 
 /// "12 songs", or "3 of 12 songs" while a search hides some.
 String songCountLabel(int visible, int total) {

@@ -85,7 +85,6 @@ class _CoverSearchState extends State<_CoverSearch> {
             onSubmitted: (_) => _search(),
             decoration: InputDecoration(
               hintText: 'Artist and title',
-              border: const OutlineInputBorder(),
               suffixIcon: IconButton(
                 tooltip: 'Search',
                 icon: const Icon(Icons.search_rounded),

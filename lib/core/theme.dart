@@ -207,6 +207,13 @@ abstract final class AppTheme {
         .apply(fontSizeFactor: 0.92);
   }
 
+  // Fields carry no floating label (it would sit on the invisible top
+  // edge); forms put their labels above the field instead.
+  static OutlineInputBorder _fieldBorder(BorderSide side) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(Radii.medium),
+    borderSide: side,
+  );
+
   static ThemeData _base(ColorScheme colors) {
     return ThemeData(
       useMaterial3: true,
@@ -219,6 +226,34 @@ abstract final class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+      ),
+      // Filled fields without a frame; the accent shows while typing.
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: colors.surfaceContainer,
+        border: _fieldBorder(BorderSide.none),
+        enabledBorder: _fieldBorder(BorderSide.none),
+        focusedBorder: _fieldBorder(
+          BorderSide(color: colors.primary, width: 2),
+        ),
+        errorBorder: _fieldBorder(BorderSide(color: colors.error)),
+        focusedErrorBorder: _fieldBorder(
+          BorderSide(color: colors.error, width: 2),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: colors.surfaceContainerHigh,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Radii.medium),
+        ),
+      ),
+      // Floats above the mini player and navigation bar instead of
+      // covering them.
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Radii.medium),
+        ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: colors.surfaceContainerHigh,

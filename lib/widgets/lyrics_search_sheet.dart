@@ -80,7 +80,6 @@ class _LyricsSearchState extends State<_LyricsSearch> {
             onSubmitted: (_) => _search(),
             decoration: InputDecoration(
               hintText: 'Artist and title',
-              border: const OutlineInputBorder(),
               suffixIcon: IconButton(
                 tooltip: 'Search',
                 icon: const Icon(Icons.search_rounded),

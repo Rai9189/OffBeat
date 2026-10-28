@@ -26,85 +26,102 @@ class MiniPlayer extends ConsumerWidget {
         ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
 
-    return Material(
-      color: context.colors.surfaceContainer,
-      child: SafeArea(
-        top: false,
-        child: GestureDetector(
-          onVerticalDragEnd: (details) {
-            if ((details.primaryVelocity ?? 0) < -300) onTap?.call();
-          },
-          onHorizontalDragEnd: (details) {
-            final velocity = details.primaryVelocity ?? 0;
-            if (velocity < -300) handler.skipToNext();
-            if (velocity > 300) handler.skipToPrevious();
-          },
-          child: InkWell(
-            onTap: onTap,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 2,
-                  backgroundColor: Colors.transparent,
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-                  child: Row(
-                    children: [
-                      Hero(
-                        tag: nowPlayingCoverTag,
-                        flightShuttleBuilder: coverFlightShuttle,
-                        child: CoverArt(
-                          coverPath: song.coverPath,
-                          size: 44,
-                          borderRadius: Radii.small,
+    // A card floating above the navigation bar, with the progress along
+    // its bottom edge.
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+        child: Material(
+          color: context.colors.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(Radii.medium),
+          clipBehavior: Clip.antiAlias,
+          child: GestureDetector(
+            onVerticalDragEnd: (details) {
+              if ((details.primaryVelocity ?? 0) < -300) onTap?.call();
+            },
+            onHorizontalDragEnd: (details) {
+              final velocity = details.primaryVelocity ?? 0;
+              if (velocity < -300) handler.skipToNext();
+              if (velocity > 300) handler.skipToPrevious();
+            },
+            child: InkWell(
+              onTap: onTap,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
+                    child: Row(
+                      children: [
+                        Hero(
+                          tag: nowPlayingCoverTag,
+                          flightShuttleBuilder: coverFlightShuttle,
+                          child: CoverArt(
+                            coverPath: song.coverPath,
+                            size: 48,
+                            borderRadius: Radii.small,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              song.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                            Text(
-                              song.artist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: context.colors.onSurfaceVariant,
-                                  ),
-                            ),
-                          ],
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                song.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                song.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      color: context.colors.onSurfaceVariant,
+                                    ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      IconButton(
-                        tooltip: isPlaying ? 'Pause' : 'Play',
-                        iconSize: 32,
-                        icon: Icon(
-                          isPlaying
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
+                        IconButton(
+                          tooltip: 'Previous',
+                          icon: const Icon(Icons.skip_previous_rounded),
+                          onPressed: handler.skipToPrevious,
                         ),
-                        onPressed: isPlaying ? handler.pause : handler.play,
-                      ),
-                      IconButton(
-                        tooltip: 'Next',
-                        icon: const Icon(Icons.skip_next_rounded),
-                        onPressed: handler.skipToNext,
-                      ),
-                    ],
+                        IconButton(
+                          tooltip: isPlaying ? 'Pause' : 'Play',
+                          iconSize: 32,
+                          icon: Icon(
+                            isPlaying
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                          ),
+                          onPressed: isPlaying ? handler.pause : handler.play,
+                        ),
+                        IconButton(
+                          tooltip: 'Next',
+                          icon: const Icon(Icons.skip_next_rounded),
+                          onPressed: handler.skipToNext,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 2,
+                    backgroundColor: context.colors.onSurface.withValues(
+                      alpha: 0.08,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/theme.dart';
 import '../models/playlist.dart';
 import '../models/song.dart';
 import '../providers/database_provider.dart';
@@ -38,13 +39,23 @@ Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: CoverArt(coverPath: song.coverPath, size: 48),
+                // Same look as the song's row in the list.
+                leading: CoverArt(coverPath: song.coverPath, size: 52),
                 title: Text(
                   song.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-                subtitle: Text(song.artist, maxLines: 1),
+                subtitle: Text(
+                  song.artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: context.colors.onSurfaceVariant),
+                ),
               ),
               const Divider(),
               ListTile(
@@ -94,11 +105,6 @@ Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
                   ),
                 ),
               ListTile(
-                leading: const Icon(Icons.delete_outline_rounded),
-                title: const Text('Delete from device'),
-                onTap: close(() => deleteSongs(context, ref, [song])),
-              ),
-              ListTile(
                 leading: Icon(
                   isHidden
                       ? Icons.visibility_rounded
@@ -110,6 +116,15 @@ Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
                       ? ref.read(hiddenSongsProvider.notifier).show([song.path])
                       : hideSongs(context, ref, [song]),
                 ),
+              ),
+              // Last, apart and in red, so it isn't tapped by mistake.
+              const Divider(),
+              ListTile(
+                iconColor: context.colors.error,
+                textColor: context.colors.error,
+                leading: const Icon(Icons.delete_outline_rounded),
+                title: const Text('Delete from device'),
+                onTap: close(() => deleteSongs(context, ref, [song])),
               ),
             ],
           ),

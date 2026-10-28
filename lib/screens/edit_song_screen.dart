@@ -348,19 +348,19 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
           ],
         ),
         gap,
-        TextField(
-          controller: _lyrics,
-          minLines: 4,
-          maxLines: 12,
-          decoration: InputDecoration(
-            labelText: 'Lyrics',
-            alignLabelWithHint: true,
-            border: const OutlineInputBorder(),
-            helperText: _loadedLyrics.lrcPath == null
-                ? 'Saved inside the song file. Plain text or LRC '
-                      '([01:23.45] Words) for synced lyrics.'
-                : 'Saved to ${p.basename(_loadedLyrics.lrcPath!)}',
-            helperMaxLines: 2,
+        _labeled(
+          'Lyrics',
+          TextField(
+            controller: _lyrics,
+            minLines: 4,
+            maxLines: 12,
+            decoration: InputDecoration(
+              helperText: _loadedLyrics.lrcPath == null
+                  ? 'Saved inside the song file. Plain text or LRC '
+                        '([01:23.45] Words) for synced lyrics.'
+                  : 'Saved to ${p.basename(_loadedLyrics.lrcPath!)}',
+              helperMaxLines: 2,
+            ),
           ),
         ),
         Align(
@@ -396,17 +396,32 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     bool numeric = false,
     List<TextInputFormatter>? formatters,
     String? suffix,
-  }) => TextField(
-    controller: controller,
-    keyboardType: numeric ? TextInputType.number : null,
-    inputFormatters: numeric
-        ? [FilteringTextInputFormatter.digitsOnly]
-        : formatters,
-    decoration: InputDecoration(
-      labelText: label,
-      suffixText: suffix,
-      border: const OutlineInputBorder(),
+  }) => _labeled(
+    label,
+    TextField(
+      controller: controller,
+      keyboardType: numeric ? TextInputType.number : null,
+      inputFormatters: numeric
+          ? [FilteringTextInputFormatter.digitsOnly]
+          : formatters,
+      decoration: InputDecoration(suffixText: suffix),
     ),
+  );
+
+  /// [label] above [field], so it stays put and readable while typing.
+  Widget _labeled(String label, Widget field) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 6),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.labelLarge
+              ?.copyWith(color: context.colors.onSurfaceVariant),
+        ),
+      ),
+      field,
+    ],
   );
 
   Widget _detail(String label, String value) => Padding(
