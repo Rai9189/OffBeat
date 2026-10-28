@@ -6,6 +6,7 @@
 - Setiap perubahan kode harus dikonfirmasi ke saya terlebih dahulu sebelum dieksekusi.
 - Setiap commit harus dikonfirmasi ke saya terlebih dahulu.
 - Jika ada pertanyaan terkait UI/UX, jawab dari perspektif user/pengguna.
+- Kalau saya memberi saran (desain, fitur, perubahan), jangan langsung dikerjakan. Tunjukkan dulu preview (misalnya sketsa ASCII atau perbandingan sebelum/sesudah), beri argumen setuju atau tidak beserta alasannya dari sisi pengguna, lalu kita diskusikan dulu sebelum lanjut.
 - Setiap mau menambahkan sesuatu (fitur, layar, dependency), buat dulu rencana tahapan dan timeline, lalu tunggu persetujuan saya.
 - Kalau saya minta mencatat (misalnya "catat uji ini"), tulis di `CATATAN.md`. File itu hanya untuk catatan; jangan taruh kode atau rencana di sana.
 - Commit dan push biasanya saya jalankan sendiri. Claude hanya menuliskan perintah git-nya (`git add ...`, `git commit -m "..."`, `git push`) untuk saya jalankan. Pesan commit di perintah itu tidak boleh berisi baris `Co-Authored-By` atau atribusi lain.
