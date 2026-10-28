@@ -63,6 +63,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
                     : Center(
                         child: Hero(
                           tag: nowPlayingCoverTag,
+                          flightShuttleBuilder: coverFlightShuttle,
                           child: CoverArt(
                             coverPath: song.coverPath,
                             borderRadius: 16,
@@ -88,16 +89,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
                   color: context.colors.onSurfaceVariant,
                 ),
               ),
-              if (!lyrics.isEmpty)
-                TextButton.icon(
-                  onPressed: () => setState(() => _showLyrics = !_showLyrics),
-                  icon: Icon(
-                    _showLyrics ? Icons.album_outlined : Icons.lyrics_outlined,
-                  ),
-                  label: Text(_showLyrics ? 'Show cover' : 'Show lyrics'),
-                )
-              else
-                const SizedBox(height: 16),
+              const SizedBox(height: 16),
               SeekBar(
                 position: position,
                 duration: duration ?? Duration.zero,
@@ -105,6 +97,38 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
               ),
               const SizedBox(height: 8),
               const PlayerControls(showModes: true),
+              const SizedBox(height: 8),
+              // Always the same buttons, so the cover keeps its size from
+              // song to song; Lyrics is greyed out when there are none.
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  IconButton(
+                    tooltip: lyrics.isEmpty
+                        ? 'No lyrics'
+                        : _showLyrics
+                        ? 'Show cover'
+                        : 'Show lyrics',
+                    isSelected: _showLyrics && !lyrics.isEmpty,
+                    icon: const Icon(Icons.lyrics_outlined),
+                    selectedIcon: const Icon(Icons.lyrics),
+                    onPressed: lyrics.isEmpty
+                        ? null
+                        : () => setState(() => _showLyrics = !_showLyrics),
+                  ),
+                  const SleepTimerButton(),
+                  IconButton(
+                    tooltip: 'Sound',
+                    icon: const Icon(Icons.graphic_eq),
+                    onPressed: () => showSoundSheet(context),
+                  ),
+                  IconButton(
+                    tooltip: 'Queue',
+                    icon: const Icon(Icons.queue_music),
+                    onPressed: () => showQueue(context),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -113,7 +137,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
   }
 }
 
-/// Sleep timer, queue, heart and ⋮ buttons for the current song.
+/// Heart and ⋮ buttons for the current song.
 class NowPlayingActions extends ConsumerWidget {
   const NowPlayingActions({super.key});
 
@@ -126,17 +150,6 @@ class NowPlayingActions extends ConsumerWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const SleepTimerButton(),
-        IconButton(
-          tooltip: 'Sound',
-          icon: const Icon(Icons.graphic_eq),
-          onPressed: () => showSoundSheet(context),
-        ),
-        IconButton(
-          tooltip: 'Queue',
-          icon: const Icon(Icons.queue_music),
-          onPressed: () => showQueue(context),
-        ),
         IconButton(
           tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
           icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border),

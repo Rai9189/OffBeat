@@ -36,21 +36,15 @@ void main() {
     expect(find.byType(EqualizerIndicator), findsOneWidget);
   });
 
-  testWidgets('heart button reflects and toggles favorite', (tester) async {
-    var toggled = false;
+  testWidgets('a small heart marks favorites only', (tester) async {
+    await pumpTile(tester);
+    expect(find.byIcon(Icons.favorite), findsNothing);
+
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: SongTile(
-            song: song.copyWith(isFavorite: true),
-            onToggleFavorite: () => toggled = true,
-          ),
-        ),
+        home: Scaffold(body: SongTile(song: song.copyWith(isFavorite: true))),
       ),
     );
-
     expect(find.byIcon(Icons.favorite), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.favorite));
-    expect(toggled, isTrue);
   });
 }

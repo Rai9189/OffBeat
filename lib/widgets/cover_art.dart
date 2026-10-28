@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -8,6 +9,36 @@ import '../core/theme.dart';
 /// Hero tag shared by the mini player and Now Playing covers, so the cover
 /// grows into place when Now Playing opens.
 const nowPlayingCoverTag = 'now-playing-cover';
+
+/// Hero flight between the mini player and Now Playing covers: the corners
+/// round off gradually instead of jumping at the end.
+Widget coverFlightShuttle(
+  BuildContext flightContext,
+  Animation<double> animation,
+  HeroFlightDirection direction,
+  BuildContext fromHeroContext,
+  BuildContext toHeroContext,
+) {
+  CoverArt cover(BuildContext context) =>
+      (context.widget as Hero).child as CoverArt;
+  final from = cover(fromHeroContext);
+  final to = cover(toHeroContext);
+  // On a pop the animation runs backwards, from 1 to 0.
+  final (start, end) = direction == HeroFlightDirection.push
+      ? (from, to)
+      : (to, from);
+  return AnimatedBuilder(
+    animation: animation,
+    builder: (context, _) => CoverArt(
+      coverPath: to.coverPath,
+      borderRadius: lerpDouble(
+        start.borderRadius,
+        end.borderRadius,
+        animation.value,
+      )!,
+    ),
+  );
+}
 
 /// Square cover image. Shows the OffBeat logo when the song has no cover.
 class CoverArt extends StatelessWidget {

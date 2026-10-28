@@ -7,10 +7,13 @@ import 'package:flutter/material.dart';
 /// To change the color theme later, edit only this file.
 abstract final class OffBeatColors {
   /// Main background ("Ink").
-  static const ink = Color(0xFF111114);
+  static const ink = Color(0xFF1E1D23);
 
-  /// Cards, sheets, mini player and other surfaces.
-  static const surface = Color(0xFF1D1D22);
+  /// Cards, mini player and other surfaces.
+  static const surface = Color(0xFF2A2930);
+
+  /// Sheets and dialogs, one step above [surface].
+  static const raised = Color(0xFF36353D);
 
   /// Accent color, taken from the "Off Bar" in the logo.
   static const accent = Color(0xFFFFB238);
@@ -19,7 +22,7 @@ abstract final class OffBeatColors {
   static const textPrimary = Color(0xFFFFFFFF);
 
   /// Secondary text (artist name, durations, hints).
-  static const textSecondary = Color(0xFF9A9AA6);
+  static const textSecondary = Color(0xFFB4B3BE);
 
   // Light theme.
   static const paper = Color(0xFFF7F6F3);
@@ -87,7 +90,9 @@ abstract final class AppTheme {
         onSurface: palette.text,
         onSurfaceVariant: palette.textSecondary,
         surfaceContainer: palette.surface,
-        surfaceContainerHigh: palette.surface,
+        surfaceContainerHigh: skin == Skin.standard && dark
+            ? OffBeatColors.raised
+            : palette.surface,
       ),
     );
   }
@@ -168,6 +173,9 @@ abstract final class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: colors.surfaceContainerHigh,
       ),
       cardTheme: CardThemeData(color: colors.surfaceContainer, elevation: 0),
       listTileTheme: ListTileThemeData(

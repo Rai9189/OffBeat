@@ -188,6 +188,10 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> removeFromQueue(int index) => _player.removeAudioSourceAt(index);
 
+  /// Puts [song] back into the queue at [index], e.g. to undo a removal.
+  Future<void> insertIntoQueue(int index, Song song) =>
+      _player.insertAudioSource(index, _source(song));
+
   Future<void> moveInQueue(int from, int to) =>
       _player.moveAudioSource(from, to);
 

@@ -121,32 +121,43 @@ class _RingtoneScreenState extends ConsumerState<RingtoneScreen> {
                           Duration(milliseconds: values.end.round()),
                         ),
                 ),
+                Text(
+                  'Length ${_time(_end - _start)}',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
+                  // Scaled down rather than cut off on narrow screens or
+                  // with a large text size.
                   child: Row(
                     children: [
-                      _Nudger(
-                        label: 'Start',
-                        value: _start,
-                        onLess: _start > Duration.zero
-                            ? () => _setPart(_start - _nudge, _end)
-                            : null,
-                        onMore: () => _setPart(_start + _nudge, _end),
-                      ),
-                      Expanded(
-                        child: Text(
-                          _time(_end - _start),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium,
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: _Nudger(
+                            label: 'Start',
+                            value: _start,
+                            onLess: _start > Duration.zero
+                                ? () => _setPart(_start - _nudge, _end)
+                                : null,
+                            onMore: () => _setPart(_start + _nudge, _end),
+                          ),
                         ),
                       ),
-                      _Nudger(
-                        label: 'End',
-                        value: _end,
-                        onLess: () => _setPart(_start, _end - _nudge),
-                        onMore: _end < _length
-                            ? () => _setPart(_start, _end + _nudge)
-                            : null,
+                      const Spacer(),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: _Nudger(
+                            label: 'End',
+                            value: _end,
+                            onLess: () => _setPart(_start, _end - _nudge),
+                            onMore: _end < _length
+                                ? () => _setPart(_start, _end + _nudge)
+                                : null,
+                          ),
+                        ),
                       ),
                     ],
                   ),

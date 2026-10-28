@@ -6,7 +6,8 @@ import '../models/song.dart';
 import 'cover_art.dart';
 import 'equalizer_indicator.dart';
 
-/// One row in a song list: cover, title, artist, duration and a heart.
+/// One row in a song list: cover, title, artist, duration and a small heart
+/// for favorites (they are added and removed from the ⋮ menu).
 /// The song that is playing is highlighted in the accent color.
 class SongTile extends StatelessWidget {
   const SongTile({
@@ -16,7 +17,6 @@ class SongTile extends StatelessWidget {
     this.isPlaying = false,
     this.onTap,
     this.onLongPress,
-    this.onToggleFavorite,
     this.trailing,
   });
 
@@ -28,9 +28,6 @@ class SongTile extends StatelessWidget {
 
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
-
-  /// Shows the heart button when set.
-  final VoidCallback? onToggleFavorite;
 
   /// Extra widget at the end, e.g. a drag handle in playlists.
   final Widget? trailing;
@@ -65,18 +62,15 @@ class SongTile extends StatelessWidget {
               padding: const EdgeInsets.only(right: 8),
               child: EqualizerIndicator(animating: isPlaying),
             ),
-          if (onToggleFavorite != null)
-            IconButton(
-              tooltip: song.isFavorite
-                  ? 'Remove from favorites'
-                  : 'Add to favorites',
-              icon: Icon(
-                song.isFavorite ? Icons.favorite : Icons.favorite_border,
-                color: song.isFavorite
-                    ? context.colors.primary
-                    : context.colors.onSurfaceVariant,
+          if (song.isFavorite)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Icon(
+                Icons.favorite,
+                size: 16,
+                color: context.colors.primary,
+                semanticLabel: 'Favorite',
               ),
-              onPressed: onToggleFavorite,
             ),
           ?trailing,
         ],

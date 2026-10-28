@@ -64,8 +64,10 @@ class _ShuffleButton extends ConsumerWidget {
     final enabled = ref.watch(shuffleProvider).value ?? false;
     return IconButton(
       tooltip: enabled ? 'Shuffle on' : 'Shuffle off',
+      isSelected: enabled,
       icon: const Icon(Icons.shuffle_rounded),
       color: enabled ? context.colors.primary : context.colors.onSurfaceVariant,
+      style: _modeStyle(context, on: enabled),
       onPressed: ref.read(audioHandlerProvider).toggleShuffle,
     );
   }
@@ -82,13 +84,22 @@ class _RepeatButton extends ConsumerWidget {
       PlayerRepeatMode.all => (Icons.repeat_rounded, 'Repeat all'),
       PlayerRepeatMode.one => (Icons.repeat_one_rounded, 'Repeat one'),
     };
+    final on = mode != PlayerRepeatMode.off;
     return IconButton(
       tooltip: tooltip,
+      isSelected: on,
       icon: Icon(icon),
-      color: mode == PlayerRepeatMode.off
-          ? context.colors.onSurfaceVariant
-          : context.colors.primary,
+      color: on ? context.colors.primary : context.colors.onSurfaceVariant,
+      style: _modeStyle(context, on: on),
       onPressed: ref.read(audioHandlerProvider).cycleRepeatMode,
     );
   }
 }
+
+/// A tinted circle behind shuffle and repeat while they are on, so their
+/// state doesn't depend on telling two colors apart.
+ButtonStyle? _modeStyle(BuildContext context, {required bool on}) => on
+    ? IconButton.styleFrom(
+        backgroundColor: context.colors.primary.withValues(alpha: 0.16),
+      )
+    : null;

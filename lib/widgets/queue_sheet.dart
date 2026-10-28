@@ -14,7 +14,11 @@ Future<void> showQueue(BuildContext context) => showModalBottomSheet<void>(
   isScrollControlled: true,
   builder: (_) => SizedBox(
     height: MediaQuery.sizeOf(context).height * 0.75,
-    child: const QueueView(),
+    // Its own messenger, so the Undo snackbar shows inside the sheet
+    // instead of behind it.
+    child: const ScaffoldMessenger(
+      child: Scaffold(backgroundColor: Colors.transparent, body: QueueView()),
+    ),
   ),
 );
 
@@ -26,7 +30,7 @@ class QueueView extends ConsumerStatefulWidget {
 }
 
 class _QueueViewState extends ConsumerState<QueueView> {
-  /// Height of a [SongTile] (a two-line ListTile).
+  /// Height of a [SongTile] (a two-line ListTile) at the normal text size.
   static const _rowHeight = 72.0;
 
   /// Local copy, so a drag or swipe shows at once instead of waiting for
@@ -51,8 +55,11 @@ class _QueueViewState extends ConsumerState<QueueView> {
     final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
     final handler = ref.read(audioHandlerProvider);
     // Open with the current song near the top.
+    // ponytail: rows grow with the phone's text size about as much as the
+    // text; close enough to land near the current song.
+    final rowHeight = MediaQuery.textScalerOf(context).scale(_rowHeight);
     _scroll ??= ScrollController(
-      initialScrollOffset: ((current ?? 0) - 1).clamp(0, 1 << 30) * _rowHeight,
+      initialScrollOffset: ((current ?? 0) - 1).clamp(0, 1 << 30) * rowHeight,
     );
 
     return Column(
@@ -121,6 +128,18 @@ class _QueueViewState extends ConsumerState<QueueView> {
                 onDismissed: (_) {
                   setState(() => _entries = [...entries]..removeAt(index));
                   handler.removeFromQueue(index);
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text('Removed "${entry.song.title}"'),
+                        action: SnackBarAction(
+                          label: 'Undo',
+                          onPressed: () =>
+                              handler.insertIntoQueue(index, entry.song),
+                        ),
+                      ),
+                    );
                 },
                 child: tile,
               );

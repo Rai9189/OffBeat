@@ -30,17 +30,23 @@ class _EqualizerIndicatorState extends State<EqualizerIndicator>
   );
 
   @override
-  void initState() {
-    super.initState();
-    if (widget.animating) _controller.repeat();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
   }
 
   @override
   void didUpdateWidget(EqualizerIndicator oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.animating && !_controller.isAnimating) {
+    _sync();
+  }
+
+  /// Bounces while playing, unless the phone's "Remove animations" is on.
+  void _sync() {
+    final bounce = widget.animating && !MediaQuery.disableAnimationsOf(context);
+    if (bounce && !_controller.isAnimating) {
       _controller.repeat();
-    } else if (!widget.animating && _controller.isAnimating) {
+    } else if (!bounce && _controller.isAnimating) {
       _controller.stop();
     }
   }
@@ -63,7 +69,7 @@ class _EqualizerIndicatorState extends State<EqualizerIndicator>
           builder: (context, _) => CustomPaint(
             painter: _BarsPainter(
               progress: _controller.value,
-              animating: widget.animating,
+              animating: _controller.isAnimating,
               color: color,
             ),
           ),

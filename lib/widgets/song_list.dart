@@ -4,7 +4,6 @@ import 'package:just_audio/just_audio.dart';
 
 import '../core/theme.dart';
 import '../models/song.dart';
-import '../providers/database_provider.dart';
 import '../providers/player_provider.dart';
 import 'song_actions.dart';
 import 'song_tile.dart';
@@ -105,11 +104,6 @@ class _SongListState extends ConsumerState<SongList> {
                         ? () => _toggle(song)
                         : () => playSongs(context, ref, songs, index),
                     onLongPress: () => _toggle(song),
-                    onToggleFavorite: _selecting
-                        ? null
-                        : () => ref
-                              .read(songRepositoryProvider)
-                              .setFavorite(song.path, !song.isFavorite),
                     trailing: _selecting
                         ? Checkbox(
                             value: selected,

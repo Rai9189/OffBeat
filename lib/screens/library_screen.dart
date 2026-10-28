@@ -69,9 +69,23 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
             ? TextField(
                 controller: _searchController,
                 focusNode: _searchFocus,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: 'Search title or artist',
                   border: InputBorder.none,
+                  suffixIcon: ListenableBuilder(
+                    listenable: _searchController,
+                    builder: (context, _) => _searchController.text.isEmpty
+                        ? const SizedBox.shrink()
+                        : IconButton(
+                            tooltip: 'Clear',
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              _searchController.clear();
+                              ref.read(librarySearchProvider.notifier).set('');
+                              _searchFocus.requestFocus();
+                            },
+                          ),
+                  ),
                 ),
                 onChanged: ref.read(librarySearchProvider.notifier).set,
               )
