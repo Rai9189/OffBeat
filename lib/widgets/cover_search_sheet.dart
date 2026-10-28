@@ -88,7 +88,7 @@ class _CoverSearchState extends State<_CoverSearch> {
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
                 tooltip: 'Search',
-                icon: const Icon(Icons.search),
+                icon: const Icon(Icons.search_rounded),
                 onPressed: _search,
               ),
             ),
@@ -126,13 +126,13 @@ class _CoverSearchState extends State<_CoverSearch> {
                   return Tooltip(
                     message: cover.label,
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(Radii.small),
                       onTap: _downloading == null ? () => _pick(cover) : null,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
                           ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(Radii.small),
                             child: Image.network(
                               cover.thumbnail,
                               fit: BoxFit.cover,
@@ -158,7 +158,7 @@ class _CoverSearchState extends State<_CoverSearch> {
             padding: const EdgeInsets.all(8),
             child: OutlinedButton.icon(
               onPressed: _openGoogle,
-              icon: const Icon(Icons.travel_explore),
+              icon: const Icon(Icons.travel_explore_rounded),
               label: const Text('Not here? Search Google Images'),
             ),
           ),

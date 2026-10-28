@@ -46,7 +46,7 @@ class CoverArt extends StatelessWidget {
     super.key,
     required this.coverPath,
     this.size,
-    this.borderRadius = 8,
+    this.borderRadius = Radii.small,
   });
 
   final String? coverPath;

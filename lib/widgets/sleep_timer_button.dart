@@ -19,7 +19,7 @@ class SleepTimerButton extends ConsumerWidget {
       tooltip: active
           ? 'Sleep timer: stops at ${_clock(context, endsAt)}'
           : 'Sleep timer',
-      icon: Icon(active ? Icons.bedtime : Icons.bedtime_outlined),
+      icon: Icon(active ? Icons.bedtime_rounded : Icons.bedtime_outlined),
       color: active ? context.colors.primary : null,
       onPressed: () => _showOptions(context, ref, endsAt),
     );
@@ -48,7 +48,7 @@ class SleepTimerButton extends ConsumerWidget {
             ),
             for (final minutes in options)
               ListTile(
-                leading: const Icon(Icons.timer_outlined),
+                leading: const Icon(Icons.timer_rounded),
                 title: Text('$minutes minutes'),
                 onTap: () {
                   timer.start(Duration(minutes: minutes));
@@ -57,7 +57,7 @@ class SleepTimerButton extends ConsumerWidget {
               ),
             if (endsAt != null)
               ListTile(
-                leading: const Icon(Icons.timer_off_outlined),
+                leading: const Icon(Icons.timer_off_rounded),
                 title: const Text('Turn off'),
                 onTap: () {
                   timer.cancel();

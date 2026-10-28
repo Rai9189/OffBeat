@@ -287,9 +287,9 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
           child: SizedBox.square(
             dimension: 180,
             child: _cover == null
-                ? const CoverArt(coverPath: null, borderRadius: 12)
+                ? const CoverArt(coverPath: null, borderRadius: Radii.medium)
                 : ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(Radii.medium),
                     child: Image.memory(_cover!, fit: BoxFit.cover),
                   ),
           ),
@@ -301,18 +301,18 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
           children: [
             TextButton.icon(
               onPressed: _pickCover,
-              icon: const Icon(Icons.image_outlined),
+              icon: const Icon(Icons.image_rounded),
               label: const Text('Choose image'),
             ),
             TextButton.icon(
               onPressed: _searchCover,
-              icon: const Icon(Icons.travel_explore),
+              icon: const Icon(Icons.travel_explore_rounded),
               label: const Text('Search online'),
             ),
             if (_cover != null)
               TextButton.icon(
                 onPressed: _removeCover,
-                icon: const Icon(Icons.hide_image_outlined),
+                icon: const Icon(Icons.hide_image_rounded),
                 label: const Text('Remove'),
               ),
           ],
@@ -367,7 +367,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
             onPressed: _searchLyrics,
-            icon: const Icon(Icons.manage_search),
+            icon: const Icon(Icons.manage_search_rounded),
             label: const Text('Search lyrics'),
           ),
         ),

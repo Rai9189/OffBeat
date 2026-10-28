@@ -42,6 +42,18 @@ abstract final class OffBeatColors {
   ];
 }
 
+/// Corner radii, so similar things round off the same way.
+abstract final class Radii {
+  /// Small covers, thumbnails, badges.
+  static const small = 8.0;
+
+  /// Cards, lyrics lines, the cover on the edit screen.
+  static const medium = 12.0;
+
+  /// The big cover on Now Playing.
+  static const large = 20.0;
+}
+
 /// A full color set. Default follows Dark/Light/System; the others always
 /// use their own brightness.
 enum Skin {
@@ -163,8 +175,42 @@ abstract final class AppTheme {
       : Colors.white;
 
   static ThemeData _build(ColorScheme colors) {
+    final theme = _base(colors);
+    // The theme's text has no sizes yet; they come from Material's geometry.
+    final text = Typography.englishLike2021.merge(theme.textTheme);
+    return theme.copyWith(textTheme: _text(text));
+  }
+
+  /// Plus Jakarta Sans runs large and light at Material's sizes, so text is
+  /// a bit smaller and one step bolder.
+  static TextTheme _text(TextTheme t) {
+    TextStyle? w(TextStyle? style, FontWeight weight) =>
+        style?.copyWith(fontWeight: weight);
+    return t
+        .copyWith(
+          displayLarge: w(t.displayLarge, FontWeight.w700),
+          displayMedium: w(t.displayMedium, FontWeight.w700),
+          displaySmall: w(t.displaySmall, FontWeight.w700),
+          headlineLarge: w(t.headlineLarge, FontWeight.w700),
+          headlineMedium: w(t.headlineMedium, FontWeight.w700),
+          headlineSmall: w(t.headlineSmall, FontWeight.w700),
+          titleLarge: w(t.titleLarge, FontWeight.w700),
+          titleMedium: w(t.titleMedium, FontWeight.w600),
+          titleSmall: w(t.titleSmall, FontWeight.w600),
+          bodyLarge: w(t.bodyLarge, FontWeight.w500),
+          bodyMedium: w(t.bodyMedium, FontWeight.w500),
+          bodySmall: w(t.bodySmall, FontWeight.w500),
+          labelLarge: w(t.labelLarge, FontWeight.w600),
+          labelMedium: w(t.labelMedium, FontWeight.w600),
+          labelSmall: w(t.labelSmall, FontWeight.w600),
+        )
+        .apply(fontSizeFactor: 0.92);
+  }
+
+  static ThemeData _base(ColorScheme colors) {
     return ThemeData(
       useMaterial3: true,
+      fontFamily: 'PlusJakartaSans',
       colorScheme: colors,
       scaffoldBackgroundColor: colors.surface,
       appBarTheme: AppBarTheme(

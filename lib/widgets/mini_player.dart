@@ -59,7 +59,7 @@ class MiniPlayer extends ConsumerWidget {
                         child: CoverArt(
                           coverPath: song.coverPath,
                           size: 44,
-                          borderRadius: 6,
+                          borderRadius: Radii.small,
                         ),
                       ),
                       const SizedBox(width: 12),

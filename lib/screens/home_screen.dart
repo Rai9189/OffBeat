@@ -33,25 +33,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   static const _tabs = [
     (
       icon: Icons.library_music_outlined,
-      selectedIcon: Icons.library_music,
+      selectedIcon: Icons.library_music_rounded,
       label: 'Library',
       screen: LibraryScreen(),
     ),
     (
-      icon: Icons.favorite_border,
-      selectedIcon: Icons.favorite,
+      icon: Icons.favorite_border_rounded,
+      selectedIcon: Icons.favorite_rounded,
       label: 'Favorites',
       screen: FavoritesScreen(),
     ),
     (
       icon: Icons.queue_music_outlined,
-      selectedIcon: Icons.queue_music,
+      selectedIcon: Icons.queue_music_rounded,
       label: 'Playlists',
       screen: PlaylistsScreen(),
     ),
     (
       icon: Icons.settings_outlined,
-      selectedIcon: Icons.settings,
+      selectedIcon: Icons.settings_rounded,
       label: 'Settings',
       screen: SettingsScreen(),
     ),

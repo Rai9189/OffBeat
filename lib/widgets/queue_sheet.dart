@@ -78,7 +78,7 @@ class _QueueViewState extends ConsumerState<QueueView> {
                 onPressed: current == null || current + 1 >= entries.length
                     ? null
                     : handler.clearUpcoming,
-                icon: const Icon(Icons.clear_all),
+                icon: const Icon(Icons.clear_all_rounded),
                 label: const Text('Clear upcoming'),
               ),
             ],
@@ -109,7 +109,7 @@ class _QueueViewState extends ConsumerState<QueueView> {
                   index: index,
                   child: const Padding(
                     padding: EdgeInsets.all(12),
-                    child: Icon(Icons.drag_handle),
+                    child: Icon(Icons.drag_handle_rounded),
                   ),
                 ),
               );
@@ -123,7 +123,7 @@ class _QueueViewState extends ConsumerState<QueueView> {
                   color: context.colors.surfaceContainer,
                   alignment: Alignment.centerRight,
                   padding: const EdgeInsets.only(right: 24),
-                  child: const Icon(Icons.remove_circle_outline),
+                  child: const Icon(Icons.remove_circle_outline_rounded),
                 ),
                 onDismissed: (_) {
                   setState(() => _entries = [...entries]..removeAt(index));

@@ -51,12 +51,12 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
           if (playlist != null) ...[
             IconButton(
               tooltip: 'Rename',
-              icon: const Icon(Icons.edit_outlined),
+              icon: const Icon(Icons.edit_rounded),
               onPressed: () => renamePlaylist(context, ref, playlist),
             ),
             IconButton(
               tooltip: 'Delete playlist',
-              icon: const Icon(Icons.delete_outline),
+              icon: const Icon(Icons.delete_outline_rounded),
               onPressed: () async {
                 final navigator = Navigator.of(context);
                 if (await deletePlaylist(context, ref, playlist)) {
@@ -100,7 +100,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                     color: context.colors.surfaceContainer,
                     alignment: Alignment.centerRight,
                     padding: const EdgeInsets.only(right: 24),
-                    child: const Icon(Icons.remove_circle_outline),
+                    child: const Icon(Icons.remove_circle_outline_rounded),
                   ),
                   onDismissed: (_) => _remove(songs, song),
                   child: SongTile(
@@ -116,7 +116,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                           index: index,
                           child: const Padding(
                             padding: EdgeInsets.all(12),
-                            child: Icon(Icons.drag_handle),
+                            child: Icon(Icons.drag_handle_rounded),
                           ),
                         ),
                       ],

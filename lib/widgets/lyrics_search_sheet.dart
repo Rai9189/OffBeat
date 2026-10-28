@@ -83,7 +83,7 @@ class _LyricsSearchState extends State<_LyricsSearch> {
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
                 tooltip: 'Search',
-                icon: const Icon(Icons.search),
+                icon: const Icon(Icons.search_rounded),
                 onPressed: _search,
               ),
             ),
@@ -150,7 +150,7 @@ class _LyricsSearchState extends State<_LyricsSearch> {
             padding: const EdgeInsets.all(8),
             child: OutlinedButton.icon(
               onPressed: _openGoogle,
-              icon: const Icon(Icons.travel_explore),
+              icon: const Icon(Icons.travel_explore_rounded),
               label: const Text('Not here? Search Google'),
             ),
           ),
@@ -170,7 +170,7 @@ class _Badge extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
     decoration: BoxDecoration(
       color: context.colors.surfaceContainer,
-      borderRadius: BorderRadius.circular(4),
+      borderRadius: BorderRadius.circular(Radii.small),
     ),
     child: Text(text, style: Theme.of(context).textTheme.labelSmall),
   );

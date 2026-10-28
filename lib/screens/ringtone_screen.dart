@@ -124,7 +124,9 @@ class _RingtoneScreenState extends ConsumerState<RingtoneScreen> {
                 Text(
                   'Length ${_time(_end - _start)}',
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleMedium,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -175,7 +177,9 @@ class _RingtoneScreenState extends ConsumerState<RingtoneScreen> {
                             _end,
                             fade: _fade,
                           ),
-                    icon: Icon(playing ? Icons.stop : Icons.play_arrow),
+                    icon: Icon(
+                      playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                    ),
                     label: Text(playing ? 'Stop' : 'Preview'),
                   ),
                 ),
@@ -278,13 +282,18 @@ class _Nudger extends StatelessWidget {
           children: [
             IconButton(
               tooltip: '$label 0.1 s earlier',
-              icon: const Icon(Icons.remove),
+              icon: const Icon(Icons.remove_rounded),
               onPressed: onLess,
             ),
-            Text(_time(value)),
+            Text(
+              _time(value),
+              style: const TextStyle(
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
             IconButton(
               tooltip: '$label 0.1 s later',
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add_rounded),
               onPressed: onMore,
             ),
           ],

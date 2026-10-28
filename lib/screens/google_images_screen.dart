@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../core/theme.dart';
 import '../services/cover_search.dart';
 
 /// Google Images inside the app (Android). Long-press a picture to use it
@@ -64,7 +65,7 @@ class _GoogleImagesScreenState extends State<GoogleImagesScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Use this picture?'),
         content: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(Radii.small),
           child: url.startsWith('data:')
               ? Image.memory(Uri.parse(url).data!.contentAsBytes())
               : Image.network(url),

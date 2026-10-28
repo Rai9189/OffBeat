@@ -48,23 +48,25 @@ Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
               ),
               const Divider(),
               ListTile(
-                leading: const Icon(Icons.queue_play_next),
+                leading: const Icon(Icons.queue_play_next_rounded),
                 title: const Text('Play next'),
                 onTap: close(() => playNext(context, ref, [song])),
               ),
               ListTile(
-                leading: const Icon(Icons.add_to_queue),
+                leading: const Icon(Icons.add_to_queue_rounded),
                 title: const Text('Add to queue'),
                 onTap: close(() => addToQueue(context, ref, [song])),
               ),
               ListTile(
-                leading: const Icon(Icons.playlist_add),
+                leading: const Icon(Icons.playlist_add_rounded),
                 title: const Text('Add to playlist'),
                 onTap: close(() => showAddToPlaylist(context, ref, [song])),
               ),
               ListTile(
                 leading: Icon(
-                  isFavorite ? Icons.favorite : Icons.favorite_border,
+                  isFavorite
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
                 ),
                 title: Text(
                   isFavorite ? 'Remove from favorites' : 'Add to favorites',
@@ -76,7 +78,7 @@ Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.edit_outlined),
+                leading: const Icon(Icons.edit_rounded),
                 title: const Text('Edit tags & details'),
                 onTap: close(
                   () => Navigator.of(context).push(EditSongScreen.route(song)),
@@ -84,7 +86,7 @@ Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
               ),
               if (Platform.isAndroid)
                 ListTile(
-                  leading: const Icon(Icons.notifications_active_outlined),
+                  leading: const Icon(Icons.notifications_active_rounded),
                   title: const Text('Set as ringtone'),
                   onTap: close(
                     () =>
@@ -92,15 +94,15 @@ Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
                   ),
                 ),
               ListTile(
-                leading: const Icon(Icons.delete_outline),
+                leading: const Icon(Icons.delete_outline_rounded),
                 title: const Text('Delete from device'),
                 onTap: close(() => deleteSongs(context, ref, [song])),
               ),
               ListTile(
                 leading: Icon(
                   isHidden
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+                      ? Icons.visibility_rounded
+                      : Icons.visibility_off_rounded,
                 ),
                 title: Text(isHidden ? 'Show in library' : 'Hide song'),
                 onTap: close(
@@ -215,13 +217,13 @@ Future<void> showAddToPlaylist(
               children: [
                 const ListTile(title: Text('Add to playlist')),
                 ListTile(
-                  leading: const Icon(Icons.add),
+                  leading: const Icon(Icons.add_rounded),
                   title: const Text('New playlist'),
                   onTap: () => Navigator.of(sheetContext).pop(newPlaylist),
                 ),
                 for (final playlist in playlists)
                   ListTile(
-                    leading: const Icon(Icons.queue_music),
+                    leading: const Icon(Icons.queue_music_rounded),
                     title: Text(playlist.name),
                     onTap: () => Navigator.of(sheetContext).pop(playlist.id),
                   ),

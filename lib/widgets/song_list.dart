@@ -130,7 +130,7 @@ class SongMoreButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => IconButton(
     tooltip: 'More',
-    icon: const Icon(Icons.more_vert),
+    icon: const Icon(Icons.more_vert_rounded),
     onPressed: () => showSongActions(context, ref, song),
   );
 }
@@ -157,7 +157,7 @@ class PlayAllBar extends ConsumerWidget {
           ),
           TextButton.icon(
             onPressed: () => ref.read(audioHandlerProvider).shuffleAll(songs),
-            icon: const Icon(Icons.shuffle),
+            icon: const Icon(Icons.shuffle_rounded),
             label: const Text('Shuffle'),
           ),
           FilledButton.tonalIcon(
@@ -194,7 +194,7 @@ class _SelectionBar extends ConsumerWidget {
         children: [
           IconButton(
             tooltip: 'Cancel',
-            icon: const Icon(Icons.close),
+            icon: const Icon(Icons.close_rounded),
             onPressed: onDone,
           ),
           Expanded(
@@ -207,27 +207,27 @@ class _SelectionBar extends ConsumerWidget {
           ),
           IconButton(
             tooltip: 'Play next',
-            icon: const Icon(Icons.queue_play_next),
+            icon: const Icon(Icons.queue_play_next_rounded),
             onPressed: run((songs) => playNext(context, ref, songs)),
           ),
           IconButton(
             tooltip: 'Add to queue',
-            icon: const Icon(Icons.add_to_queue),
+            icon: const Icon(Icons.add_to_queue_rounded),
             onPressed: run((songs) => addToQueue(context, ref, songs)),
           ),
           IconButton(
             tooltip: 'Add to playlist',
-            icon: const Icon(Icons.playlist_add),
+            icon: const Icon(Icons.playlist_add_rounded),
             onPressed: run((songs) => showAddToPlaylist(context, ref, songs)),
           ),
           IconButton(
             tooltip: 'Hide',
-            icon: const Icon(Icons.visibility_off_outlined),
+            icon: const Icon(Icons.visibility_off_rounded),
             onPressed: run((songs) => hideSongs(context, ref, songs)),
           ),
           IconButton(
             tooltip: 'Delete from device',
-            icon: const Icon(Icons.delete_outline),
+            icon: const Icon(Icons.delete_outline_rounded),
             onPressed: run((songs) => deleteSongs(context, ref, songs)),
           ),
         ],

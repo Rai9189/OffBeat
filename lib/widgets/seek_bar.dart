@@ -30,8 +30,10 @@ class _SeekBarState extends State<SeekBar> {
     final max = widget.duration.inMilliseconds.toDouble();
     final value = (_dragValue ?? widget.position.inMilliseconds.toDouble())
         .clamp(0.0, max > 0 ? max : 0.0);
-    final timeStyle = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: context.colors.onSurfaceVariant);
+    final timeStyle = Theme.of(context).textTheme.bodySmall?.copyWith(
+      color: context.colors.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
 
     return Column(
       mainAxisSize: MainAxisSize.min,

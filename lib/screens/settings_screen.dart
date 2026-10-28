@@ -42,34 +42,34 @@ class SettingsScreen extends ConsumerWidget {
           const _SectionHeader('Music folders'),
           if (library.folders.isEmpty)
             const ListTile(
-              leading: Icon(Icons.folder_off_outlined),
+              leading: Icon(Icons.folder_off_rounded),
               title: Text('No folders yet'),
             ),
           for (final folder in library.folders)
             ListTile(
-              leading: const Icon(Icons.folder_outlined),
+              leading: const Icon(Icons.folder_rounded),
               title: Text(folder, maxLines: 2, overflow: TextOverflow.ellipsis),
               trailing: IconButton(
                 tooltip: 'Remove folder',
-                icon: const Icon(Icons.close),
+                icon: const Icon(Icons.close_rounded),
                 onPressed: busy ? null : () => notifier.removeFolder(folder),
               ),
             ),
           ListTile(
-            leading: const Icon(Icons.create_new_folder_outlined),
+            leading: const Icon(Icons.create_new_folder_rounded),
             title: const Text('Add folder'),
             enabled: !busy,
             onTap: notifier.addFolder,
           ),
           ListTile(
-            leading: const Icon(Icons.search),
+            leading: const Icon(Icons.search_rounded),
             title: const Text('Scan whole device'),
             subtitle: const Text('Add every MP3 file in all folders'),
             enabled: !busy,
             onTap: notifier.scanDefaultFolders,
           ),
           ListTile(
-            leading: const Icon(Icons.refresh),
+            leading: const Icon(Icons.refresh_rounded),
             title: const Text('Rescan folders'),
             subtitle: const Text('Find new MP3 files and remove deleted ones'),
             enabled: !busy && library.folders.isNotEmpty,
@@ -91,7 +91,7 @@ class SettingsScreen extends ConsumerWidget {
             const _SectionHeader('Hidden songs'),
             for (final song in hiddenSongs)
               ListTile(
-                leading: const Icon(Icons.music_off_outlined),
+                leading: const Icon(Icons.music_off_rounded),
                 title: Text(
                   song.title,
                   maxLines: 1,
@@ -100,7 +100,7 @@ class SettingsScreen extends ConsumerWidget {
                 subtitle: Text(song.artist, maxLines: 1),
                 trailing: IconButton(
                   tooltip: 'Show ${song.title}',
-                  icon: const Icon(Icons.visibility_outlined),
+                  icon: const Icon(Icons.visibility_rounded),
                   onPressed: () =>
                       ref.read(hiddenSongsProvider.notifier).show([song.path]),
                 ),
@@ -113,17 +113,17 @@ class SettingsScreen extends ConsumerWidget {
               segments: const [
                 ButtonSegment(
                   value: ThemeMode.dark,
-                  icon: Icon(Icons.dark_mode_outlined),
+                  icon: Icon(Icons.dark_mode_rounded),
                   label: Text('Dark'),
                 ),
                 ButtonSegment(
                   value: ThemeMode.light,
-                  icon: Icon(Icons.light_mode_outlined),
+                  icon: Icon(Icons.light_mode_rounded),
                   label: Text('Light'),
                 ),
                 ButtonSegment(
                   value: ThemeMode.system,
-                  icon: Icon(Icons.brightness_auto_outlined),
+                  icon: Icon(Icons.brightness_auto_rounded),
                   label: Text('System'),
                 ),
               ],
@@ -175,7 +175,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
           SwitchListTile(
-            secondary: const Icon(Icons.palette_outlined),
+            secondary: const Icon(Icons.palette_rounded),
             title: const Text('Color from cover'),
             subtitle: const Text(
               'The accent follows the cover of the playing song',
@@ -185,7 +185,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const _SectionHeader('About'),
           ListTile(
-            leading: const Icon(Icons.info_outline),
+            leading: const Icon(Icons.info_outline_rounded),
             title: const Text('About OffBeat'),
             subtitle: const Text('Version $appVersion'),
             onTap: () => showAboutDialog(
@@ -230,9 +230,7 @@ class _SongFolderTile extends StatelessWidget {
     return Opacity(
       opacity: hidden ? 0.5 : 1,
       child: ListTile(
-        leading: Icon(
-          hidden ? Icons.folder_off_outlined : Icons.folder_outlined,
-        ),
+        leading: Icon(hidden ? Icons.folder_off_rounded : Icons.folder_rounded),
         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(
           '$count ${count == 1 ? 'song' : 'songs'} · $folder',
@@ -242,7 +240,7 @@ class _SongFolderTile extends StatelessWidget {
         trailing: IconButton(
           tooltip: hidden ? 'Show $name' : 'Hide $name',
           icon: Icon(
-            hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+            hidden ? Icons.visibility_off_rounded : Icons.visibility_rounded,
           ),
           onPressed: onToggle,
         ),
@@ -321,7 +319,7 @@ class _AccentDot extends StatelessWidget {
               ),
             ),
             child: selected
-                ? Icon(Icons.check, size: 20, color: OffBeatColors.ink)
+                ? Icon(Icons.check_rounded, size: 20, color: OffBeatColors.ink)
                 : null,
           ),
         ),

@@ -66,7 +66,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
                           flightShuttleBuilder: coverFlightShuttle,
                           child: CoverArt(
                             coverPath: song.coverPath,
-                            borderRadius: 16,
+                            borderRadius: Radii.large,
                           ),
                         ),
                       ),
@@ -111,7 +111,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
                         : 'Show lyrics',
                     isSelected: _showLyrics && !lyrics.isEmpty,
                     icon: const Icon(Icons.lyrics_outlined),
-                    selectedIcon: const Icon(Icons.lyrics),
+                    selectedIcon: const Icon(Icons.lyrics_rounded),
                     onPressed: lyrics.isEmpty
                         ? null
                         : () => setState(() => _showLyrics = !_showLyrics),
@@ -119,12 +119,12 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
                   const SleepTimerButton(),
                   IconButton(
                     tooltip: 'Sound',
-                    icon: const Icon(Icons.graphic_eq),
+                    icon: const Icon(Icons.graphic_eq_rounded),
                     onPressed: () => showSoundSheet(context),
                   ),
                   IconButton(
                     tooltip: 'Queue',
-                    icon: const Icon(Icons.queue_music),
+                    icon: const Icon(Icons.queue_music_rounded),
                     onPressed: () => showQueue(context),
                   ),
                 ],
@@ -152,7 +152,9 @@ class NowPlayingActions extends ConsumerWidget {
       children: [
         IconButton(
           tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
-          icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border),
+          icon: Icon(
+            isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          ),
           color: isFavorite ? context.colors.primary : null,
           onPressed: () => ref
               .read(songRepositoryProvider)

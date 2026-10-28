@@ -46,7 +46,7 @@ class PlaylistsScreen extends ConsumerWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => createPlaylist(context, ref),
-        icon: const Icon(Icons.add),
+        icon: const Icon(Icons.add_rounded),
         label: const Text('New playlist'),
       ),
       body: playlists.isEmpty
@@ -154,7 +154,7 @@ class _PlaylistTile extends ConsumerWidget {
       leading: CircleAvatar(
         backgroundColor: context.colors.surfaceContainer,
         foregroundColor: context.colors.primary,
-        child: const Icon(Icons.queue_music),
+        child: const Icon(Icons.queue_music_rounded),
       ),
       title: Text(playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(

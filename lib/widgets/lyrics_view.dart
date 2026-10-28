@@ -71,7 +71,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
         final line = _lines[index];
         final isCurrent = index == current;
         return InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(Radii.small),
           onTap: () => ref.read(audioHandlerProvider).seek(line.time),
           child: Center(
             child: Text(

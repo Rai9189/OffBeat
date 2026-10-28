@@ -73,7 +73,7 @@ class _GoogleLyricsScreenState extends State<GoogleLyricsScreen> {
                 width: double.infinity,
                 child: FilledButton.icon(
                   onPressed: _useCopied,
-                  icon: const Icon(Icons.content_paste),
+                  icon: const Icon(Icons.content_paste_rounded),
                   label: const Text('Use copied lyrics'),
                 ),
               ),

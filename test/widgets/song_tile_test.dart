@@ -38,13 +38,13 @@ void main() {
 
   testWidgets('a small heart marks favorites only', (tester) async {
     await pumpTile(tester);
-    expect(find.byIcon(Icons.favorite), findsNothing);
+    expect(find.byIcon(Icons.favorite_rounded), findsNothing);
 
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: SongTile(song: song.copyWith(isFavorite: true))),
       ),
     );
-    expect(find.byIcon(Icons.favorite), findsOneWidget);
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
   });
 }

@@ -61,7 +61,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
         leading: _searching
             ? IconButton(
                 tooltip: 'Close search',
-                icon: const Icon(Icons.arrow_back),
+                icon: const Icon(Icons.arrow_back_rounded),
                 onPressed: _stopSearch,
               )
             : null,
@@ -78,7 +78,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
                         ? const SizedBox.shrink()
                         : IconButton(
                             tooltip: 'Clear',
-                            icon: const Icon(Icons.close),
+                            icon: const Icon(Icons.close_rounded),
                             onPressed: () {
                               _searchController.clear();
                               ref.read(librarySearchProvider.notifier).set('');
@@ -94,13 +94,13 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
           if (hasSongs && !_searching)
             IconButton(
               tooltip: 'Search',
-              icon: const Icon(Icons.search),
+              icon: const Icon(Icons.search_rounded),
               onPressed: startSearch,
             ),
           if (hasSongs)
             PopupMenuButton<SongSort>(
               tooltip: 'Sort',
-              icon: const Icon(Icons.sort),
+              icon: const Icon(Icons.sort_rounded),
               initialValue: sort,
               onSelected: ref.read(librarySortProvider.notifier).set,
               itemBuilder: (context) => [
@@ -115,7 +115,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
           if (hasSongs && !_searching)
             IconButton(
               tooltip: 'Rescan folders',
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(Icons.refresh_rounded),
               onPressed: library.isScanning
                   ? null
                   : () => ref.read(libraryProvider.notifier).rescan(),
@@ -184,13 +184,13 @@ class _EmptyLibrary extends ConsumerWidget {
             const SizedBox(height: 24),
             FilledButton.icon(
               onPressed: isScanning ? null : notifier.scanDefaultFolders,
-              icon: const Icon(Icons.search),
+              icon: const Icon(Icons.search_rounded),
               label: const Text('Scan my music'),
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: isScanning ? null : notifier.addFolder,
-              icon: const Icon(Icons.folder_open),
+              icon: const Icon(Icons.folder_open_rounded),
               label: const Text('Choose music folder'),
             ),
           ],

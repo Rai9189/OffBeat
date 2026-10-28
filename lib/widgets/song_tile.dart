@@ -46,8 +46,17 @@ class SongTile extends StatelessWidget {
       onTap: onTap,
       onLongPress: onLongPress,
       contentPadding: const EdgeInsets.only(left: 16, right: 4),
-      leading: CoverArt(coverPath: song.coverPath, size: 48, borderRadius: 6),
-      title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      leading: CoverArt(
+        coverPath: song.coverPath,
+        size: 52,
+        borderRadius: Radii.small,
+      ),
+      title: Text(
+        song.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
       subtitle: Text(
         subtitle,
         maxLines: 1,
@@ -66,7 +75,7 @@ class SongTile extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: Icon(
-                Icons.favorite,
+                Icons.favorite_rounded,
                 size: 16,
                 color: context.colors.primary,
                 semanticLabel: 'Favorite',
