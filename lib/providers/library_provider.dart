@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -202,6 +203,10 @@ final libraryProvider = NotifierProvider<LibraryNotifier, LibraryState>(
 class LibraryNotifier extends Notifier<LibraryState> {
   @override
   LibraryState build() {
+    // Songs downloaded while OffBeat was in the background show up when
+    // the user comes back.
+    final lifecycle = AppLifecycleListener(onRestart: quietRescan);
+    ref.onDispose(lifecycle.dispose);
     _loadFolders();
     return const LibraryState();
   }
@@ -210,7 +215,25 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final folders = await ref
         .read(settingsRepositoryProvider)
         .getMusicFolders();
-    if (ref.mounted) state = state.copyWith(folders: folders);
+    if (!ref.mounted) return;
+    state = state.copyWith(folders: folders);
+    await quietRescan();
+  }
+
+  DateTime? _lastQuietScan;
+
+  /// Rescans when the app opens or comes back, at most once a minute. It
+  /// never asks for permission, and only tells the user when songs were
+  /// added or removed.
+  Future<void> quietRescan() async {
+    final now = DateTime.now();
+    if (_lastQuietScan case final last?
+        when now.difference(last) < const Duration(minutes: 1)) {
+      return;
+    }
+    _lastQuietScan = now;
+    if (state.folders.isEmpty || !await hasAudioPermission()) return;
+    await _scan(state.folders, quiet: true);
   }
 
   /// Scans the default folders (all of the internal storage on Android,
@@ -266,22 +289,36 @@ class LibraryNotifier extends Notifier<LibraryState> {
     return granted;
   }
 
-  Future<void> _scan(List<String> folders) async {
+  Future<void> _scan(List<String> folders, {bool quiet = false}) async {
     if (state.isScanning) return;
     state = state.copyWith(folders: folders, isScanning: true);
 
     try {
       await ref.read(settingsRepositoryProvider).setMusicFolders(folders);
+      final songs = ref.read(songRepositoryProvider);
       final scanned = await ref
           .read(libraryScannerProvider)
-          .scan(folders, coverDir: await coverCacheDir());
-      final result = await ref.read(songRepositoryProvider).sync(scanned);
+          .scan(
+            folders,
+            coverDir: await coverCacheDir(),
+            known: {for (final song in await songs.getAll()) song.path: song},
+            // Pulling to refresh reads every tag again; quiet rescans only
+            // read new songs.
+            reread: !quiet,
+          );
+      // Finding nothing at all more likely means the storage wasn't ready
+      // than that every song was deleted; keep them and their playlists.
+      if (quiet && scanned.isEmpty) {
+        state = state.copyWith(isScanning: false);
+        return;
+      }
+      final result = await songs.sync(scanned);
 
       state = state.copyWith(
         isScanning: false,
         message: switch (result) {
           _ when scanned.isEmpty => 'No MP3 files found in these folders.',
-          (added: 0, removed: 0) => 'Library is up to date.',
+          (added: 0, removed: 0) => quiet ? null : 'Library is up to date.',
           (:final added, :final removed) =>
             [
                   if (added > 0) 'added ${_songs(added)}',
@@ -292,7 +329,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
         },
       );
     } catch (error) {
-      state = state.copyWith(isScanning: false, message: 'Scan failed: $error');
+      state = state.copyWith(
+        isScanning: false,
+        message: quiet ? null : 'Scan failed: $error',
+      );
     }
   }
 

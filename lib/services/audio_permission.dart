@@ -7,6 +7,23 @@ import 'package:flutter/services.dart';
 /// before that) and to change them ("All files access"), and opens links.
 const _channel = MethodChannel('offbeat/permissions');
 
+/// Whether OffBeat may read audio files, without asking.
+Future<bool> hasAudioPermission() async {
+  if (!Platform.isAndroid) return true;
+  return await _channel.invokeMethod<bool>('hasAudio') ?? false;
+}
+
+/// Paths of every MP3 in Android's media index, or null when there is no
+/// index (Windows) or it can't be read.
+Future<List<String>?> indexedMp3Files() async {
+  if (!Platform.isAndroid) return null;
+  try {
+    return await _channel.invokeListMethod<String>('listAudio');
+  } on PlatformException {
+    return null;
+  }
+}
+
 /// Asks for permission to read audio files. Windows needs no permission.
 Future<bool> requestAudioPermission() async {
   if (!Platform.isAndroid) return true;

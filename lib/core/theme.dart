@@ -241,6 +241,18 @@ abstract final class AppTheme {
           BorderSide(color: colors.error, width: 2),
         ),
       ),
+      // A bit slimmer than Material's 80, with a light accent pill.
+      navigationBarTheme: NavigationBarThemeData(
+        height: 68,
+        indicatorColor: colors.primary.withValues(alpha: 0.18),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            color: states.contains(WidgetState.selected)
+                ? colors.primary
+                : colors.onSurfaceVariant,
+          ),
+        ),
+      ),
       popupMenuTheme: PopupMenuThemeData(
         color: colors.surfaceContainerHigh,
         shape: RoundedRectangleBorder(

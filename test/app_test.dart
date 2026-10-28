@@ -35,7 +35,8 @@ void main() {
   testWidgets('app starts on the empty library screen', (tester) async {
     final db = await pumpApp(tester);
 
-    expect(find.text('OffBeat'), findsOneWidget);
+    // The page title and the navigation tab.
+    expect(find.text('Library'), findsNWidgets(2));
     expect(find.text('No music yet'), findsOneWidget);
     expect(find.text('Scan my music'), findsOneWidget);
     expect(find.text('Choose music folder'), findsOneWidget);

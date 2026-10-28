@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/song.dart';
+import 'audio_permission.dart';
 import 'tag_writer.dart';
 
 /// Finds MP3 files inside the chosen music folders and reads their tags.
@@ -15,29 +16,87 @@ class LibraryScanner {
 
   /// Scans [folders] in a background isolate so the UI does not freeze.
   ///
+  /// On Android the files come from the system's media index instead of
+  /// walking the storage. [known] songs (from the database) are kept when
+  /// their file still exists, even before the index catches up (e.g. after
+  /// OffBeat renamed them); with [reread] false their tags aren't read
+  /// again, which makes the quiet rescans fast.
+  ///
   /// Cover images are saved as files in [coverDir] so lists don't have to
   /// keep every image in memory.
-  Future<List<Song>> scan(List<String> folders, {String? coverDir}) {
-    return Isolate.run(() => scanSync(folders, coverDir: coverDir));
+  Future<List<Song>> scan(
+    List<String> folders, {
+    String? coverDir,
+    Map<String, Song> known = const {},
+    bool reread = true,
+  }) async {
+    final indexed = await indexedMp3Files();
+    return Isolate.run(
+      () => scanSync(
+        folders,
+        coverDir: coverDir,
+        indexed: indexed,
+        known: known,
+        reread: reread,
+      ),
+    );
   }
 
-  /// Recursively collects every `.mp3` file in [folders], sorted by title.
+  /// Collects every `.mp3` file in [folders], sorted by title: from
+  /// [indexed] when given, otherwise by walking the folders.
   ///
   /// Hidden folders (starting with `.`) and folders we are not allowed to
   /// read are skipped instead of stopping the whole scan.
-  static List<Song> scanSync(List<String> folders, {String? coverDir}) {
+  static List<Song> scanSync(
+    List<String> folders, {
+    String? coverDir,
+    List<String>? indexed,
+    Map<String, Song> known = const {},
+    bool reread = true,
+  }) {
     final paths = <String>{};
-    for (final folder in folders) {
-      _collect(Directory(folder), paths);
+    if (indexed == null) {
+      for (final folder in folders) {
+        _collect(Directory(folder), paths);
+      }
+    } else {
+      paths.addAll(
+        indexed.where(
+          (path) =>
+              path.toLowerCase().endsWith('.mp3') &&
+              _isVisibleIn(folders, path) &&
+              File(path).existsSync(),
+        ),
+      );
     }
+    paths.addAll(
+      known.keys.where(
+        (path) => _isVisibleIn(folders, path) && File(path).existsSync(),
+      ),
+    );
     if (coverDir != null) Directory(coverDir).createSync(recursive: true);
 
-    final songs =
-        paths.map((path) => readSong(path, coverDir: coverDir)).toList()..sort(
-          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
-        );
-    return songs;
+    Song read(String path) {
+      final old = known[path];
+      // The saved cover can be gone when Android cleared the app's cache.
+      final usable =
+          old != null &&
+          (old.coverPath == null || File(old.coverPath!).existsSync());
+      return !reread && usable ? old : readSong(path, coverDir: coverDir);
+    }
+
+    return paths.map(read).toList()
+      ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
   }
+
+  /// Whether [path] is inside one of [folders], not in a hidden folder.
+  static bool _isVisibleIn(List<String> folders, String path) => folders.any(
+    (folder) =>
+        p.isWithin(folder, path) &&
+        !p
+            .split(p.relative(p.dirname(path), from: folder))
+            .any((part) => part.startsWith('.') && part != '.'),
+  );
 
   /// Reads the ID3 tags of one file. Missing tags fall back to the file
   /// name (title) and "Unknown artist".

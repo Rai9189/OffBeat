@@ -221,4 +221,47 @@ void main() {
 
     expect(song.coverPath, isNull);
   });
+
+  test('uses the media index instead of walking the folders', () {
+    touch('Music/indexed.mp3');
+    touch('Music/.hidden/secret.mp3');
+    touch('Music/not indexed yet.mp3');
+    touch('Other/elsewhere.mp3');
+    final music = p.join(root.path, 'Music');
+
+    final songs = LibraryScanner.scanSync(
+      [music],
+      indexed: [
+        p.join(music, 'indexed.mp3'),
+        p.join(music, '.hidden', 'secret.mp3'),
+        p.join(music, 'deleted.mp3'), // still in the index, file is gone
+        p.join(root.path, 'Other', 'elsewhere.mp3'), // outside the folder
+      ],
+    );
+
+    expect([for (final song in songs) song.title], ['indexed']);
+  });
+
+  test('keeps known songs the index has not caught up with', () {
+    touch('Music/renamed.mp3');
+    final music = p.join(root.path, 'Music');
+    final path = p.join(music, 'renamed.mp3');
+    final known = Song(path: path, title: 'From the database', artist: 'A');
+
+    final reread = LibraryScanner.scanSync(
+      [music],
+      indexed: [],
+      known: {path: known},
+    );
+    final quiet = LibraryScanner.scanSync(
+      [music],
+      indexed: [],
+      known: {path: known},
+      reread: false,
+    );
+
+    // Reading again gives the file's own title; a quiet scan keeps it.
+    expect(reread.single.title, 'renamed');
+    expect(quiet.single.title, 'From the database');
+  });
 }

@@ -8,19 +8,45 @@ import '../providers/player_provider.dart';
 import 'song_actions.dart';
 import 'song_tile.dart';
 
-/// A scrollable list of songs with Play all and Shuffle buttons on top.
+/// A scrollable list of songs under a top bar, with Shuffle and Play
+/// buttons on top.
 /// Tapping a song plays this list as the queue, starting at that song; ⋮
 /// opens more actions; long-press starts selecting several songs.
 class SongList extends ConsumerStatefulWidget {
-  const SongList({super.key, required this.songs, this.emptyText, this.title});
+  const SongList({
+    super.key,
+    required this.songs,
+    this.emptyText,
+    this.title,
+    this.countLabel,
+    this.listActions = const [],
+    this.header,
+    this.scanning = false,
+    this.onRefresh,
+  });
 
   final List<Song> songs;
 
   /// Shown in the middle when [songs] is empty.
   final String? emptyText;
 
-  /// Shown left of the Play all and Shuffle buttons, e.g. "128 songs".
+  /// The page title, e.g. "Library". No top bar when null.
   final String? title;
+
+  /// Shown left of the Play all and Shuffle buttons; "128 songs" by default.
+  final String? countLabel;
+
+  /// Buttons next to the song count, e.g. Sort.
+  final List<Widget> listActions;
+
+  /// Between the title and the buttons, e.g. a search field.
+  final Widget? header;
+
+  /// Shows "Scanning…" next to the song count.
+  final bool scanning;
+
+  /// Pull down to refresh, when set.
+  final Future<void> Function()? onRefresh;
 
   @override
   ConsumerState<SongList> createState() => _SongListState();
@@ -30,7 +56,10 @@ class _SongListState extends ConsumerState<SongList> {
   /// Paths of the selected songs; selecting is on while it's not empty.
   Set<String> _selected = {};
 
-  bool get _selecting => _selected.isNotEmpty;
+  /// Selecting via the select button, before any song is ticked.
+  bool _selectMode = false;
+
+  bool get _selecting => _selectMode || _selected.isNotEmpty;
 
   void _toggle(Song song) => setState(() {
     _selected = _selected.contains(song.path)
@@ -38,7 +67,10 @@ class _SongListState extends ConsumerState<SongList> {
         : {..._selected, song.path};
   });
 
-  void _clearSelection() => setState(() => _selected = {});
+  void _clearSelection() => setState(() {
+    _selected = {};
+    _selectMode = false;
+  });
 
   @override
   void didUpdateWidget(SongList oldWidget) {
@@ -53,17 +85,94 @@ class _SongListState extends ConsumerState<SongList> {
   @override
   Widget build(BuildContext context) {
     final songs = widget.songs;
-    if (songs.isEmpty && widget.emptyText != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(widget.emptyText!, textAlign: TextAlign.center),
-        ),
-      );
-    }
-
     final currentSong = ref.watch(currentSongProvider).value;
     final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
+
+    Widget list = CustomScrollView(
+      slivers: [
+        if (widget.title != null)
+          SliverAppBar(pinned: true, title: Text(widget.title!)),
+        if (widget.header case final header?) SliverToBoxAdapter(child: header),
+        if (_selecting)
+          // Stays at the top while scrolling, so its buttons are in reach.
+          PinnedHeaderSliver(
+            child: Material(
+              color: context.colors.surface,
+              child: _SelectionBar(
+                selected: [
+                  for (final song in songs)
+                    if (_selected.contains(song.path)) song,
+                ],
+                onDone: _clearSelection,
+              ),
+            ),
+          )
+        else if (songs.isNotEmpty)
+          SliverToBoxAdapter(
+            child: PlayAllBar(
+              songs: songs,
+              title: widget.countLabel,
+              scanning: widget.scanning,
+              actions: [
+                ...widget.listActions,
+                IconButton(
+                  tooltip: 'Select songs',
+                  icon: const Icon(Icons.checklist_rounded),
+                  onPressed: () => setState(() => _selectMode = true),
+                ),
+              ],
+            ),
+          ),
+        if (songs.isEmpty && widget.emptyText != null)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(widget.emptyText!, textAlign: TextAlign.center),
+              ),
+            ),
+          )
+        else
+          // All rows have the same height; measuring one keeps scrolling
+          // smooth in libraries with hundreds of songs.
+          SliverPrototypeExtentList(
+            prototypeItem: songs.isEmpty
+                ? const SizedBox.shrink()
+                : SongTile(song: songs.first),
+            delegate: SliverChildBuilderDelegate(childCount: songs.length, (
+              context,
+              index,
+            ) {
+              final song = songs[index];
+              final selected = _selected.contains(song.path);
+              return Material(
+                color: selected
+                    ? context.colors.primary.withValues(alpha: 0.15)
+                    : Colors.transparent,
+                child: SongTile(
+                  song: song,
+                  isCurrent: song == currentSong,
+                  isPlaying: isPlaying,
+                  onTap: _selecting
+                      ? () => _toggle(song)
+                      : () => playSongs(context, ref, songs, index),
+                  onLongPress: () => _toggle(song),
+                  trailing: _selecting
+                      ? Checkbox(
+                          value: selected,
+                          onChanged: (_) => _toggle(song),
+                        )
+                      : SongMoreButton(song: song),
+                ),
+              );
+            }),
+          ),
+      ],
+    );
+    if (widget.onRefresh case final onRefresh?) {
+      list = RefreshIndicator(onRefresh: onRefresh, child: list);
+    }
 
     return PopScope(
       // Back leaves selecting instead of the screen.
@@ -71,52 +180,7 @@ class _SongListState extends ConsumerState<SongList> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _clearSelection();
       },
-      child: Column(
-        children: [
-          if (_selecting)
-            _SelectionBar(
-              selected: [
-                for (final song in songs)
-                  if (_selected.contains(song.path)) song,
-              ],
-              onDone: _clearSelection,
-            )
-          else if (songs.isNotEmpty)
-            PlayAllBar(songs: songs, title: widget.title),
-          Expanded(
-            child: ListView.builder(
-              itemCount: songs.length,
-              // All rows have the same height; measuring one keeps scrolling
-              // smooth in libraries with hundreds of songs.
-              prototypeItem: songs.isEmpty ? null : SongTile(song: songs.first),
-              itemBuilder: (context, index) {
-                final song = songs[index];
-                final selected = _selected.contains(song.path);
-                return Material(
-                  color: selected
-                      ? context.colors.primary.withValues(alpha: 0.15)
-                      : Colors.transparent,
-                  child: SongTile(
-                    song: song,
-                    isCurrent: song == currentSong,
-                    isPlaying: isPlaying,
-                    onTap: _selecting
-                        ? () => _toggle(song)
-                        : () => playSongs(context, ref, songs, index),
-                    onLongPress: () => _toggle(song),
-                    trailing: _selecting
-                        ? Checkbox(
-                            value: selected,
-                            onChanged: (_) => _toggle(song),
-                          )
-                        : SongMoreButton(song: song),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
+      child: list,
     );
   }
 }
@@ -135,35 +199,107 @@ class SongMoreButton extends ConsumerWidget {
   );
 }
 
-/// "128 songs" with Shuffle and Play all buttons.
+/// "128 songs" with optional buttons, and wide Shuffle and Play buttons
+/// below.
 class PlayAllBar extends ConsumerWidget {
-  const PlayAllBar({super.key, required this.songs, this.title});
+  const PlayAllBar({
+    super.key,
+    required this.songs,
+    this.title,
+    this.scanning = false,
+    this.actions = const [],
+  });
 
   final List<Song> songs;
+
+  /// The song count; "128 songs" by default.
   final String? title;
+
+  /// Shows a small spinner and "Scanning…" after the count.
+  final bool scanning;
+
+  /// Small buttons right of the count, e.g. Sort.
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final count =
+        title ?? '${songs.length} ${songs.length == 1 ? 'song' : 'songs'}';
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Column(
         children: [
-          Expanded(
-            child: Text(
-              title ?? '',
-              style: Theme.of(context).textTheme.labelLarge
-                  ?.copyWith(color: context.colors.onSurfaceVariant),
+          SizedBox(
+            height: 48,
+            child: Row(
+              children: [
+                // Takes all the room left of the buttons, so they stay at
+                // the right edge.
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          count,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      // Quiet, so it doesn't look like the list has to wait.
+                      if (scanning) ...[
+                        const SizedBox(width: 12),
+                        const SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Scanning…',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: context.colors.onSurfaceVariant,
+                              ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                ...actions,
+              ],
             ),
           ),
-          TextButton.icon(
-            onPressed: () => ref.read(audioHandlerProvider).shuffleAll(songs),
-            icon: const Icon(Icons.shuffle_rounded),
-            label: const Text('Shuffle'),
-          ),
-          FilledButton.tonalIcon(
-            onPressed: () => ref.read(audioHandlerProvider).playAll(songs),
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('Play all'),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    backgroundColor: context.colors.surfaceContainerHigh,
+                    foregroundColor: context.colors.onSurface,
+                  ),
+                  onPressed: () =>
+                      ref.read(audioHandlerProvider).shuffleAll(songs),
+                  icon: const Icon(Icons.shuffle_rounded),
+                  label: const Text('Shuffle'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // The main action, so it gets the accent.
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: () =>
+                      ref.read(audioHandlerProvider).playAll(songs),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Play'),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -183,10 +319,14 @@ class _SelectionBar extends ConsumerWidget {
     // Runs an action on the selected songs, then stops selecting. Waits for
     // it, so the bar (and its context) stays while the action asks
     // something, e.g. the delete confirmation.
-    VoidCallback run(Future<void> Function(List<Song>) action) => () async {
-      await action(selected);
-      if (context.mounted) onDone();
-    };
+    // Disabled until a song is ticked.
+    VoidCallback? run(Future<void> Function(List<Song>) action) =>
+        selected.isEmpty
+        ? null
+        : () async {
+            await action(selected);
+            if (context.mounted) onDone();
+          };
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),

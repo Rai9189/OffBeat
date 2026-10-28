@@ -24,7 +24,11 @@ void main() {
     expect(find.text('Song 0'), findsOneWidget);
     expect(tester.widgetList(find.byType(SongTile)).length, lessThan(40));
 
-    await tester.fling(find.byType(ListView), const Offset(0, -20000), 5000);
+    await tester.fling(
+      find.byType(CustomScrollView),
+      const Offset(0, -20000),
+      5000,
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Song 0'), findsNothing);
@@ -58,12 +62,12 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Play all'), findsOneWidget);
+    expect(find.text('Play'), findsOneWidget);
 
     await tester.longPress(find.text('Song 0'));
     await tester.pump();
     expect(find.text('1 selected'), findsOneWidget);
-    expect(find.text('Play all'), findsNothing);
+    expect(find.text('Play'), findsNothing);
 
     await tester.tap(find.text('Song 2'));
     await tester.pump();
@@ -71,7 +75,12 @@ void main() {
 
     await tester.tap(find.byTooltip('Cancel'));
     await tester.pump();
-    expect(find.text('Play all'), findsOneWidget);
+    expect(find.text('Play'), findsOneWidget);
+
+    // The select button starts selecting before any song is ticked.
+    await tester.tap(find.byTooltip('Select songs'));
+    await tester.pump();
+    expect(find.text('0 selected'), findsOneWidget);
   });
 
   testWidgets('deletes the selected songs after the confirmation', (
@@ -103,7 +112,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(editor.deleted, ['/music/0.mp3', '/music/2.mp3']);
-    expect(find.text('Play all'), findsOneWidget);
+    expect(find.text('Play'), findsOneWidget);
   });
 }
 

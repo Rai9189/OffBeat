@@ -12,8 +12,8 @@ class FavoritesScreen extends ConsumerWidget {
     final favorites = ref.watch(favoriteSongsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Favorites')),
       body: SongList(
+        title: 'Favorites',
         songs: favorites,
         emptyText: 'Tap the heart next to a song to add it here.',
       ),

@@ -32,7 +32,12 @@ class MainActivity : AudioServiceActivity() {
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "hasAudio" -> result.success(
+                        checkSelfPermission(audioPermission()) ==
+                            PackageManager.PERMISSION_GRANTED,
+                    )
                     "requestAudio" -> requestAudio(result)
+                    "listAudio" -> listAudio(result)
                     "requestWrite" -> requestWrite(result)
                     "openUrl" -> {
                         openUrl(call.argument<String>("url")!!)
@@ -76,6 +81,34 @@ class MainActivity : AudioServiceActivity() {
         } else {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
+
+    /**
+     * Paths of every MP3 in Android's media index (all storage volumes).
+     * Much faster than walking the storage; runs off the main thread.
+     */
+    private fun listAudio(result: MethodChannel.Result) {
+        Thread {
+            try {
+                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+                } else {
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                }
+                // DATA is deprecated for writing, but still the file's path.
+                @Suppress("DEPRECATION")
+                val column = MediaStore.Audio.Media.DATA
+                val paths = ArrayList<String>()
+                contentResolver.query(uri, arrayOf(column), "$column LIKE ?", arrayOf("%.mp3"), null)
+                    ?.use { cursor ->
+                        val index = cursor.getColumnIndexOrThrow(column)
+                        while (cursor.moveToNext()) cursor.getString(index)?.let(paths::add)
+                    }
+                runOnUiThread { result.success(paths) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("query", e.message, null) }
+            }
+        }.start()
+    }
 
     private fun requestAudio(result: MethodChannel.Result) {
         val permission = audioPermission()

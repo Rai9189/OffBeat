@@ -19,7 +19,9 @@ class LibraryScreen extends ConsumerStatefulWidget {
 class LibraryScreenState extends ConsumerState<LibraryScreen> {
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
-  bool _searching = false;
+
+  /// While pulling to refresh, its own spinner is the only one shown.
+  bool _refreshing = false;
 
   @override
   void dispose() {
@@ -28,16 +30,21 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     super.dispose();
   }
 
-  /// Opens the search field and focuses it (also used by Ctrl+F).
-  void startSearch() {
-    setState(() => _searching = true);
-    _searchFocus.requestFocus();
+  /// Focuses the search field (Ctrl+F); the list scrolls to show it.
+  void startSearch() => _searchFocus.requestFocus();
+
+  Future<void> _refresh() async {
+    setState(() => _refreshing = true);
+    try {
+      await ref.read(libraryProvider.notifier).rescan();
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
   }
 
-  void _stopSearch() {
+  void _clearSearch() {
     _searchController.clear();
     ref.read(librarySearchProvider.notifier).set('');
-    setState(() => _searching = false);
   }
 
   @override
@@ -55,94 +62,75 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
       songsProvider.select((songs) => songs.value?.length ?? 0),
     );
     final sort = ref.watch(librarySortProvider);
+    final scanning = library.isScanning
+        ? const PreferredSize(
+            preferredSize: Size.fromHeight(2),
+            child: LinearProgressIndicator(minHeight: 2),
+          )
+        : null;
+
+    if (!hasSongs) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Library'), bottom: scanning),
+        body: _EmptyLibrary(isScanning: library.isScanning),
+      );
+    }
 
     return Scaffold(
-      appBar: AppBar(
-        leading: _searching
-            ? IconButton(
-                tooltip: 'Close search',
-                icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: _stopSearch,
-              )
-            : null,
-        title: _searching
-            ? TextField(
-                controller: _searchController,
-                focusNode: _searchFocus,
-                // A pill, so it reads as a box to type in.
-                decoration: InputDecoration(
-                  hintText: 'Search title or artist',
-                  filled: true,
-                  fillColor: context.colors.surfaceContainer,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  border: _pill,
-                  enabledBorder: _pill,
-                  focusedBorder: _pill,
-                  suffixIcon: ListenableBuilder(
-                    listenable: _searchController,
-                    builder: (context, _) => _searchController.text.isEmpty
-                        ? const SizedBox.shrink()
-                        : IconButton(
-                            tooltip: 'Clear',
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () {
-                              _searchController.clear();
-                              ref.read(librarySearchProvider.notifier).set('');
-                              _searchFocus.requestFocus();
-                            },
-                          ),
-                  ),
+      body: SongList(
+        title: 'Library',
+        songs: visibleSongs,
+        countLabel: songCountLabel(visibleSongs.length, totalSongs),
+        emptyText: 'No songs match.',
+        scanning: library.isScanning && !_refreshing,
+        onRefresh: _refresh,
+        listActions: [
+          PopupMenuButton<SongSort>(
+            tooltip: 'Sort',
+            icon: const Icon(Icons.sort_rounded),
+            initialValue: sort,
+            onSelected: ref.read(librarySortProvider.notifier).set,
+            itemBuilder: (context) => [
+              for (final option in SongSort.values)
+                CheckedPopupMenuItem(
+                  value: option,
+                  checked: option == sort,
+                  child: Text(option.label),
                 ),
-                onChanged: ref.read(librarySearchProvider.notifier).set,
-              )
-            : const Text('OffBeat'),
-        actions: [
-          if (hasSongs && !_searching)
-            IconButton(
-              tooltip: 'Search',
-              icon: const Icon(Icons.search_rounded),
-              onPressed: startSearch,
-            ),
-          if (hasSongs)
-            PopupMenuButton<SongSort>(
-              tooltip: 'Sort',
-              icon: const Icon(Icons.sort_rounded),
-              initialValue: sort,
-              onSelected: ref.read(librarySortProvider.notifier).set,
-              itemBuilder: (context) => [
-                for (final option in SongSort.values)
-                  CheckedPopupMenuItem(
-                    value: option,
-                    checked: option == sort,
-                    child: Text(option.label),
-                  ),
-              ],
-            ),
-          if (hasSongs && !_searching)
-            IconButton(
-              tooltip: 'Rescan folders',
-              icon: const Icon(Icons.refresh_rounded),
-              onPressed: library.isScanning
-                  ? null
-                  : () => ref.read(libraryProvider.notifier).rescan(),
-            ),
+            ],
+          ),
         ],
-        bottom: library.isScanning
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(2),
-                child: LinearProgressIndicator(minHeight: 2),
-              )
-            : null,
+        // Always visible, so searching is one tap away.
+        header: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: TextField(
+            controller: _searchController,
+            focusNode: _searchFocus,
+            textInputAction: TextInputAction.search,
+            onTapOutside: (_) => _searchFocus.unfocus(),
+            decoration: InputDecoration(
+              hintText: 'Search title or artist',
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              prefixIcon: const Icon(Icons.search_rounded),
+              border: _pill,
+              enabledBorder: _pill,
+              focusedBorder: _pill,
+              suffixIcon: ListenableBuilder(
+                listenable: _searchController,
+                builder: (context, _) => _searchController.text.isEmpty
+                    ? const SizedBox.shrink()
+                    : IconButton(
+                        tooltip: 'Clear',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: _clearSearch,
+                      ),
+              ),
+            ),
+            onChanged: ref.read(librarySearchProvider.notifier).set,
+          ),
+        ),
       ),
-      body: hasSongs
-          ? SongList(
-              songs: visibleSongs,
-              title: songCountLabel(visibleSongs.length, totalSongs),
-              emptyText: 'No songs match.',
-            )
-          : _EmptyLibrary(isScanning: library.isScanning),
     );
   }
 }
