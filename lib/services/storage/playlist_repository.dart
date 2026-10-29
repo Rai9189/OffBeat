@@ -11,9 +11,27 @@ class PlaylistRepository {
 
   final AppDatabase _db;
 
-  /// All playlists with their song count, newest first.
+  /// All playlists with their song count and cover, newest first.
   Stream<List<Playlist>> watchAll() {
     final count = _db.playlistSongs.songPath.count();
+    // The cover of the first song in the playlist that has one.
+    final entry = _db.alias(_db.playlistSongs, 'cover_entry');
+    final cover = subqueryExpression<String>(
+      _db.selectOnly(entry).join([
+          innerJoin(
+            _db.songs,
+            _db.songs.path.equalsExp(entry.songPath),
+            useColumns: false,
+          ),
+        ])
+        ..addColumns([_db.songs.coverPath])
+        ..where(
+          entry.playlistId.equalsExp(_db.playlists.id) &
+              _db.songs.coverPath.isNotNull(),
+        )
+        ..orderBy([OrderingTerm.asc(entry.position)])
+        ..limit(1),
+    );
     final query =
         _db.select(_db.playlists).join([
             leftOuterJoin(
@@ -22,14 +40,18 @@ class PlaylistRepository {
               useColumns: false,
             ),
           ])
-          ..addColumns([count])
+          ..addColumns([count, cover])
           ..groupBy([_db.playlists.id])
           ..orderBy([OrderingTerm.desc(_db.playlists.createdAt)]);
 
     return query.watch().map(
       (rows) => [
         for (final row in rows)
-          _toPlaylist(row.readTable(_db.playlists), row.read(count) ?? 0),
+          _toPlaylist(
+            row.readTable(_db.playlists),
+            row.read(count) ?? 0,
+            row.read(cover),
+          ),
       ],
     );
   }
@@ -133,10 +155,15 @@ class PlaylistRepository {
     });
   }
 
-  static Playlist _toPlaylist(PlaylistRow row, int songCount) => Playlist(
+  static Playlist _toPlaylist(
+    PlaylistRow row,
+    int songCount,
+    String? coverPath,
+  ) => Playlist(
     id: row.id,
     name: row.name,
     createdAt: row.createdAt,
     songCount: songCount,
+    coverPath: coverPath,
   );
 }

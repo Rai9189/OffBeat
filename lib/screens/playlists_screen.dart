@@ -10,6 +10,7 @@ import '../models/playlist.dart';
 import '../providers/database_provider.dart';
 import '../providers/playlist_provider.dart';
 import '../services/playlist_transfer.dart';
+import '../widgets/cover_art.dart';
 import '../widgets/dialogs.dart';
 import 'playlist_detail_screen.dart';
 
@@ -44,27 +45,45 @@ class PlaylistsScreen extends ConsumerWidget {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => createPlaylist(context, ref),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('New playlist'),
-      ),
       body: playlists.isEmpty
-          ? const Center(
+          ? Center(
               child: Padding(
-                padding: EdgeInsets.all(32),
-                child: Text(
-                  'No playlists yet.\nCreate one, then long-press a song to '
-                  'add it.',
-                  textAlign: TextAlign.center,
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'No playlists yet.\nCreate one, then long-press a song '
+                      'to add it.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 24),
+                    FilledButton.icon(
+                      onPressed: () => createPlaylist(context, ref),
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('New playlist'),
+                    ),
+                  ],
                 ),
               ),
             )
+          // The last row creates a playlist, so no button floats over the
+          // list and the mini player.
           : ListView.builder(
-              padding: const EdgeInsets.only(bottom: 88),
-              itemCount: playlists.length,
-              itemBuilder: (context, index) =>
-                  _PlaylistTile(playlist: playlists[index]),
+              itemCount: playlists.length + 1,
+              itemBuilder: (context, index) => index < playlists.length
+                  ? _PlaylistTile(playlist: playlists[index])
+                  : ListTile(
+                      leading: SizedBox.square(
+                        dimension: 52,
+                        child: Icon(
+                          Icons.add_rounded,
+                          color: context.colors.primary,
+                        ),
+                      ),
+                      title: const Text('New playlist'),
+                      onTap: () => createPlaylist(context, ref),
+                    ),
             ),
     );
   }
@@ -151,11 +170,7 @@ class _PlaylistTile extends ConsumerWidget {
     final count = playlist.songCount;
 
     return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: context.colors.surfaceContainer,
-        foregroundColor: context.colors.primary,
-        child: const Icon(Icons.queue_music_rounded),
-      ),
+      leading: CoverArt(coverPath: playlist.coverPath, size: 52),
       title: Text(playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         '$count ${count == 1 ? 'song' : 'songs'}',

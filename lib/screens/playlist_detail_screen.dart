@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import '../models/playlist.dart';
 import '../models/song.dart';
 import '../providers/database_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
+import '../widgets/cover_art.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/song_list.dart';
 import '../widgets/song_tile.dart';
@@ -46,47 +48,60 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(playlist?.name ?? ''),
         actions: [
-          if (playlist != null) ...[
-            IconButton(
-              tooltip: 'Rename',
-              icon: const Icon(Icons.edit_rounded),
-              onPressed: () => renamePlaylist(context, ref, playlist),
-            ),
-            IconButton(
-              tooltip: 'Delete playlist',
-              icon: const Icon(Icons.delete_outline_rounded),
-              onPressed: () async {
-                final navigator = Navigator.of(context);
-                if (await deletePlaylist(context, ref, playlist)) {
-                  navigator.pop();
+          // Delete sits behind ⋮, away from a stray tap.
+          if (playlist != null)
+            PopupMenuButton<_Action>(
+              tooltip: 'More',
+              onSelected: (action) async {
+                switch (action) {
+                  case _Action.rename:
+                    await renamePlaylist(context, ref, playlist);
+                  case _Action.delete:
+                    final navigator = Navigator.of(context);
+                    if (await deletePlaylist(context, ref, playlist)) {
+                      navigator.pop();
+                    }
                 }
               },
+              itemBuilder: (context) => const [
+                PopupMenuItem(value: _Action.rename, child: Text('Rename')),
+                PopupMenuItem(
+                  value: _Action.delete,
+                  child: Text('Delete playlist'),
+                ),
+              ],
             ),
-          ],
         ],
       ),
       bottomNavigationBar: MiniPlayer(
         onTap: () => Navigator.of(context).push(NowPlayingScreen.route()),
       ),
       body: songs.isEmpty
-          ? const Center(
-              child: Padding(
-                padding: EdgeInsets.all(32),
-                child: Text(
-                  'This playlist is empty.\n'
-                  'Tap ⋮ next to a song in your library to add it.',
-                  textAlign: TextAlign.center,
+          ? Column(
+              children: [
+                _Header(playlist: playlist),
+                const Expanded(
+                  child: Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Text(
+                        'This playlist is empty.\n'
+                        'Tap ⋮ next to a song in your library to add it.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+              ],
             )
           : ReorderableListView.builder(
               buildDefaultDragHandles: false,
-              header: PlayAllBar(
-                songs: songs,
-                title:
-                    '${songs.length} ${songs.length == 1 ? 'song' : 'songs'}',
+              header: Column(
+                children: [
+                  _Header(playlist: playlist),
+                  PlayAllBar(songs: songs),
+                ],
               ),
               itemCount: songs.length,
               onReorderItem: (oldIndex, newIndex) =>
@@ -155,5 +170,39 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
           ),
         ),
       );
+  }
+}
+
+enum _Action { rename, delete }
+
+/// The playlist's cover and name above its songs.
+class _Header extends StatelessWidget {
+  const _Header({required this.playlist});
+
+  final Playlist? playlist;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Column(
+        children: [
+          // Small enough that the first songs still show without scrolling.
+          CoverArt(
+            coverPath: playlist?.coverPath,
+            size: 160,
+            borderRadius: Radii.medium,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            playlist?.name ?? '',
+            maxLines: 2,
+            textAlign: TextAlign.center,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+        ],
+      ),
+    );
   }
 }

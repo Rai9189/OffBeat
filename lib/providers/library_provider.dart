@@ -159,12 +159,16 @@ final visibleSongsProvider = Provider<List<Song>>(
   ),
 );
 
-/// Songs marked with a heart.
+/// Songs marked with a heart, in the Library's sort order.
 final favoriteSongsProvider = Provider<List<Song>>(
-  (ref) => [
-    for (final song in ref.watch(songsProvider).value ?? const <Song>[])
-      if (song.isFavorite) song,
-  ],
+  (ref) => filterAndSortSongs(
+    [
+      for (final song in ref.watch(songsProvider).value ?? const <Song>[])
+        if (song.isFavorite) song,
+    ],
+    '',
+    ref.watch(librarySortProvider),
+  ),
 );
 
 /// Whether the song at [path] is a favorite, kept up to date from the

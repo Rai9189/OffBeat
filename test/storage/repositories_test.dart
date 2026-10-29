@@ -144,6 +144,24 @@ void main() {
       await playlists.create('Empty');
 
       expect((await playlists.watchAll().first).single.songCount, 0);
+      expect((await playlists.watchAll().first).single.coverPath, isNull);
+    });
+
+    test('uses the cover of the first song that has one', () async {
+      await songs.sync([
+        song('a'),
+        Song(path: '/music/b.mp3', title: 'b', coverPath: '/covers/b.jpg'),
+        Song(path: '/music/c.mp3', title: 'c', coverPath: '/covers/c.jpg'),
+      ]);
+      final id = await playlists.create('Mix');
+      for (final name in ['a', 'c', 'b']) {
+        await playlists.addSong(id, '/music/$name.mp3');
+      }
+
+      expect(
+        (await playlists.watchAll().first).single.coverPath,
+        '/covers/c.jpg',
+      );
     });
   });
 
