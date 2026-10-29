@@ -47,6 +47,8 @@ class SongRepository {
               durationMs: Value(song.duration?.inMilliseconds),
               coverPath: Value(song.coverPath),
               addedAt: addedAt,
+              year: Value(song.year),
+              sizeBytes: Value(song.size),
             ),
             onConflict: DoUpdate(
               (_) => SongsCompanion(
@@ -55,6 +57,8 @@ class SongRepository {
                 album: Value(song.album),
                 durationMs: Value(song.duration?.inMilliseconds),
                 coverPath: Value(song.coverPath),
+                year: Value(song.year),
+                sizeBytes: Value(song.size),
               ),
             ),
           );
@@ -85,6 +89,8 @@ class SongRepository {
       album: Value(song.album),
       durationMs: Value(song.duration?.inMilliseconds),
       coverPath: Value(song.coverPath),
+      year: Value(song.year),
+      sizeBytes: Value(song.size),
     );
     if (oldPath == null || oldPath == song.path) {
       return (_db.update(
@@ -102,6 +108,7 @@ class SongRepository {
               path: Value(song.path),
               addedAt: Value(old.addedAt),
               isFavorite: Value(old.isFavorite),
+              playCount: Value(old.playCount),
             ),
           );
       await (_db.update(_db.playlistSongs)
@@ -110,6 +117,13 @@ class SongRepository {
       await (_db.delete(_db.songs)..where((s) => s.path.equals(oldPath))).go();
     });
   }
+
+  /// Counts one more play of the song at [path].
+  Future<void> addPlay(String path) => _db.customUpdate(
+    'UPDATE songs SET play_count = play_count + 1 WHERE path = ?',
+    variables: [Variable.withString(path)],
+    updates: {_db.songs},
+  );
 
   /// Removes songs whose files were deleted (they drop out of playlists).
   Future<void> delete(Iterable<String> paths) =>
@@ -132,5 +146,8 @@ class SongRepository {
     coverPath: row.coverPath,
     addedAt: row.addedAt,
     isFavorite: row.isFavorite,
+    year: row.year,
+    size: row.sizeBytes,
+    playCount: row.playCount,
   );
 }

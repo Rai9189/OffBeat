@@ -8,8 +8,11 @@ enum SongSort {
   artist('Artist', ('A → Z', 'Z → A')),
   album('Album', ('A → Z', 'Z → A')),
   folder('Folder', ('A → Z', 'Z → A')),
+  year('Year', ('Newest', 'Oldest')),
   added('Added time', ('Newest', 'Oldest')),
   duration('Duration', ('Shortest', 'Longest')),
+  size('Size', ('Smallest', 'Largest')),
+  playCount('Play count', ('Most', 'Least')),
   random('Random', null);
 
   const SongSort(this.label, this.directions);
@@ -118,6 +121,23 @@ List<Song> filterAndSortSongs(
     return byValue != 0 ? byValue : byTitle(a, b);
   }
 
+  // Lowest first, or highest first with [high]; songs without the value
+  // stay at the end.
+  int compareNumber(
+    int? Function(Song) value,
+    Song a,
+    Song b, {
+    bool high = false,
+  }) {
+    final va = value(a), vb = value(b);
+    if (va == null || vb == null) {
+      final byMissing = (va == null ? 1 : 0).compareTo(vb == null ? 1 : 0);
+      return byMissing != 0 ? byMissing : byTitle(a, b);
+    }
+    final byValue = (high ? -sign : sign) * va.compareTo(vb);
+    return byValue != 0 ? byValue : byTitle(a, b);
+  }
+
   final epoch = DateTime.fromMillisecondsSinceEpoch(0);
   result.sort(switch (options.by) {
     SongSort.title => (a, b) => compareText((s) => s.title, a, b),
@@ -135,9 +155,31 @@ List<Song> filterAndSortSongs(
           (a.duration ?? Duration.zero).compareTo(b.duration ?? Duration.zero);
       return byLength != 0 ? byLength : byTitle(a, b);
     },
+    SongSort.year => (a, b) => compareNumber((s) => s.year, a, b, high: true),
+    SongSort.size => (a, b) => compareNumber((s) => s.size, a, b),
+    SongSort.playCount => (a, b) => compareNumber(
+      (s) => s.playCount,
+      a,
+      b,
+      high: true,
+    ),
     SongSort.random => throw StateError('handled above'),
   });
   return result;
+}
+
+/// The strip letter [song] is listed under with [options], or null when
+/// the list isn't ordered by text.
+String? sortLetter(Song song, SortOptions options) {
+  String group(String text) =>
+      letterGroup(text, symbolsLast: options.symbolsLast);
+  return switch (options.by) {
+    SongSort.title => group(song.title),
+    SongSort.artist => group(song.artist),
+    SongSort.album => song.album == null ? '#' : group(song.album!),
+    SongSort.folder => group(song.folderName),
+    _ => null,
+  };
 }
 
 /// The A–Z letter [text] sorts under, or `#` for numbers, other scripts

@@ -189,4 +189,20 @@ void main() {
       '千本桜',
     ]);
   });
+
+  test('sorts by year, size and play count; missing values last', () {
+    final songs = [
+      const Song(path: '/1', title: 'Old', year: 1975, size: 300, playCount: 2),
+      const Song(path: '/2', title: 'New', year: 2024, size: 100, playCount: 9),
+      const Song(path: '/3', title: 'Unknown', size: 200),
+    ];
+    List<String> sorted(SongSort by, {bool reversed = false}) => titles(
+      filterAndSortSongs(songs, '', SortOptions(by: by, reversed: reversed)),
+    );
+
+    expect(sorted(SongSort.year), ['New', 'Old', 'Unknown']);
+    expect(sorted(SongSort.year, reversed: true), ['Old', 'New', 'Unknown']);
+    expect(sorted(SongSort.size), ['New', 'Unknown', 'Old']);
+    expect(sorted(SongSort.playCount), ['New', 'Old', 'Unknown']);
+  });
 }

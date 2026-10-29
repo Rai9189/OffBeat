@@ -11,6 +11,9 @@ class Song {
     this.coverPath,
     this.addedAt,
     this.isFavorite = false,
+    this.year,
+    this.size,
+    this.playCount = 0,
   });
 
   /// Song with only the file name as title, used when the file has no tags.
@@ -36,6 +39,14 @@ class Song {
 
   final bool isFavorite;
 
+  final int? year;
+
+  /// File size in bytes; null for songs saved before sizes were read.
+  final int? size;
+
+  /// Plays of at least 30 seconds (or to the end of shorter songs).
+  final int playCount;
+
   Song copyWith({bool? isFavorite}) => Song(
     path: path,
     title: title,
@@ -45,6 +56,9 @@ class Song {
     coverPath: coverPath,
     addedAt: addedAt,
     isFavorite: isFavorite ?? this.isFavorite,
+    year: year,
+    size: size,
+    playCount: playCount,
   );
 
   /// Name of the folder the file is in, e.g. `Download`.

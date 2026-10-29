@@ -246,7 +246,12 @@ void main() {
     touch('Music/renamed.mp3');
     final music = p.join(root.path, 'Music');
     final path = p.join(music, 'renamed.mp3');
-    final known = Song(path: path, title: 'From the database', artist: 'A');
+    final known = Song(
+      path: path,
+      title: 'From the database',
+      artist: 'A',
+      size: 0,
+    );
 
     final reread = LibraryScanner.scanSync(
       [music],
@@ -263,5 +268,15 @@ void main() {
     // Reading again gives the file's own title; a quiet scan keeps it.
     expect(reread.single.title, 'renamed');
     expect(quiet.single.title, 'From the database');
+
+    // Songs saved before sizes were read are read once more.
+    final noSize = LibraryScanner.scanSync(
+      [music],
+      indexed: [],
+      known: {path: Song(path: path, title: 'From the database', artist: 'A')},
+      reread: false,
+    );
+    expect(noSize.single.title, 'renamed');
+    expect(noSize.single.size, 0);
   });
 }

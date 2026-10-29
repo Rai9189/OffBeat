@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/theme.dart';
+import '../core/utils/song_filter.dart';
 import '../providers/library_provider.dart';
 import '../widgets/song_list.dart';
 import '../widgets/sort_sheet.dart';
@@ -61,6 +62,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     final totalSongs = ref.watch(
       songsProvider.select((songs) => songs.value?.length ?? 0),
     );
+    final sort = ref.watch(librarySortProvider);
     final scanning = library.isScanning
         ? const PreferredSize(
             preferredSize: Size.fromHeight(2),
@@ -83,6 +85,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
         emptyText: 'No songs match.',
         scanning: library.isScanning && !_refreshing,
         onRefresh: _refresh,
+        letterOf: sort.by.isText ? (song) => sortLetter(song, sort)! : null,
         listActions: [
           IconButton(
             tooltip: 'Sort',

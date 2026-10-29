@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../core/theme.dart';
 import '../models/song.dart';
 import '../providers/player_provider.dart';
+import 'letter_scroller.dart';
 import 'song_actions.dart';
 import 'song_tile.dart';
 
@@ -23,6 +25,7 @@ class SongList extends ConsumerStatefulWidget {
     this.header,
     this.scanning = false,
     this.onRefresh,
+    this.letterOf,
   });
 
   final List<Song> songs;
@@ -48,6 +51,10 @@ class SongList extends ConsumerStatefulWidget {
   /// Pull down to refresh, when set.
   final Future<void> Function()? onRefresh;
 
+  /// The A–Z or # letter of a song, for the letter strip. Without it the
+  /// list gets a plain draggable scrollbar.
+  final String Function(Song)? letterOf;
+
   @override
   ConsumerState<SongList> createState() => _SongListState();
 }
@@ -60,6 +67,57 @@ class _SongListState extends ConsumerState<SongList> {
   bool _selectMode = false;
 
   bool get _selecting => _selectMode || _selected.isNotEmpty;
+
+  final _scroll = ScrollController();
+
+  /// The rows' sliver, to find where a row is for the letter strip.
+  final _rowsKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Scrolls to the first song under [letter], or under the nearest letter
+  /// that has songs.
+  void _jumpTo(String letter) {
+    final letterOf = widget.letterOf;
+    final rows = _rowsKey.currentContext?.findRenderObject();
+    if (letterOf == null || rows is! RenderSliverFixedExtentBoxAdaptor) return;
+
+    final first = <String, int>{};
+    for (final (index, song) in widget.songs.indexed) {
+      first.putIfAbsent(letterOf(song), () => index);
+    }
+    final at = stripLetters.indexOf(letter);
+    int? index;
+    for (
+      var distance = 0;
+      index == null && distance < stripLetters.length;
+      distance++
+    ) {
+      for (final i in [at + distance, at - distance]) {
+        if (i >= 0 && i < stripLetters.length) {
+          index ??= first[stripLetters[i]];
+        }
+      }
+    }
+    if (index == null) return;
+
+    // The pinned top bar covers the top of the list.
+    final pinned = widget.title == null ? 0 : _topBarHeight(context);
+    final position = _scroll.position;
+    position.jumpTo(
+      (rows.constraints.precedingScrollExtent +
+              index * (rows.itemExtent ?? 0) -
+              pinned)
+          .clamp(position.minScrollExtent, position.maxScrollExtent),
+    );
+  }
+
+  static double _topBarHeight(BuildContext context) =>
+      MediaQuery.paddingOf(context).top + kToolbarHeight;
 
   void _toggle(Song song) => setState(() {
     _selected = _selected.contains(song.path)
@@ -89,6 +147,7 @@ class _SongListState extends ConsumerState<SongList> {
     final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
 
     Widget list = CustomScrollView(
+      controller: _scroll,
       slivers: [
         if (widget.title != null)
           SliverAppBar(pinned: true, title: Text(widget.title!)),
@@ -137,6 +196,7 @@ class _SongListState extends ConsumerState<SongList> {
           // All rows have the same height; measuring one keeps scrolling
           // smooth in libraries with hundreds of songs.
           SliverPrototypeExtentList(
+            key: _rowsKey,
             prototypeItem: songs.isEmpty
                 ? const SizedBox.shrink()
                 : SongTile(song: songs.first),
@@ -170,6 +230,13 @@ class _SongListState extends ConsumerState<SongList> {
           ),
       ],
     );
+    list = widget.letterOf == null
+        ? Scrollbar(controller: _scroll, interactive: true, child: list)
+        : LetterScroller(
+            top: widget.title == null ? 0 : _topBarHeight(context),
+            onLetter: _jumpTo,
+            child: list,
+          );
     if (widget.onRefresh case final onRefresh?) {
       list = RefreshIndicator(onRefresh: onRefresh, child: list);
     }

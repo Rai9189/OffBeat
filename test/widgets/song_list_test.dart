@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offbeat/core/utils/song_filter.dart';
 import 'package:offbeat/models/song.dart';
 import 'package:offbeat/providers/song_editor_provider.dart';
 import 'package:offbeat/widgets/song_list.dart';
@@ -113,6 +114,55 @@ void main() {
 
     expect(editor.deleted, ['/music/0.mp3', '/music/2.mp3']);
     expect(find.text('Play'), findsOneWidget);
+  });
+
+  testWidgets('the letter strip shows while scrolling and jumps', (
+    tester,
+  ) async {
+    final songs = [
+      for (final word in ['Apple', 'Mango', 'Zebra'])
+        for (var i = 0; i < 40; i++)
+          Song(path: '/$word$i', title: '$word $i', artist: 'Artist'),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: SongList(songs: songs, letterOf: (song) => song.title[0]),
+          ),
+        ),
+      ),
+    );
+
+    // Hidden until the list scrolls.
+    final strip = find.byType(AnimatedOpacity);
+    expect(tester.widget<AnimatedOpacity>(strip).opacity, 0);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -100));
+    await tester.pump();
+    expect(tester.widget<AnimatedOpacity>(strip).opacity, 1);
+
+    await tester.drag(find.text('Z'), const Offset(0, 4));
+    await tester.pump();
+    expect(find.text('Zebra 0'), findsOneWidget);
+    expect(find.text('Apple 0'), findsNothing);
+
+    // Fades out a moment after letting go.
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.widget<AnimatedOpacity>(strip).opacity, 0);
+  });
+
+  test('strip letters follow the sort', () {
+    const song = Song(
+      path: '/Music/(Live) Echo.mp3',
+      title: '(Live) Echo',
+      artist: 'Édith',
+    );
+    expect(sortLetter(song, const SortOptions()), 'L');
+    expect(sortLetter(song, const SortOptions(symbolsLast: true)), '#');
+    expect(sortLetter(song, const SortOptions(by: SongSort.artist)), 'E');
+    expect(sortLetter(song, const SortOptions(by: SongSort.album)), '#');
+    expect(sortLetter(song, const SortOptions(by: SongSort.folder)), 'M');
+    expect(sortLetter(song, const SortOptions(by: SongSort.duration)), isNull);
   });
 }
 

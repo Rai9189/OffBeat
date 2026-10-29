@@ -193,4 +193,55 @@ void main() {
       expect(await settings.getFade(), const Duration(seconds: 3));
     });
   });
+
+  test('counts plays and keeps them through a rescan', () async {
+    await songs.sync([song('a')]);
+    await songs.addPlay('/music/a.mp3');
+    await songs.addPlay('/music/a.mp3');
+    await songs.sync([song('a')]);
+
+    expect((await songs.getAll()).single.playCount, 2);
+  });
+
+  test(
+    'upgrading from version 1 keeps songs, favorites and playlists',
+    () async {
+      final old = AppDatabase(
+        NativeDatabase.memory(
+          setup: (raw) {
+            raw.execute('''
+            CREATE TABLE songs (path TEXT NOT NULL PRIMARY KEY,
+              title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT,
+              duration_ms INTEGER, cover_path TEXT,
+              added_at INTEGER NOT NULL,
+              is_favorite INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE playlist_songs (playlist_id INTEGER NOT NULL,
+              song_path TEXT NOT NULL, position INTEGER NOT NULL,
+              PRIMARY KEY (playlist_id, song_path));
+            CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY,
+              value TEXT NOT NULL);
+            INSERT INTO songs VALUES ('/music/a.mp3', 'A', 'Artist', NULL,
+              1000, NULL, 0, 1);
+            INSERT INTO playlists VALUES (1, 'Mix', 0);
+            INSERT INTO playlist_songs VALUES (1, '/music/a.mp3', 0);
+            PRAGMA user_version = 1;
+          ''');
+          },
+        ),
+      );
+      addTearDown(old.close);
+
+      final song = (await SongRepository(old).getAll()).single;
+      expect(song.title, 'A');
+      expect(song.isFavorite, isTrue);
+      expect(song.playCount, 0);
+      expect(song.size, isNull);
+      expect(
+        (await PlaylistRepository(old).watchSongs(1).first).single.path,
+        '/music/a.mp3',
+      );
+    },
+  );
 }

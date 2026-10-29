@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../providers/library_provider.dart';
+import '../providers/play_count_provider.dart';
 import '../providers/playback_memory_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/sound_provider.dart';
@@ -60,6 +61,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     ref.watch(playbackMemoryProvider);
+    ref.watch(playCountProvider);
     ref.watch(soundEffectsProvider);
     _listenForMessages();
     // Ctrl+F jumps to the library, which then opens its search field.

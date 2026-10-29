@@ -78,9 +78,11 @@ class LibraryScanner {
 
     Song read(String path) {
       final old = known[path];
-      // The saved cover can be gone when Android cleared the app's cache.
+      // The saved cover can be gone when Android cleared the app's cache;
+      // songs saved before sizes were read get their new details once.
       final usable =
           old != null &&
+          old.size != null &&
           (old.coverPath == null || File(old.coverPath!).existsSync());
       return !reread && usable ? old : readSong(path, coverDir: coverDir);
     }
@@ -118,10 +120,20 @@ class LibraryScanner {
         album: id3.album ?? _clean(tags.album),
         duration: tags.duration,
         coverPath: cached ?? _saveCover(coverDir, path, tags.pictures),
+        year: id3.year ?? tags.year?.year,
+        size: _sizeOf(path),
       );
     } catch (_) {
       // Broken or untagged file: still list it, playback decides later.
-      return fallback;
+      return Song(path: path, title: fallback.title, size: _sizeOf(path));
+    }
+  }
+
+  static int? _sizeOf(String path) {
+    try {
+      return File(path).lengthSync();
+    } on FileSystemException {
+      return null;
     }
   }
 

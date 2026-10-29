@@ -92,6 +92,38 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _yearMeta = const VerificationMeta('year');
+  @override
+  late final GeneratedColumn<int> year = GeneratedColumn<int>(
+    'year',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sizeBytesMeta = const VerificationMeta(
+    'sizeBytes',
+  );
+  @override
+  late final GeneratedColumn<int> sizeBytes = GeneratedColumn<int>(
+    'size_bytes',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _playCountMeta = const VerificationMeta(
+    'playCount',
+  );
+  @override
+  late final GeneratedColumn<int> playCount = GeneratedColumn<int>(
+    'play_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     path,
@@ -102,6 +134,9 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
     coverPath,
     addedAt,
     isFavorite,
+    year,
+    sizeBytes,
+    playCount,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -171,6 +206,24 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
         isFavorite.isAcceptableOrUnknown(data['is_favorite']!, _isFavoriteMeta),
       );
     }
+    if (data.containsKey('year')) {
+      context.handle(
+        _yearMeta,
+        year.isAcceptableOrUnknown(data['year']!, _yearMeta),
+      );
+    }
+    if (data.containsKey('size_bytes')) {
+      context.handle(
+        _sizeBytesMeta,
+        sizeBytes.isAcceptableOrUnknown(data['size_bytes']!, _sizeBytesMeta),
+      );
+    }
+    if (data.containsKey('play_count')) {
+      context.handle(
+        _playCountMeta,
+        playCount.isAcceptableOrUnknown(data['play_count']!, _playCountMeta),
+      );
+    }
     return context;
   }
 
@@ -212,6 +265,18 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
         DriftSqlType.bool,
         data['${effectivePrefix}is_favorite'],
       )!,
+      year: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}year'],
+      ),
+      sizeBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size_bytes'],
+      ),
+      playCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}play_count'],
+      )!,
     );
   }
 
@@ -230,6 +295,11 @@ class SongRow extends DataClass implements Insertable<SongRow> {
   final String? coverPath;
   final DateTime addedAt;
   final bool isFavorite;
+  final int? year;
+  final int? sizeBytes;
+
+  /// Plays of at least 30 seconds (or to the end of shorter songs).
+  final int playCount;
   const SongRow({
     required this.path,
     required this.title,
@@ -239,6 +309,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     this.coverPath,
     required this.addedAt,
     required this.isFavorite,
+    this.year,
+    this.sizeBytes,
+    required this.playCount,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -257,6 +330,13 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     }
     map['added_at'] = Variable<DateTime>(addedAt);
     map['is_favorite'] = Variable<bool>(isFavorite);
+    if (!nullToAbsent || year != null) {
+      map['year'] = Variable<int>(year);
+    }
+    if (!nullToAbsent || sizeBytes != null) {
+      map['size_bytes'] = Variable<int>(sizeBytes);
+    }
+    map['play_count'] = Variable<int>(playCount);
     return map;
   }
 
@@ -276,6 +356,11 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           : Value(coverPath),
       addedAt: Value(addedAt),
       isFavorite: Value(isFavorite),
+      year: year == null && nullToAbsent ? const Value.absent() : Value(year),
+      sizeBytes: sizeBytes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sizeBytes),
+      playCount: Value(playCount),
     );
   }
 
@@ -293,6 +378,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       coverPath: serializer.fromJson<String?>(json['coverPath']),
       addedAt: serializer.fromJson<DateTime>(json['addedAt']),
       isFavorite: serializer.fromJson<bool>(json['isFavorite']),
+      year: serializer.fromJson<int?>(json['year']),
+      sizeBytes: serializer.fromJson<int?>(json['sizeBytes']),
+      playCount: serializer.fromJson<int>(json['playCount']),
     );
   }
   @override
@@ -307,6 +395,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       'coverPath': serializer.toJson<String?>(coverPath),
       'addedAt': serializer.toJson<DateTime>(addedAt),
       'isFavorite': serializer.toJson<bool>(isFavorite),
+      'year': serializer.toJson<int?>(year),
+      'sizeBytes': serializer.toJson<int?>(sizeBytes),
+      'playCount': serializer.toJson<int>(playCount),
     };
   }
 
@@ -319,6 +410,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     Value<String?> coverPath = const Value.absent(),
     DateTime? addedAt,
     bool? isFavorite,
+    Value<int?> year = const Value.absent(),
+    Value<int?> sizeBytes = const Value.absent(),
+    int? playCount,
   }) => SongRow(
     path: path ?? this.path,
     title: title ?? this.title,
@@ -328,6 +422,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     coverPath: coverPath.present ? coverPath.value : this.coverPath,
     addedAt: addedAt ?? this.addedAt,
     isFavorite: isFavorite ?? this.isFavorite,
+    year: year.present ? year.value : this.year,
+    sizeBytes: sizeBytes.present ? sizeBytes.value : this.sizeBytes,
+    playCount: playCount ?? this.playCount,
   );
   SongRow copyWithCompanion(SongsCompanion data) {
     return SongRow(
@@ -343,6 +440,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       isFavorite: data.isFavorite.present
           ? data.isFavorite.value
           : this.isFavorite,
+      year: data.year.present ? data.year.value : this.year,
+      sizeBytes: data.sizeBytes.present ? data.sizeBytes.value : this.sizeBytes,
+      playCount: data.playCount.present ? data.playCount.value : this.playCount,
     );
   }
 
@@ -356,7 +456,10 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           ..write('durationMs: $durationMs, ')
           ..write('coverPath: $coverPath, ')
           ..write('addedAt: $addedAt, ')
-          ..write('isFavorite: $isFavorite')
+          ..write('isFavorite: $isFavorite, ')
+          ..write('year: $year, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('playCount: $playCount')
           ..write(')'))
         .toString();
   }
@@ -371,6 +474,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     coverPath,
     addedAt,
     isFavorite,
+    year,
+    sizeBytes,
+    playCount,
   );
   @override
   bool operator ==(Object other) =>
@@ -383,7 +489,10 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           other.durationMs == this.durationMs &&
           other.coverPath == this.coverPath &&
           other.addedAt == this.addedAt &&
-          other.isFavorite == this.isFavorite);
+          other.isFavorite == this.isFavorite &&
+          other.year == this.year &&
+          other.sizeBytes == this.sizeBytes &&
+          other.playCount == this.playCount);
 }
 
 class SongsCompanion extends UpdateCompanion<SongRow> {
@@ -395,6 +504,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
   final Value<String?> coverPath;
   final Value<DateTime> addedAt;
   final Value<bool> isFavorite;
+  final Value<int?> year;
+  final Value<int?> sizeBytes;
+  final Value<int> playCount;
   final Value<int> rowid;
   const SongsCompanion({
     this.path = const Value.absent(),
@@ -405,6 +517,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     this.coverPath = const Value.absent(),
     this.addedAt = const Value.absent(),
     this.isFavorite = const Value.absent(),
+    this.year = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.playCount = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SongsCompanion.insert({
@@ -416,6 +531,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     this.coverPath = const Value.absent(),
     required DateTime addedAt,
     this.isFavorite = const Value.absent(),
+    this.year = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.playCount = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : path = Value(path),
        title = Value(title),
@@ -430,6 +548,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     Expression<String>? coverPath,
     Expression<DateTime>? addedAt,
     Expression<bool>? isFavorite,
+    Expression<int>? year,
+    Expression<int>? sizeBytes,
+    Expression<int>? playCount,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -441,6 +562,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       if (coverPath != null) 'cover_path': coverPath,
       if (addedAt != null) 'added_at': addedAt,
       if (isFavorite != null) 'is_favorite': isFavorite,
+      if (year != null) 'year': year,
+      if (sizeBytes != null) 'size_bytes': sizeBytes,
+      if (playCount != null) 'play_count': playCount,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -454,6 +578,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     Value<String?>? coverPath,
     Value<DateTime>? addedAt,
     Value<bool>? isFavorite,
+    Value<int?>? year,
+    Value<int?>? sizeBytes,
+    Value<int>? playCount,
     Value<int>? rowid,
   }) {
     return SongsCompanion(
@@ -465,6 +592,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       coverPath: coverPath ?? this.coverPath,
       addedAt: addedAt ?? this.addedAt,
       isFavorite: isFavorite ?? this.isFavorite,
+      year: year ?? this.year,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      playCount: playCount ?? this.playCount,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -496,6 +626,15 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     if (isFavorite.present) {
       map['is_favorite'] = Variable<bool>(isFavorite.value);
     }
+    if (year.present) {
+      map['year'] = Variable<int>(year.value);
+    }
+    if (sizeBytes.present) {
+      map['size_bytes'] = Variable<int>(sizeBytes.value);
+    }
+    if (playCount.present) {
+      map['play_count'] = Variable<int>(playCount.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -513,6 +652,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
           ..write('coverPath: $coverPath, ')
           ..write('addedAt: $addedAt, ')
           ..write('isFavorite: $isFavorite, ')
+          ..write('year: $year, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('playCount: $playCount, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1298,6 +1440,9 @@ typedef $$SongsTableCreateCompanionBuilder = SongsCompanion Function({
   Value<String?> coverPath,
   required DateTime addedAt,
   Value<bool> isFavorite,
+  Value<int?> year,
+  Value<int?> sizeBytes,
+  Value<int> playCount,
   Value<int> rowid,
 });
 typedef $$SongsTableUpdateCompanionBuilder = SongsCompanion Function({
@@ -1309,6 +1454,9 @@ typedef $$SongsTableUpdateCompanionBuilder = SongsCompanion Function({
   Value<String?> coverPath,
   Value<DateTime> addedAt,
   Value<bool> isFavorite,
+  Value<int?> year,
+  Value<int?> sizeBytes,
+  Value<int> playCount,
   Value<int> rowid,
 });
 
@@ -1380,6 +1528,21 @@ class $$SongsTableFilterComposer extends Composer<_$AppDatabase, $SongsTable> {
 
   ColumnFilters<bool> get isFavorite => $composableBuilder(
     column: $table.isFavorite,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get year => $composableBuilder(
+    column: $table.year,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get playCount => $composableBuilder(
+    column: $table.playCount,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1457,6 +1620,21 @@ class $$SongsTableOrderingComposer
     column: $table.isFavorite,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get year => $composableBuilder(
+    column: $table.year,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get playCount => $composableBuilder(
+    column: $table.playCount,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SongsTableAnnotationComposer
@@ -1495,6 +1673,15 @@ class $$SongsTableAnnotationComposer
     column: $table.isFavorite,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get year =>
+      $composableBuilder(column: $table.year, builder: (column) => column);
+
+  GeneratedColumn<int> get sizeBytes =>
+      $composableBuilder(column: $table.sizeBytes, builder: (column) => column);
+
+  GeneratedColumn<int> get playCount =>
+      $composableBuilder(column: $table.playCount, builder: (column) => column);
 
   Expression<T> playlistSongsRefs<T extends Object>(
     Expression<T> Function($$PlaylistSongsTableAnnotationComposer a) f,
@@ -1558,6 +1745,9 @@ class $$SongsTableTableManager
                 Value<String?> coverPath = const Value.absent(),
                 Value<DateTime> addedAt = const Value.absent(),
                 Value<bool> isFavorite = const Value.absent(),
+                Value<int?> year = const Value.absent(),
+                Value<int?> sizeBytes = const Value.absent(),
+                Value<int> playCount = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SongsCompanion(
                 path: path,
@@ -1568,6 +1758,9 @@ class $$SongsTableTableManager
                 coverPath: coverPath,
                 addedAt: addedAt,
                 isFavorite: isFavorite,
+                year: year,
+                sizeBytes: sizeBytes,
+                playCount: playCount,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -1580,6 +1773,9 @@ class $$SongsTableTableManager
                 Value<String?> coverPath = const Value.absent(),
                 required DateTime addedAt,
                 Value<bool> isFavorite = const Value.absent(),
+                Value<int?> year = const Value.absent(),
+                Value<int?> sizeBytes = const Value.absent(),
+                Value<int> playCount = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SongsCompanion.insert(
                 path: path,
@@ -1590,6 +1786,9 @@ class $$SongsTableTableManager
                 coverPath: coverPath,
                 addedAt: addedAt,
                 isFavorite: isFavorite,
+                year: year,
+                sizeBytes: sizeBytes,
+                playCount: playCount,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

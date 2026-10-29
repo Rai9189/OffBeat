@@ -17,6 +17,11 @@ class Songs extends Table {
   TextColumn get coverPath => text().nullable()();
   DateTimeColumn get addedAt => dateTime()();
   BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
+  IntColumn get year => integer().nullable()();
+  IntColumn get sizeBytes => integer().nullable()();
+
+  /// Plays of at least 30 seconds (or to the end of shorter songs).
+  IntColumn get playCount => integer().withDefault(const Constant(0))();
 
   @override
   Set<Column<Object>> get primaryKey => {path};
@@ -59,10 +64,18 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'offbeat'));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        // Filled in by the next scan (year, size) and by playing (count).
+        await m.addColumn(songs, songs.year);
+        await m.addColumn(songs, songs.sizeBytes);
+        await m.addColumn(songs, songs.playCount);
+      }
+    },
     beforeOpen: (details) async {
       // SQLite only enforces "onDelete: cascade" with this switched on.
       await customStatement('PRAGMA foreign_keys = ON');
