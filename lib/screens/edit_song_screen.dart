@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:path/path.dart' as p;
 import '../core/theme.dart';
 import '../core/utils/format_duration.dart';
 import '../models/song.dart';
+import '../providers/library_provider.dart';
 import '../providers/song_editor_provider.dart';
 import '../services/audio_permission.dart';
 import '../services/cover_search.dart';
@@ -18,8 +20,10 @@ import '../services/lyrics_loader.dart';
 import '../services/tag_writer.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/cover_search_sheet.dart';
+import '../widgets/dialogs.dart';
 import '../widgets/lyrics_search_sheet.dart';
 import 'crop_cover_screen.dart';
+import 'settings_screen.dart';
 
 /// Edits a song's tags, cover, lyrics and file name. Everything is saved
 /// into the file itself, so other music apps see the same.
@@ -57,6 +61,13 @@ readSongFile(String path) => Isolate.run(() {
   );
 });
 
+const _versionPresets = [
+  'Remix', 'Live', 'Acoustic', 'Sped up', 'Slowed', 'Cover', //
+  'Instrumental', 'Nightcore',
+];
+
+enum _CoverAction { pick, search, remove }
+
 /// What the screen reads from the file before it can be edited.
 typedef _Loaded = ({
   SongTags tags,
@@ -69,6 +80,7 @@ typedef _Loaded = ({
 
 class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   final _title = TextEditingController();
+  final _version = TextEditingController();
   final _artist = TextEditingController();
   final _album = TextEditingController();
   final _albumArtist = TextEditingController();
@@ -88,14 +100,23 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   /// Save stays off until the file was read, so it can't wipe the tags.
   bool _ready = false;
 
+  late final _controllers = [
+    _title, _version, _artist, _album, _albumArtist, _genre, //
+    _year, _track, _disc, _fileName, _lyrics,
+  ];
+
+  /// The fields as read from the file, to tell whether anything changed.
+  List<String> _original = const [];
+
+  List<String> get _texts => [for (final c in _controllers) c.text];
+
+  bool get _changed => _coverChange != null || !listEquals(_texts, _original);
+
   Song get _song => widget.song;
 
   @override
   void dispose() {
-    for (final controller in [
-      _title, _artist, _album, _albumArtist, _genre, //
-      _year, _track, _disc, _fileName, _lyrics,
-    ]) {
+    for (final controller in _controllers) {
       controller.dispose();
     }
     super.dispose();
@@ -120,6 +141,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     final tags = loaded.tags;
     // Files without an ID3v2 tag: start from what the library shows.
     _title.text = tags.title ?? _song.title;
+    _version.text = tags.version ?? '';
     _artist.text =
         tags.artist ?? (_song.artist == Song.unknownArtist ? '' : _song.artist);
     _album.text = tags.album ?? _song.album ?? '';
@@ -132,6 +154,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     _lyrics.text = lyrics.text;
     _loadedLyrics = lyrics;
     _cover = loaded.cover;
+    _original = _texts;
     // The Save button sits outside the FutureBuilder, so rebuild for it.
     if (mounted) setState(() => _ready = true);
     return loaded;
@@ -156,6 +179,52 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
       _cover = cover;
       _coverChange = CoverChange.image(cover, 'image/jpeg');
     });
+  }
+
+  /// One place for all cover actions; Remove only when there is a cover.
+  Future<void> _changeCover() async {
+    final action = await showModalBottomSheet<_CoverAction>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.image_rounded),
+              title: Text(
+                Platform.isAndroid
+                    ? 'Choose from gallery'
+                    : 'Choose image file',
+              ),
+              onTap: () => Navigator.of(context).pop(_CoverAction.pick),
+            ),
+            ListTile(
+              leading: const Icon(Icons.travel_explore_rounded),
+              title: const Text('Search online'),
+              onTap: () => Navigator.of(context).pop(_CoverAction.search),
+            ),
+            if (_cover != null)
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded),
+                iconColor: context.colors.error,
+                textColor: context.colors.error,
+                title: const Text('Remove cover'),
+                onTap: () => Navigator.of(context).pop(_CoverAction.remove),
+              ),
+          ],
+        ),
+      ),
+    );
+    switch (action) {
+      case _CoverAction.pick:
+        await _pickCover();
+      case _CoverAction.search:
+        await _searchCover();
+      case _CoverAction.remove:
+        _removeCover();
+      case null:
+    }
   }
 
   void _removeCover() => setState(() {
@@ -197,6 +266,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
             _song,
             SongTags(
               title: text(_title),
+              version: text(_version),
               artist: text(_artist),
               album: text(_album),
               albumArtist: text(_albumArtist),
@@ -220,8 +290,32 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     }
   }
 
+  /// Back with unsaved edits asks first, so a stray swipe can't lose them.
+  Future<void> _leave() async {
+    final navigator = Navigator.of(context);
+    if (!_changed ||
+        await showConfirmDialog(
+          context,
+          title: 'Discard changes?',
+          message: "Your edits to this song won't be saved.",
+          confirmLabel: 'Discard',
+        )) {
+      navigator.pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_saving) _leave();
+      },
+      child: _scaffold(context),
+    );
+  }
+
+  Widget _scaffold(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Edit song'),
@@ -277,118 +371,190 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   }
 
   Widget _form(BuildContext context, _Loaded loaded) {
-    final textTheme = Theme.of(context).textTheme;
     const gap = SizedBox(height: 12);
+    final theme = Theme.of(context);
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Center(
-          child: SizedBox.square(
-            dimension: 180,
-            child: _cover == null
-                ? const CoverArt(coverPath: null, borderRadius: Radii.medium)
-                : ClipRRect(
-                    borderRadius: BorderRadius.circular(Radii.medium),
-                    child: Image.memory(_cover!, fit: BoxFit.cover),
+    // Fields on the cards take the page color, so they stand out from the
+    // card instead of blending into it.
+    return Theme(
+      data: theme.copyWith(
+        inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+          fillColor: context.colors.surface,
+        ),
+      ),
+      child: ListView(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        children: [
+          Center(
+            // Tapping the cover does the same as Change cover.
+            child: Semantics(
+              button: true,
+              label: 'Change cover',
+              child: InkWell(
+                onTap: _changeCover,
+                borderRadius: BorderRadius.circular(Radii.medium),
+                child: SizedBox.square(
+                  dimension: 180,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (_cover == null)
+                        const CoverArt(
+                          coverPath: null,
+                          borderRadius: Radii.medium,
+                        )
+                      else
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(Radii.medium),
+                          child: Image.memory(_cover!, fit: BoxFit.cover),
+                        ),
+                      Positioned(
+                        right: 8,
+                        bottom: 8,
+                        child: CircleAvatar(
+                          radius: 16,
+                          backgroundColor: context.colors.surface,
+                          foregroundColor: context.colors.onSurface,
+                          child: const Icon(Icons.edit_rounded, size: 18),
+                        ),
+                      ),
+                    ],
                   ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          children: [
-            TextButton.icon(
-              onPressed: _pickCover,
-              icon: const Icon(Icons.image_rounded),
-              label: const Text('Choose image'),
-            ),
-            TextButton.icon(
-              onPressed: _searchCover,
-              icon: const Icon(Icons.travel_explore_rounded),
-              label: const Text('Search online'),
-            ),
-            if (_cover != null)
-              TextButton.icon(
-                onPressed: _removeCover,
-                icon: const Icon(Icons.hide_image_rounded),
-                label: const Text('Remove'),
+                ),
               ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _field(_title, 'Title'),
-        gap,
-        _field(_artist, 'Artist'),
-        gap,
-        _field(_album, 'Album'),
-        gap,
-        _field(_albumArtist, 'Album artist'),
-        gap,
-        _field(_genre, 'Genre'),
-        gap,
-        Row(
-          children: [
-            Expanded(child: _field(_year, 'Year', numeric: true)),
-            const SizedBox(width: 12),
-            Expanded(child: _field(_track, 'Track', numeric: true)),
-            const SizedBox(width: 12),
-            Expanded(child: _field(_disc, 'Disc', numeric: true)),
-          ],
-        ),
-        gap,
-        _field(
-          _fileName,
-          'File name',
-          suffix: p.extension(_song.path),
-          // Characters a file name can't contain.
-          formatters: [
-            FilteringTextInputFormatter.deny(RegExp(r'[\\/:*?"<>|]')),
-          ],
-        ),
-        gap,
-        _labeled(
-          'Lyrics',
-          TextField(
-            controller: _lyrics,
-            minLines: 4,
-            maxLines: 12,
-            decoration: InputDecoration(
-              helperText: _loadedLyrics.lrcPath == null
-                  ? 'Saved inside the song file. Plain text or LRC '
-                        '([01:23.45] Words) for synced lyrics.'
-                  : 'Saved to ${p.basename(_loadedLyrics.lrcPath!)}',
-              helperMaxLines: 2,
             ),
           ),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: _searchLyrics,
-            icon: const Icon(Icons.manage_search_rounded),
-            label: const Text('Search lyrics'),
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton.icon(
+              onPressed: _changeCover,
+              icon: const Icon(Icons.edit_rounded),
+              label: const Text('Change cover'),
+            ),
           ),
-        ),
-        const SizedBox(height: 24),
-        Text('Details', style: textTheme.titleMedium),
-        const SizedBox(height: 4),
-        _detail('Location', p.dirname(_song.path)),
-        _detail(
-          'Size',
-          '${(loaded.size / (1024 * 1024)).toStringAsFixed(1)} MB',
-        ),
-        if (_song.duration case final duration?)
-          _detail('Duration', formatDuration(duration)),
-        if (loaded.bitrate case final bitrate?)
-          _detail('Bitrate', '${(bitrate / 1000).round()} kbps'),
-        if (loaded.sampleRate case final rate?)
-          _detail('Sample rate', '${(rate / 1000).toStringAsFixed(1)} kHz'),
-        _detail('Format', p.extension(_song.path).substring(1).toUpperCase()),
-      ],
+          const SettingsSectionHeader('Song'),
+          _card([
+            _field(_title, 'Title'),
+            gap,
+            _field(_version, 'Version'),
+            const SizedBox(height: 8),
+            _versionChoices(),
+            gap,
+            _field(_artist, 'Artist'),
+            gap,
+            _field(_album, 'Album'),
+            gap,
+            _field(_albumArtist, 'Album artist'),
+            gap,
+            _field(_genre, 'Genre'),
+            gap,
+            Row(
+              children: [
+                Expanded(child: _field(_year, 'Year', numeric: true)),
+                const SizedBox(width: 12),
+                Expanded(child: _field(_track, 'Track', numeric: true)),
+                const SizedBox(width: 12),
+                Expanded(child: _field(_disc, 'Disc', numeric: true)),
+              ],
+            ),
+          ]),
+          const SettingsSectionHeader('Lyrics'),
+          _card([
+            TextField(
+              controller: _lyrics,
+              minLines: 4,
+              maxLines: 12,
+              decoration: InputDecoration(
+                helperText: _loadedLyrics.lrcPath == null
+                    ? 'Saved inside the song file. Plain text or LRC '
+                          '([01:23.45] Words) for synced lyrics.'
+                    : 'Saved to ${p.basename(_loadedLyrics.lrcPath!)}',
+                helperMaxLines: 2,
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _searchLyrics,
+                icon: const Icon(Icons.manage_search_rounded),
+                label: const Text('Search lyrics'),
+              ),
+            ),
+          ]),
+          const SettingsSectionHeader('File'),
+          _card([
+            _field(
+              _fileName,
+              'File name',
+              suffix: p.extension(_song.path),
+              // Characters a file name can't contain.
+              formatters: [
+                FilteringTextInputFormatter.deny(RegExp(r'[\\/:*?"<>|]')),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _detail('Location', p.dirname(_song.path)),
+            _detail(
+              'Size',
+              '${(loaded.size / (1024 * 1024)).toStringAsFixed(1)} MB',
+            ),
+            if (_song.duration case final duration?)
+              _detail('Duration', formatDuration(duration)),
+            if (loaded.bitrate case final bitrate?)
+              _detail('Bitrate', '${(bitrate / 1000).round()} kbps'),
+            if (loaded.sampleRate case final rate?)
+              _detail('Sample rate', '${(rate / 1000).toStringAsFixed(1)} kHz'),
+            _detail(
+              'Format',
+              p.extension(_song.path).substring(1).toUpperCase(),
+            ),
+          ]),
+        ],
+      ),
     );
   }
+
+  /// One-tap versions: the common ones, then those written on other songs,
+  /// so the same version is always spelled the same way.
+  Widget _versionChoices() {
+    final used = [
+      for (final song in ref.watch(allSongsProvider).value ?? const <Song>[])
+        ?song.version,
+    ]..sort();
+    final seen = <String>{};
+    final choices = [
+      for (final version in [..._versionPresets, ...used])
+        if (seen.add(version.toLowerCase())) version,
+    ];
+    return ListenableBuilder(
+      listenable: _version,
+      builder: (context, _) => Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final version in choices)
+            ChoiceChip(
+              label: Text(version),
+              selected: _version.text.trim() == version,
+              onSelected: (on) => _version.text = on ? version : '',
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// One card of the form, with room around the fields.
+  Widget _card(List<Widget> children) => SettingsGroup(
+    children: [
+      Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: children,
+        ),
+      ),
+    ],
+  );
 
   Widget _field(
     TextEditingController controller,
