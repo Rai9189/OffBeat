@@ -40,9 +40,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
       );
     }
 
-    final handler = ref.watch(audioHandlerProvider);
-    final position = ref.watch(positionProvider).value ?? Duration.zero;
-    final duration = ref.watch(durationProvider).value ?? song.duration;
+    final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
     final textTheme = Theme.of(context).textTheme;
     final lyrics = ref.watch(lyricsProvider(song.path)).value ?? Lyrics.none;
 
@@ -61,40 +59,56 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
                         lyrics: lyrics,
                       )
                     : Center(
-                        child: Hero(
-                          tag: nowPlayingCoverTag,
-                          flightShuttleBuilder: coverFlightShuttle,
-                          child: CoverArt(
-                            coverPath: song.coverPath,
-                            borderRadius: Radii.large,
+                        // A little smaller while paused, so the state shows
+                        // from across the room. Starts from wherever it is
+                        // when play and pause follow each other quickly.
+                        child: AnimatedScale(
+                          scale: isPlaying ? 1 : 0.9,
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 500),
+                          curve: Curves.easeInOutCubic,
+                          child: Hero(
+                            tag: nowPlayingCoverTag,
+                            flightShuttleBuilder: coverFlightShuttle,
+                            child: CoverArt(
+                              coverPath: song.coverPath,
+                              borderRadius: Radii.large,
+                            ),
                           ),
                         ),
                       ),
               ),
               const SizedBox(height: 24),
-              Text(
-                song.title,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                [song.artist, ?song.album].join(' · '),
-                maxLines: 1,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.bodyLarge?.copyWith(
-                  color: context.colors.onSurfaceVariant,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          song.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          [song.artist, ?song.album].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodyLarge?.copyWith(
+                            color: context.colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _FavoriteButton(path: song.path),
+                ],
               ),
               const SizedBox(height: 16),
-              SeekBar(
-                position: position,
-                duration: duration ?? Duration.zero,
-                onSeek: handler.seek,
-              ),
+              _PlayingSeekBar(fallback: song.duration),
               const SizedBox(height: 8),
               const PlayerControls(showModes: true),
               const SizedBox(height: 8),
@@ -137,7 +151,25 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
   }
 }
 
-/// Heart and ⋮ buttons for the current song.
+/// The seek bar on its own, so only it rebuilds as the song plays.
+class _PlayingSeekBar extends ConsumerWidget {
+  const _PlayingSeekBar({required this.fallback});
+
+  final Duration? fallback;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final position = ref.watch(positionProvider).value ?? Duration.zero;
+    final duration = ref.watch(durationProvider).value ?? fallback;
+    return SeekBar(
+      position: position,
+      duration: duration ?? Duration.zero,
+      onSeek: ref.read(audioHandlerProvider).seek,
+    );
+  }
+}
+
+/// The ⋮ button for the current song.
 class NowPlayingActions extends ConsumerWidget {
   const NowPlayingActions({super.key});
 
@@ -145,23 +177,29 @@ class NowPlayingActions extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final song = ref.watch(currentSongProvider).value;
     if (song == null) return const SizedBox.shrink();
+    return SongMoreButton(song: song);
+  }
+}
 
-    final isFavorite = ref.watch(isFavoriteProvider(song.path));
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
-          icon: Icon(
-            isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-          ),
-          color: isFavorite ? context.colors.primary : null,
-          onPressed: () => ref
-              .read(songRepositoryProvider)
-              .setFavorite(song.path, !isFavorite),
-        ),
-        SongMoreButton(song: song),
-      ],
+/// The heart next to the title.
+class _FavoriteButton extends ConsumerWidget {
+  const _FavoriteButton({required this.path});
+
+  final String path;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isFavorite = ref.watch(isFavoriteProvider(path));
+    return IconButton(
+      tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
+      icon: Icon(
+        isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+      ),
+      color: isFavorite
+          ? context.colors.primary
+          : context.colors.onSurfaceVariant,
+      onPressed: () =>
+          ref.read(songRepositoryProvider).setFavorite(path, !isFavorite),
     );
   }
 }

@@ -31,17 +31,19 @@ class PlayerControls extends ConsumerWidget {
           onPressed: handler.skipToPrevious,
         ),
         if (!showModes) const SizedBox(width: 16),
-        IconButton.filled(
-          tooltip: isPlaying ? 'Pause' : 'Play',
-          iconSize: 40,
-          style: IconButton.styleFrom(
-            backgroundColor: context.colors.primary,
-            foregroundColor: context.colors.onPrimary,
+        _PressScale(
+          child: IconButton.filled(
+            tooltip: isPlaying ? 'Pause' : 'Play',
+            iconSize: 40,
+            style: IconButton.styleFrom(
+              backgroundColor: context.colors.primary,
+              foregroundColor: context.colors.onPrimary,
+            ),
+            icon: Icon(
+              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            ),
+            onPressed: isPlaying ? handler.pause : handler.play,
           ),
-          icon: Icon(
-            isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-          ),
-          onPressed: isPlaying ? handler.pause : handler.play,
         ),
         if (!showModes) const SizedBox(width: 16),
         IconButton(
@@ -52,6 +54,37 @@ class PlayerControls extends ConsumerWidget {
         ),
         if (showModes) const _RepeatButton(),
       ],
+    );
+  }
+}
+
+/// Shrinks [child] a little from the moment the finger lands on it.
+class _PressScale extends StatefulWidget {
+  const _PressScale({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PressScale> createState() => _PressScaleState();
+}
+
+class _PressScaleState extends State<_PressScale> {
+  bool _down = false;
+
+  void _press(bool down) => setState(() => _down = down);
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (_) => _press(true),
+      onPointerUp: (_) => _press(false),
+      onPointerCancel: (_) => _press(false),
+      child: AnimatedScale(
+        scale: _down ? 0.92 : 1,
+        duration: const Duration(milliseconds: 100),
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
     );
   }
 }

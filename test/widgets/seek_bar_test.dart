@@ -22,7 +22,9 @@ void main() {
     );
   }
 
-  testWidgets('shows elapsed time and total duration', (tester) async {
+  testWidgets('shows elapsed and remaining time; a tap shows the length', (
+    tester,
+  ) async {
     await pumpSeekBar(
       tester,
       position: const Duration(seconds: 65),
@@ -30,6 +32,10 @@ void main() {
     );
 
     expect(find.text('1:05'), findsOneWidget);
+    expect(find.text('-2:15'), findsOneWidget);
+
+    await tester.tap(find.text('-2:15'));
+    await tester.pump();
     expect(find.text('3:20'), findsOneWidget);
   });
 

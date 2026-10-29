@@ -92,8 +92,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
               icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 32),
               onPressed: () => Navigator.of(context).pop(),
             ),
-            title: const Text('Now Playing'),
-            centerTitle: true,
             actions: const [NowPlayingActions()],
           ),
           body: const SafeArea(child: NowPlayingView()),
