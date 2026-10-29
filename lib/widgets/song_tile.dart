@@ -51,8 +51,21 @@ class SongTile extends StatelessWidget {
         size: 52,
         borderRadius: Radii.small,
       ),
-      title: Text(
-        song.title,
+      // The version is quieter, so the title still leads.
+      title: Text.rich(
+        TextSpan(
+          text: song.title,
+          children: [
+            if (song.version case final version?)
+              TextSpan(
+                text: '  $version',
+                style: TextStyle(
+                  fontWeight: FontWeight.w400,
+                  color: context.colors.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),

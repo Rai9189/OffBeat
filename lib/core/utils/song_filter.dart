@@ -78,8 +78,8 @@ class SortOptions {
 
 final _leadingSymbols = RegExp(r'^[^\p{L}\p{N}]+', unicode: true);
 
-/// Songs whose title or artist contains [query] (case-insensitive), in the
-/// order given by [options].
+/// Songs whose title, version or artist contains [query] (case-insensitive),
+/// in the order given by [options].
 List<Song> filterAndSortSongs(
   List<Song> songs,
   String query,
@@ -90,6 +90,7 @@ List<Song> filterAndSortSongs(
     for (final song in songs)
       if (needle.isEmpty ||
           song.title.toLowerCase().contains(needle) ||
+          (song.version?.toLowerCase().contains(needle) ?? false) ||
           song.artist.toLowerCase().contains(needle))
         song,
   ];

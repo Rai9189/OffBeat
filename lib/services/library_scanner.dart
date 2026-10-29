@@ -116,6 +116,7 @@ class LibraryScanner {
       return Song(
         path: path,
         title: id3.title ?? _clean(tags.title) ?? fallback.title,
+        version: id3.version,
         artist: id3.artist ?? _clean(tags.artist) ?? Song.unknownArtist,
         album: id3.album ?? _clean(tags.album),
         duration: tags.duration,

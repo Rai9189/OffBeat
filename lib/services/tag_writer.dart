@@ -6,6 +6,7 @@ import 'dart:typed_data';
 class SongTags {
   const SongTags({
     this.title,
+    this.version,
     this.artist,
     this.album,
     this.albumArtist,
@@ -17,6 +18,10 @@ class SongTags {
   });
 
   final String? title;
+
+  /// Which take of the song this is, e.g. "Remix" or "Sped up" (TIT3).
+  final String? version;
+
   final String? artist;
   final String? album;
   final String? albumArtist;
@@ -56,6 +61,7 @@ SongTags readTags(String path) {
 
   return SongTags(
     title: text('TIT2'),
+    version: text('TIT3'),
     artist: text('TPE1'),
     album: text('TALB'),
     albumArtist: text('TPE2'),
@@ -97,6 +103,7 @@ void writeTags(String path, SongTags tags, {CoverChange? cover}) {
           !(cover != null && frame.id == 'APIC'))
         frame,
     ?_textFrame('TIT2', tags.title),
+    ?_textFrame('TIT3', tags.version),
     ?_textFrame('TPE1', tags.artist),
     ?_textFrame('TALB', tags.album),
     ?_textFrame('TPE2', tags.albumArtist),
@@ -137,8 +144,8 @@ void writeTags(String path, SongTags tags, {CoverChange? cover}) {
 /// Frames that [writeTags] rewrites. The v2.3 date frames go too, because
 /// ID3v2.4 keeps the year in TDRC.
 const _editedFrames = {
-  'TIT2', 'TPE1', 'TALB', 'TPE2', 'TCON', 'TDRC', 'TYER', 'TDAT', 'TIME', //
-  'TRDA', 'TRCK', 'TPOS', 'USLT',
+  'TIT2', 'TIT3', 'TPE1', 'TALB', 'TPE2', 'TCON', 'TDRC', 'TYER', //
+  'TDAT', 'TIME', 'TRDA', 'TRCK', 'TPOS', 'USLT',
 };
 
 typedef _Frame = ({String id, Uint8List content});

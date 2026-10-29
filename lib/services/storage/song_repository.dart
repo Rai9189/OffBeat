@@ -42,6 +42,7 @@ class SongRepository {
             SongsCompanion.insert(
               path: song.path,
               title: song.title,
+              version: Value(song.version),
               artist: song.artist,
               album: Value(song.album),
               durationMs: Value(song.duration?.inMilliseconds),
@@ -53,6 +54,7 @@ class SongRepository {
             onConflict: DoUpdate(
               (_) => SongsCompanion(
                 title: Value(song.title),
+                version: Value(song.version),
                 artist: Value(song.artist),
                 album: Value(song.album),
                 durationMs: Value(song.duration?.inMilliseconds),
@@ -85,6 +87,7 @@ class SongRepository {
   Future<void> update(Song song, {String? oldPath}) {
     final tags = SongsCompanion(
       title: Value(song.title),
+      version: Value(song.version),
       artist: Value(song.artist),
       album: Value(song.album),
       durationMs: Value(song.duration?.inMilliseconds),
@@ -138,6 +141,7 @@ class SongRepository {
   static Song toSong(SongRow row) => Song(
     path: row.path,
     title: row.title,
+    version: row.version,
     artist: row.artist,
     album: row.album,
     duration: row.durationMs == null

@@ -60,6 +60,7 @@ void main() {
       path,
       const SongTags(
         title: 'Lagu Baru',
+        version: 'Sped up',
         artist: 'Artis',
         album: 'Album',
         albumArtist: 'Various',
@@ -73,6 +74,7 @@ void main() {
 
     final tags = readTags(path);
     expect(tags.title, 'Lagu Baru');
+    expect(tags.version, 'Sped up');
     expect(tags.artist, 'Artis');
     expect(tags.album, 'Album');
     expect(tags.albumArtist, 'Various');

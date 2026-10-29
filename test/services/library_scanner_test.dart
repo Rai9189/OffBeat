@@ -118,9 +118,10 @@ void main() {
     expect(songs.single.folderName, 'Download');
   });
 
-  test('reads title, artist and album from ID3 tags', () {
+  test('reads title, version, artist and album from ID3 tags', () {
     final path = writeTagged('tagged.mp3', {
       'TIT2': 'Real Title',
+      'TIT3': 'Remix',
       'TPE1': 'Some Artist',
       'TALB': 'Some Album',
     });
@@ -128,6 +129,7 @@ void main() {
     final song = LibraryScanner.readSong(path);
 
     expect(song.title, 'Real Title');
+    expect(song.version, 'Remix');
     expect(song.artist, 'Some Artist');
     expect(song.album, 'Some Album');
   });

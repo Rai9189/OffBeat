@@ -5,6 +5,7 @@ class Song {
   const Song({
     required this.path,
     required this.title,
+    this.version,
     this.artist = unknownArtist,
     this.album,
     this.duration,
@@ -27,6 +28,10 @@ class Song {
   final String path;
 
   final String title;
+
+  /// Which take of the song this is, e.g. "Remix" or "Sped up".
+  final String? version;
+
   final String artist;
   final String? album;
   final Duration? duration;
@@ -50,6 +55,7 @@ class Song {
   Song copyWith({bool? isFavorite}) => Song(
     path: path,
     title: title,
+    version: version,
     artist: artist,
     album: album,
     duration: duration,

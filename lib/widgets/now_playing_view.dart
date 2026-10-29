@@ -94,7 +94,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          [song.artist, ?song.album].join(' · '),
+                          [?song.version, song.artist, ?song.album].join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.bodyLarge?.copyWith(

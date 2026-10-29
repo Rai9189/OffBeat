@@ -53,6 +53,18 @@ void main() {
     );
   });
 
+  test('searches the version too', () {
+    const remix = Song(path: '/r', title: 'Clocks', version: 'Remix');
+    expect(
+      filterAndSortSongs(
+        [...songs, remix],
+        'remix',
+        const SortOptions(by: SongSort.title),
+      ),
+      [remix],
+    );
+  });
+
   test('searches title and artist, ignoring case and spaces', () {
     expect(
       titles(

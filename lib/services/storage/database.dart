@@ -11,6 +11,9 @@ part 'database.g.dart';
 class Songs extends Table {
   TextColumn get path => text()();
   TextColumn get title => text()();
+
+  /// Which take of the song this is, e.g. "Remix" (the ID3 TIT3 frame).
+  TextColumn get version => text().nullable()();
   TextColumn get artist => text()();
   TextColumn get album => text().nullable()();
   IntColumn get durationMs => integer().nullable()();
@@ -64,7 +67,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'offbeat'));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -74,6 +77,12 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(songs, songs.year);
         await m.addColumn(songs, songs.sizeBytes);
         await m.addColumn(songs, songs.playCount);
+      }
+      if (from < 3) {
+        await m.addColumn(songs, songs.version);
+        // Songs without a size are read again on the next scan, so the
+        // versions already in the files show up without a manual rescan.
+        await customStatement('UPDATE songs SET size_bytes = NULL');
       }
     },
     beforeOpen: (details) async {

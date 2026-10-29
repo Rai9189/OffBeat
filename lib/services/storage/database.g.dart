@@ -26,6 +26,17 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _versionMeta = const VerificationMeta(
+    'version',
+  );
+  @override
+  late final GeneratedColumn<String> version = GeneratedColumn<String>(
+    'version',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _artistMeta = const VerificationMeta('artist');
   @override
   late final GeneratedColumn<String> artist = GeneratedColumn<String>(
@@ -128,6 +139,7 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
   List<GeneratedColumn> get $columns => [
     path,
     title,
+    version,
     artist,
     album,
     durationMs,
@@ -165,6 +177,12 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
       );
     } else if (isInserting) {
       context.missing(_titleMeta);
+    }
+    if (data.containsKey('version')) {
+      context.handle(
+        _versionMeta,
+        version.isAcceptableOrUnknown(data['version']!, _versionMeta),
+      );
     }
     if (data.containsKey('artist')) {
       context.handle(
@@ -241,6 +259,10 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
         DriftSqlType.string,
         data['${effectivePrefix}title'],
       )!,
+      version: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}version'],
+      ),
       artist: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}artist'],
@@ -289,6 +311,9 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
 class SongRow extends DataClass implements Insertable<SongRow> {
   final String path;
   final String title;
+
+  /// Which take of the song this is, e.g. "Remix" (the ID3 TIT3 frame).
+  final String? version;
   final String artist;
   final String? album;
   final int? durationMs;
@@ -303,6 +328,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
   const SongRow({
     required this.path,
     required this.title,
+    this.version,
     required this.artist,
     this.album,
     this.durationMs,
@@ -318,6 +344,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     final map = <String, Expression>{};
     map['path'] = Variable<String>(path);
     map['title'] = Variable<String>(title);
+    if (!nullToAbsent || version != null) {
+      map['version'] = Variable<String>(version);
+    }
     map['artist'] = Variable<String>(artist);
     if (!nullToAbsent || album != null) {
       map['album'] = Variable<String>(album);
@@ -344,6 +373,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     return SongsCompanion(
       path: Value(path),
       title: Value(title),
+      version: version == null && nullToAbsent
+          ? const Value.absent()
+          : Value(version),
       artist: Value(artist),
       album: album == null && nullToAbsent
           ? const Value.absent()
@@ -372,6 +404,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     return SongRow(
       path: serializer.fromJson<String>(json['path']),
       title: serializer.fromJson<String>(json['title']),
+      version: serializer.fromJson<String?>(json['version']),
       artist: serializer.fromJson<String>(json['artist']),
       album: serializer.fromJson<String?>(json['album']),
       durationMs: serializer.fromJson<int?>(json['durationMs']),
@@ -389,6 +422,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     return <String, dynamic>{
       'path': serializer.toJson<String>(path),
       'title': serializer.toJson<String>(title),
+      'version': serializer.toJson<String?>(version),
       'artist': serializer.toJson<String>(artist),
       'album': serializer.toJson<String?>(album),
       'durationMs': serializer.toJson<int?>(durationMs),
@@ -404,6 +438,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
   SongRow copyWith({
     String? path,
     String? title,
+    Value<String?> version = const Value.absent(),
     String? artist,
     Value<String?> album = const Value.absent(),
     Value<int?> durationMs = const Value.absent(),
@@ -416,6 +451,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
   }) => SongRow(
     path: path ?? this.path,
     title: title ?? this.title,
+    version: version.present ? version.value : this.version,
     artist: artist ?? this.artist,
     album: album.present ? album.value : this.album,
     durationMs: durationMs.present ? durationMs.value : this.durationMs,
@@ -430,6 +466,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     return SongRow(
       path: data.path.present ? data.path.value : this.path,
       title: data.title.present ? data.title.value : this.title,
+      version: data.version.present ? data.version.value : this.version,
       artist: data.artist.present ? data.artist.value : this.artist,
       album: data.album.present ? data.album.value : this.album,
       durationMs: data.durationMs.present
@@ -451,6 +488,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     return (StringBuffer('SongRow(')
           ..write('path: $path, ')
           ..write('title: $title, ')
+          ..write('version: $version, ')
           ..write('artist: $artist, ')
           ..write('album: $album, ')
           ..write('durationMs: $durationMs, ')
@@ -468,6 +506,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
   int get hashCode => Object.hash(
     path,
     title,
+    version,
     artist,
     album,
     durationMs,
@@ -484,6 +523,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       (other is SongRow &&
           other.path == this.path &&
           other.title == this.title &&
+          other.version == this.version &&
           other.artist == this.artist &&
           other.album == this.album &&
           other.durationMs == this.durationMs &&
@@ -498,6 +538,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
 class SongsCompanion extends UpdateCompanion<SongRow> {
   final Value<String> path;
   final Value<String> title;
+  final Value<String?> version;
   final Value<String> artist;
   final Value<String?> album;
   final Value<int?> durationMs;
@@ -511,6 +552,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
   const SongsCompanion({
     this.path = const Value.absent(),
     this.title = const Value.absent(),
+    this.version = const Value.absent(),
     this.artist = const Value.absent(),
     this.album = const Value.absent(),
     this.durationMs = const Value.absent(),
@@ -525,6 +567,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
   SongsCompanion.insert({
     required String path,
     required String title,
+    this.version = const Value.absent(),
     required String artist,
     this.album = const Value.absent(),
     this.durationMs = const Value.absent(),
@@ -542,6 +585,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
   static Insertable<SongRow> custom({
     Expression<String>? path,
     Expression<String>? title,
+    Expression<String>? version,
     Expression<String>? artist,
     Expression<String>? album,
     Expression<int>? durationMs,
@@ -556,6 +600,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     return RawValuesInsertable({
       if (path != null) 'path': path,
       if (title != null) 'title': title,
+      if (version != null) 'version': version,
       if (artist != null) 'artist': artist,
       if (album != null) 'album': album,
       if (durationMs != null) 'duration_ms': durationMs,
@@ -572,6 +617,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
   SongsCompanion copyWith({
     Value<String>? path,
     Value<String>? title,
+    Value<String?>? version,
     Value<String>? artist,
     Value<String?>? album,
     Value<int?>? durationMs,
@@ -586,6 +632,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     return SongsCompanion(
       path: path ?? this.path,
       title: title ?? this.title,
+      version: version ?? this.version,
       artist: artist ?? this.artist,
       album: album ?? this.album,
       durationMs: durationMs ?? this.durationMs,
@@ -607,6 +654,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     }
     if (title.present) {
       map['title'] = Variable<String>(title.value);
+    }
+    if (version.present) {
+      map['version'] = Variable<String>(version.value);
     }
     if (artist.present) {
       map['artist'] = Variable<String>(artist.value);
@@ -646,6 +696,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     return (StringBuffer('SongsCompanion(')
           ..write('path: $path, ')
           ..write('title: $title, ')
+          ..write('version: $version, ')
           ..write('artist: $artist, ')
           ..write('album: $album, ')
           ..write('durationMs: $durationMs, ')
@@ -1434,6 +1485,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
 typedef $$SongsTableCreateCompanionBuilder = SongsCompanion Function({
   required String path,
   required String title,
+  Value<String?> version,
   required String artist,
   Value<String?> album,
   Value<int?> durationMs,
@@ -1448,6 +1500,7 @@ typedef $$SongsTableCreateCompanionBuilder = SongsCompanion Function({
 typedef $$SongsTableUpdateCompanionBuilder = SongsCompanion Function({
   Value<String> path,
   Value<String> title,
+  Value<String?> version,
   Value<String> artist,
   Value<String?> album,
   Value<int?> durationMs,
@@ -1498,6 +1551,11 @@ class $$SongsTableFilterComposer extends Composer<_$AppDatabase, $SongsTable> {
 
   ColumnFilters<String> get title => $composableBuilder(
     column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get version => $composableBuilder(
+    column: $table.version,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1591,6 +1649,11 @@ class $$SongsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get version => $composableBuilder(
+    column: $table.version,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get artist => $composableBuilder(
     column: $table.artist,
     builder: (column) => ColumnOrderings(column),
@@ -1651,6 +1714,9 @@ class $$SongsTableAnnotationComposer
 
   GeneratedColumn<String> get title =>
       $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get version =>
+      $composableBuilder(column: $table.version, builder: (column) => column);
 
   GeneratedColumn<String> get artist =>
       $composableBuilder(column: $table.artist, builder: (column) => column);
@@ -1739,6 +1805,7 @@ class $$SongsTableTableManager
               ({
                 Value<String> path = const Value.absent(),
                 Value<String> title = const Value.absent(),
+                Value<String?> version = const Value.absent(),
                 Value<String> artist = const Value.absent(),
                 Value<String?> album = const Value.absent(),
                 Value<int?> durationMs = const Value.absent(),
@@ -1752,6 +1819,7 @@ class $$SongsTableTableManager
               }) => SongsCompanion(
                 path: path,
                 title: title,
+                version: version,
                 artist: artist,
                 album: album,
                 durationMs: durationMs,
@@ -1767,6 +1835,7 @@ class $$SongsTableTableManager
               ({
                 required String path,
                 required String title,
+                Value<String?> version = const Value.absent(),
                 required String artist,
                 Value<String?> album = const Value.absent(),
                 Value<int?> durationMs = const Value.absent(),
@@ -1780,6 +1849,7 @@ class $$SongsTableTableManager
               }) => SongsCompanion.insert(
                 path: path,
                 title: title,
+                version: version,
                 artist: artist,
                 album: album,
                 durationMs: durationMs,

@@ -262,4 +262,49 @@ void main() {
       );
     },
   );
+
+  test(
+    'upgrading from version 2 keeps play counts and reads songs again',
+    () async {
+      final old = AppDatabase(
+        NativeDatabase.memory(
+          setup: (raw) {
+            raw.execute('''
+            CREATE TABLE songs (path TEXT NOT NULL PRIMARY KEY,
+              title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT,
+              duration_ms INTEGER, cover_path TEXT,
+              added_at INTEGER NOT NULL,
+              is_favorite INTEGER NOT NULL DEFAULT 0,
+              year INTEGER, size_bytes INTEGER,
+              play_count INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE playlist_songs (playlist_id INTEGER NOT NULL,
+              song_path TEXT NOT NULL, position INTEGER NOT NULL,
+              PRIMARY KEY (playlist_id, song_path));
+            CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY,
+              value TEXT NOT NULL);
+            INSERT INTO songs VALUES ('/music/a.mp3', 'A', 'Artist', NULL,
+              1000, NULL, 0, 1, 2020, 4000, 7);
+            INSERT INTO playlists VALUES (1, 'Mix', 0);
+            INSERT INTO playlist_songs VALUES (1, '/music/a.mp3', 0);
+            PRAGMA user_version = 2;
+          ''');
+          },
+        ),
+      );
+      addTearDown(old.close);
+
+      final song = (await SongRepository(old).getAll()).single;
+      expect(song.isFavorite, isTrue);
+      expect(song.playCount, 7);
+      expect(song.version, isNull);
+      // No size: the next scan reads the file again and finds its version.
+      expect(song.size, isNull);
+      expect(
+        (await PlaylistRepository(old).watchSongs(1).first).single.path,
+        '/music/a.mp3',
+      );
+    },
+  );
 }
