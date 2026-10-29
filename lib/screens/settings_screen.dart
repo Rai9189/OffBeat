@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:path/path.dart' as p;
 
 import '../core/app_info.dart';
 import '../core/theme.dart';
-import '../models/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/theme_provider.dart';
+import 'library_settings_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -17,190 +16,166 @@ class SettingsScreen extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     final notifier = ref.read(libraryProvider.notifier);
     final busy = library.isScanning;
-    final songFolders = ref.watch(songFoldersProvider);
-    final hiddenFolders = ref.watch(hiddenFoldersProvider);
-    final hiddenPaths = ref.watch(hiddenSongsProvider);
+    final hiddenCount =
+        ref.watch(hiddenFoldersProvider).length +
+        ref.watch(hiddenSongsProvider).length;
     final look = ref.watch(appearanceProvider);
     final appearance = ref.read(appearanceProvider.notifier);
-    final hiddenSongs = [
-      for (final song in ref.watch(allSongsProvider).value ?? const <Song>[])
-        if (hiddenPaths.contains(song.path)) song,
-    ];
+    final folderCount = library.folders.length;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-        bottom: busy
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(2),
-                child: LinearProgressIndicator(minHeight: 2),
-              )
-            : null,
-      ),
+      appBar: settingsAppBar('Settings', busy: busy),
       body: ListView(
         children: [
-          const _SectionHeader('Music folders'),
-          if (library.folders.isEmpty)
-            const ListTile(
-              leading: Icon(Icons.folder_off_rounded),
-              title: Text('No folders yet'),
-            ),
-          for (final folder in library.folders)
-            ListTile(
-              leading: const Icon(Icons.folder_rounded),
-              title: Text(folder, maxLines: 2, overflow: TextOverflow.ellipsis),
-              trailing: IconButton(
-                tooltip: 'Remove folder',
-                icon: const Icon(Icons.close_rounded),
-                onPressed: busy ? null : () => notifier.removeFolder(folder),
+          // First, since it's what people come back here for. Each choice
+          // sits above the ones it decides.
+          const SettingsSectionHeader('Appearance'),
+          SettingsGroup(
+            children: [
+              const _SubHeader('Skin'),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final skin in Skin.values)
+                      ChoiceChip(
+                        label: Text(skin.label),
+                        selected: look.skin == skin,
+                        onSelected: (_) => appearance.setSkin(skin),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ListTile(
-            leading: const Icon(Icons.create_new_folder_rounded),
-            title: const Text('Add folder'),
-            enabled: !busy,
-            onTap: notifier.addFolder,
-          ),
-          ListTile(
-            leading: const Icon(Icons.search_rounded),
-            title: const Text('Scan whole device'),
-            subtitle: const Text('Add every MP3 file in all folders'),
-            enabled: !busy,
-            onTap: notifier.scanDefaultFolders,
-          ),
-          ListTile(
-            leading: const Icon(Icons.refresh_rounded),
-            title: const Text('Rescan folders'),
-            subtitle: const Text('Find new MP3 files and remove deleted ones'),
-            enabled: !busy && library.folders.isNotEmpty,
-            onTap: notifier.rescan,
-          ),
-          if (songFolders.isNotEmpty) ...[
-            const _SectionHeader('Folders with songs'),
-            for (final MapEntry(key: folder, value: count)
-                in songFolders.entries)
-              _SongFolderTile(
-                folder: folder,
-                count: count,
-                hidden: hiddenFolders.contains(folder),
-                onToggle: () =>
-                    ref.read(hiddenFoldersProvider.notifier).toggle(folder),
+              const _SubHeader('Theme'),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SegmentedButton<ThemeMode>(
+                  segments: const [
+                    ButtonSegment(
+                      value: ThemeMode.dark,
+                      icon: Icon(Icons.dark_mode_rounded),
+                      label: Text('Dark'),
+                    ),
+                    ButtonSegment(
+                      value: ThemeMode.light,
+                      icon: Icon(Icons.light_mode_rounded),
+                      label: Text('Light'),
+                    ),
+                    ButtonSegment(
+                      value: ThemeMode.system,
+                      icon: Icon(Icons.brightness_auto_rounded),
+                      label: Text('System'),
+                    ),
+                  ],
+                  selected: {look.mode},
+                  // Only the default skin follows this setting.
+                  onSelectionChanged: look.skin == Skin.standard
+                      ? (selection) => appearance.setMode(selection.single)
+                      : null,
+                ),
               ),
-          ],
-          if (hiddenSongs.isNotEmpty) ...[
-            const _SectionHeader('Hidden songs'),
-            for (final song in hiddenSongs)
+              if (look.skin != Skin.standard)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Text(
+                    'The ${look.skin.label} skin is always '
+                    '${look.skin.brightness == Brightness.dark ? 'dark' : 'light'}.',
+                    style: TextStyle(color: context.colors.onSurfaceVariant),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                secondary: const Icon(Icons.palette_rounded),
+                title: const Text('Color from cover'),
+                subtitle: const Text(
+                  'The accent follows the cover of the playing song',
+                ),
+                value: look.accentFromCover,
+                onChanged: appearance.setAccentFromCover,
+              ),
+              _SubHeader(
+                look.accentFromCover
+                    ? 'Accent color · follows the cover'
+                    : 'Accent color',
+              ),
+              // Dimmed and off while the cover decides the color.
+              Opacity(
+                opacity: look.accentFromCover ? 0.4 : 1,
+                child: IgnorePointer(
+                  ignoring: look.accentFromCover,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: Wrap(
+                      children: [
+                        for (final (i, color) in OffBeatColors.accents.indexed)
+                          _AccentDot(
+                            color: color,
+                            label: 'Accent color ${i + 1}',
+                            selected:
+                                look.accent.toARGB32() == color.toARGB32(),
+                            onTap: () => appearance.setAccent(color),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SettingsSectionHeader('Library'),
+          SettingsGroup(
+            children: [
               ListTile(
-                leading: const Icon(Icons.music_off_rounded),
-                title: Text(
-                  song.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(song.artist, maxLines: 1),
-                trailing: IconButton(
-                  tooltip: 'Show ${song.title}',
-                  icon: const Icon(Icons.visibility_rounded),
-                  onPressed: () =>
-                      ref.read(hiddenSongsProvider.notifier).show([song.path]),
-                ),
+                leading: const Icon(Icons.folder_rounded),
+                title: const Text('Music folders'),
+                trailing: _CountChevron(folderCount),
+                onTap: () =>
+                    Navigator.of(context).push(MusicFoldersScreen.route()),
               ),
-          ],
-          const _SectionHeader('Appearance'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(
-                  value: ThemeMode.dark,
-                  icon: Icon(Icons.dark_mode_rounded),
-                  label: Text('Dark'),
+              ListTile(
+                leading: const Icon(Icons.visibility_off_rounded),
+                title: const Text('Hidden folders & songs'),
+                trailing: _CountChevron(hiddenCount),
+                onTap: () => Navigator.of(context).push(HiddenScreen.route()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.refresh_rounded),
+                title: const Text('Rescan folders'),
+                subtitle: const Text(
+                  'Find new MP3 files and remove deleted ones',
                 ),
-                ButtonSegment(
-                  value: ThemeMode.light,
-                  icon: Icon(Icons.light_mode_rounded),
-                  label: Text('Light'),
-                ),
-                ButtonSegment(
-                  value: ThemeMode.system,
-                  icon: Icon(Icons.brightness_auto_rounded),
-                  label: Text('System'),
-                ),
-              ],
-              selected: {look.mode},
-              // Only the default skin follows this setting.
-              onSelectionChanged: look.skin == Skin.standard
-                  ? (selection) => appearance.setMode(selection.single)
-                  : null,
-            ),
+                enabled: !busy && folderCount > 0,
+                onTap: notifier.rescan,
+              ),
+            ],
           ),
-          if (look.skin != Skin.standard)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                'The ${look.skin.label} skin is always '
-                '${look.skin.brightness == Brightness.dark ? 'dark' : 'light'}.',
-                style: TextStyle(color: context.colors.onSurfaceVariant),
-              ),
-            ),
-          const _SubHeader('Skin'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final skin in Skin.values)
-                  ChoiceChip(
-                    label: Text(skin.label),
-                    selected: look.skin == skin,
-                    onSelected: (_) => appearance.setSkin(skin),
+          const SettingsSectionHeader('About'),
+          SettingsGroup(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.info_outline_rounded),
+                title: const Text('About OffBeat'),
+                trailing: Text(
+                  'Version $appVersion',
+                  style: TextStyle(color: context.colors.onSurfaceVariant),
+                ),
+                onTap: () => showAboutDialog(
+                  context: context,
+                  applicationName: 'OffBeat',
+                  applicationVersion: appVersion,
+                  applicationIcon: SvgPicture.asset(
+                    'assets/logo/offbeat.svg',
+                    width: 48,
+                    height: 48,
                   ),
-              ],
-            ),
-          ),
-          const _SubHeader('Accent color'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Wrap(
-              children: [
-                for (final (i, color) in OffBeatColors.accents.indexed)
-                  _AccentDot(
-                    color: color,
-                    label: 'Accent color ${i + 1}',
-                    selected: look.accent.toARGB32() == color.toARGB32(),
-                    onTap: () => appearance.setAccent(color),
-                  ),
-              ],
-            ),
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.palette_rounded),
-            title: const Text('Color from cover'),
-            subtitle: const Text(
-              'The accent follows the cover of the playing song',
-            ),
-            value: look.accentFromCover,
-            onChanged: appearance.setAccentFromCover,
-          ),
-          const _SectionHeader('About'),
-          ListTile(
-            leading: const Icon(Icons.info_outline_rounded),
-            title: const Text('About OffBeat'),
-            subtitle: const Text('Version $appVersion'),
-            onTap: () => showAboutDialog(
-              context: context,
-              applicationName: 'OffBeat',
-              applicationVersion: appVersion,
-              applicationIcon: SvgPicture.asset(
-                'assets/logo/offbeat.svg',
-                width: 48,
-                height: 48,
+                  applicationLegalese:
+                      'Your music, no internet.\nPlays the MP3 files on your '
+                      'device. No account, no streaming.',
+                ),
               ),
-              applicationLegalese:
-                  'Your music, no internet.\nPlays the MP3 files on your '
-                  'device. No account, no streaming.',
-            ),
+            ],
           ),
           const SizedBox(height: 24),
         ],
@@ -209,60 +184,73 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
-/// One folder that holds songs; the eye button hides its songs from the
-/// library (the files stay on the device).
-class _SongFolderTile extends StatelessWidget {
-  const _SongFolderTile({
-    required this.folder,
-    required this.count,
-    required this.hidden,
-    required this.onToggle,
-  });
+/// The settings top bar, with a thin progress line while scanning.
+PreferredSizeWidget settingsAppBar(String title, {required bool busy}) =>
+    AppBar(
+      title: Text(title),
+      bottom: busy
+          ? const PreferredSize(
+              preferredSize: Size.fromHeight(2),
+              child: LinearProgressIndicator(minHeight: 2),
+            )
+          : null,
+    );
 
-  final String folder;
-  final int count;
-  final bool hidden;
-  final VoidCallback onToggle;
+/// Rows that belong together, on one rounded card.
+class SettingsGroup extends StatelessWidget {
+  const SettingsGroup({super.key, required this.children});
+
+  final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
-    final name = p.basename(folder);
-    return Opacity(
-      opacity: hidden ? 0.5 : 1,
-      child: ListTile(
-        leading: Icon(hidden ? Icons.folder_off_rounded : Icons.folder_rounded),
-        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          '$count ${count == 1 ? 'song' : 'songs'} · $folder',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: IconButton(
-          tooltip: hidden ? 'Show $name' : 'Hide $name',
-          icon: Icon(
-            hidden ? Icons.visibility_off_rounded : Icons.visibility_rounded,
-          ),
-          onPressed: onToggle,
-        ),
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Radii.medium),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
       ),
     );
   }
 }
 
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader(this.title);
+class SettingsSectionHeader extends StatelessWidget {
+  const SettingsSectionHeader(this.title, {super.key});
 
   final String title;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
+      padding: const EdgeInsets.fromLTRB(32, 24, 16, 8),
       child: Text(
         title,
         style: Theme.of(context).textTheme.labelLarge
             ?.copyWith(color: context.colors.primary),
       ),
+    );
+  }
+}
+
+/// "2 ›" at the end of a row that opens another page.
+class _CountChevron extends StatelessWidget {
+  const _CountChevron(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.colors.onSurfaceVariant;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (count > 0) Text('$count', style: TextStyle(color: color)),
+        Icon(Icons.chevron_right_rounded, color: color),
+      ],
     );
   }
 }
