@@ -104,3 +104,29 @@ Uji berikutnya (Claude bisa membaca status equalizer lewat adb saat lagu diputar
 - [ ] Pause → play lagi, dan pindah ke lagu berikutnya. Suara tetap sama?
 - [ ] Coba juga tanpa Bluetooth (speaker HP atau headset kabel), untuk membandingkan.
 - [ ] Windows: Speed dan Pitch bekerja (belum pernah dites).
+
+## 2026-10-29 · EQ/bass setelah restart (sudah diperbaiki, sudah dites OK)
+
+Penyebab: equalizer Samsung (NXP) mengabaikan level band yang sama dengan sebelumnya.
+Setelah Android membuat ulang jalur audio, filter lamanya tertinggal. Dugaan lama soal
+jalur Bluetooth salah: lewat adb terlihat equalizer menyala dan dipegang OffBeat.
+
+- [x] Bass 100% → tutup app → buka → putar tanpa buka Sound → geser 90% → 100%: bass
+      tidak berubah.
+- [x] Geser Bass melewati 0% saat EQ mati: suara tidak hilang.
+
+Batas yang tersisa (dari equalizer Samsung, bukan dari OffBeat):
+- Bunyi "tek" saat EQ dinyalakan/dimatikan. Tetap terdengar walau volume sedang 0, jadi
+  tidak bisa ditutupi dengan meredam volume (sudah dicoba, dibatalkan).
+- Sedikit tersendat saat menggeser slider. Mengirim lebih jarang terasa bertahap
+  (sudah dicoba, dibatalkan).
+- Suara sedikit "mendem" selama EQ menyala, juga saat semua band 0.
+
+## 2026-10-29 · Perombakan UI (sudah dites OK)
+
+- [x] Now Playing: animasi cover mulus di mode profile (di mode debug sedikit patah).
+- [x] Seek bar menebal saat disentuh, ♡ di samping judul masuk ke Favorites, judul
+      panjang terpotong 2 baris.
+- [x] Change cover: sheet dengan Choose from gallery, Search online, Remove cover.
+- [x] Migrasi database v3 (dicek lewat adb): 183 lagu, 3 favorit, jumlah putar, dan
+      playlist "Anjay" (4 lagu) utuh; scan ulang setelah migrasi selesai.

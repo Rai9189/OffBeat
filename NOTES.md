@@ -133,13 +133,33 @@ Test results are in `CATATAN.md`.
       hide songs (18abf1e)
 - [x] Phase 3: all-files access, delete, edit tags/cover/lyrics, rename
       (468c17c)
-- [ ] Phase 4: speed, pitch, equalizer, bass boost (reverb dropped: too
-      weak on Samsung). Open bug: after an app restart the saved EQ/bass
-      sounds weaker than after moving a slider
+- [x] Phase 4: speed, pitch, equalizer, bass boost (reverb dropped: too
+      weak on Samsung). Saved EQ/bass sounding weaker after a restart fixed
+      in 7aa306d. Known limit: Samsung's equalizer clicks when switched and
+      stutters a little while a slider moves
 - [x] Phase 5: skins, accent color, color from cover (tested on the phone)
 - [x] Phase 6: ringtone cutter (re-encodes to .m4a, optional fade) and
       fade between songs (tested on the phone)
 - [ ] **You:** Windows: speed, pitch, skins, fade between songs
+
+## UI overhaul (2026-10-28 → 29)
+
+Tested on the phone unless marked otherwise. Results are in `CATATAN.md`.
+
+- [x] Stage 1: Plus Jakarta Sans, rounded icons, shared corner radii
+      (053cfc8)
+- [x] Stage 2: mini player, fields, song menu, popups, snackbars (9887395)
+- [x] Library header and quiet scan (32851a6); sort sheet (27d323b); year,
+      size and play count sorts with an A–Z strip, schema 2 (9b434b2)
+- [x] Now Playing (5fd65f6)
+- [x] Settings in cards, folder pages (61f336d)
+- [x] Favorites sort, playlist covers and header (c77cf20)
+- [x] Version tag (ID3 TIT3), schema 3 (36fbec2); the migration kept
+      favorites, playlists and play counts on the phone
+- [x] Edit song: discard check, cards, Change cover (2af837e)
+- [x] Ringtone in cards (6a2dae0)
+- [ ] Polish pass over every screen
+- [ ] **You:** Windows: wide layout of Settings, Now Playing and playlists
 
 ## Test checklist (from the plan, chapter 7)
 
@@ -174,7 +194,9 @@ Devices
 Done in the player & editor pack: equalizer, fade between songs, edit
 ID3 tags, theme from the cover. Still open: album and artist views, play
 statistics, home screen widget, FLAC/M4A/OGG/WAV, phone ↔ laptop sync over
-local Wi-Fi, a real crossfade (two players overlapping).
+local Wi-Fi, a real crossfade (two players overlapping), an equalizer of
+our own (no click when switched), move "(… Remix)" from titles into the
+version, "Playing from …" on Now Playing.
 
 ## Handy commands
 
