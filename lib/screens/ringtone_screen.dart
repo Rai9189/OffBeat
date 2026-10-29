@@ -9,6 +9,7 @@ import '../models/song.dart';
 import '../providers/player_provider.dart';
 import '../services/ringtone.dart';
 import '../widgets/cover_art.dart';
+import 'settings_screen.dart';
 
 /// Picks a part of [song] and saves it as a ringtone, notification or alarm
 /// sound. Android only.
@@ -93,6 +94,47 @@ class _RingtoneScreenState extends ConsumerState<RingtoneScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Ringtone')),
+      // Always in reach, also on small screens or with large text.
+      bottomNavigationBar: _length == Duration.zero
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _save(setDefault: false),
+                        child: const Text('Save only'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: _busy ? null : () => _save(setDefault: true),
+                        child: _busy
+                            ? SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: context.colors.onPrimary,
+                                ),
+                              )
+                            // Says what will change, not just "Set".
+                            : Text(
+                                'Set as ${_type.label.toLowerCase()} sound',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
       body: _length == Duration.zero
           ? const Center(child: Text("This song's length is unknown"))
           : ListView(
@@ -107,148 +149,120 @@ class _RingtoneScreenState extends ConsumerState<RingtoneScreen> {
                   ),
                   subtitle: Text(song.artist, maxLines: 1),
                 ),
-                const SizedBox(height: 16),
-                RangeSlider(
-                  max: _length.inMilliseconds.toDouble(),
-                  values: RangeValues(
-                    _start.inMilliseconds.toDouble(),
-                    _end.inMilliseconds.toDouble(),
-                  ),
-                  onChanged: _busy
-                      ? null
-                      : (values) => _setPart(
-                          Duration(milliseconds: values.start.round()),
-                          Duration(milliseconds: values.end.round()),
-                        ),
-                ),
-                Text(
-                  'Length ${_time(_end - _start)}',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  // Scaled down rather than cut off on narrow screens or
-                  // with a large text size.
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: _Nudger(
-                            label: 'Start',
-                            value: _start,
-                            onLess: _start > Duration.zero
-                                ? () => _setPart(_start - _nudge, _end)
-                                : null,
-                            onMore: () => _setPart(_start + _nudge, _end),
-                          ),
-                        ),
+                const SettingsSectionHeader('Part'),
+                SettingsGroup(
+                  children: [
+                    const SizedBox(height: 8),
+                    RangeSlider(
+                      max: _length.inMilliseconds.toDouble(),
+                      values: RangeValues(
+                        _start.inMilliseconds.toDouble(),
+                        _end.inMilliseconds.toDouble(),
                       ),
-                      const Spacer(),
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: _Nudger(
-                            label: 'End',
-                            value: _end,
-                            onLess: () => _setPart(_start, _end - _nudge),
-                            onMore: _end < _length
-                                ? () => _setPart(_start, _end + _nudge)
-                                : null,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Center(
-                  child: FilledButton.tonalIcon(
-                    onPressed: _busy
-                        ? null
-                        : playing
-                        ? preview.stop
-                        : () => preview.play(
-                            song.path,
-                            _start,
-                            _end,
-                            fade: _fade,
-                          ),
-                    icon: Icon(
-                      playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                      onChanged: _busy
+                          ? null
+                          : (values) => _setPart(
+                              Duration(milliseconds: values.start.round()),
+                              Duration(milliseconds: values.end.round()),
+                            ),
                     ),
-                    label: Text(playing ? 'Stop' : 'Preview'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  title: const Text('Fade in & out'),
-                  subtitle: const Text('One second at the start and end'),
-                  value: _fade,
-                  onChanged: _busy
-                      ? null
-                      : (on) {
-                          preview.stop();
-                          setState(() => _fade = on);
-                        },
-                ),
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Text(
-                    'Use as',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: SegmentedButton<RingtoneType>(
-                    segments: [
-                      for (final type in RingtoneType.values)
-                        ButtonSegment(value: type, label: Text(type.label)),
-                    ],
-                    selected: {_type},
-                    onSelectionChanged: _busy
-                        ? null
-                        : (selection) =>
-                              setState(() => _type = selection.single),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _busy
-                              ? null
-                              : () => _save(setDefault: false),
-                          child: const Text('Save only'),
-                        ),
+                    Text(
+                      'Length ${_time(_end - _start)}',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: _busy
-                              ? null
-                              : () => _save(setDefault: true),
-                          child: _busy
-                              ? SizedBox.square(
-                                  dimension: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: context.colors.onPrimary,
-                                  ),
-                                )
-                              : const Text('Set'),
-                        ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      // Scaled down rather than cut off on narrow screens or
+                      // with a large text size.
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: _Nudger(
+                                label: 'Start',
+                                value: _start,
+                                onLess: _start > Duration.zero
+                                    ? () => _setPart(_start - _nudge, _end)
+                                    : null,
+                                onMore: () => _setPart(_start + _nudge, _end),
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: _Nudger(
+                                label: 'End',
+                                value: _end,
+                                onLess: () => _setPart(_start, _end - _nudge),
+                                onMore: _end < _length
+                                    ? () => _setPart(_start, _end + _nudge)
+                                    : null,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 16),
+                    Center(
+                      child: FilledButton.tonalIcon(
+                        onPressed: _busy
+                            ? null
+                            : playing
+                            ? preview.stop
+                            : () => preview.play(
+                                song.path,
+                                _start,
+                                _end,
+                                fade: _fade,
+                              ),
+                        icon: Icon(
+                          playing
+                              ? Icons.stop_rounded
+                              : Icons.play_arrow_rounded,
+                        ),
+                        label: Text(playing ? 'Stop' : 'Preview'),
+                      ),
+                    ),
+                    SwitchListTile(
+                      title: const Text('Fade in & out'),
+                      subtitle: const Text('One second at the start and end'),
+                      value: _fade,
+                      onChanged: _busy
+                          ? null
+                          : (on) {
+                              preview.stop();
+                              setState(() => _fade = on);
+                            },
+                    ),
+                  ],
                 ),
+                const SettingsSectionHeader('Use as'),
+                SettingsGroup(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: SegmentedButton<RingtoneType>(
+                        segments: [
+                          for (final type in RingtoneType.values)
+                            ButtonSegment(value: type, label: Text(type.label)),
+                        ],
+                        selected: {_type},
+                        onSelectionChanged: _busy
+                            ? null
+                            : (selection) =>
+                                  setState(() => _type = selection.single),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
               ],
             ),
     );
