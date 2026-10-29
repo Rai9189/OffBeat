@@ -74,6 +74,10 @@ void main() {
     await container.read(soundSettingsProvider.notifier).applyAll(eq);
 
     expect(calls, [
+      // Moved by 1 mB first, so the equalizer can't skip the real level.
+      'setBandLevel {band: 0, level: 299}',
+      'setBandLevel {band: 1, level: 299}',
+      'setBandLevel {band: 2, level: -1}',
       'setBandLevel {band: 0, level: 300}',
       'setBandLevel {band: 1, level: 300}',
       'setBandLevel {band: 2, level: 0}',

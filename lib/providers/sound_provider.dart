@@ -129,6 +129,12 @@ class SoundNotifier extends Notifier<SoundSettings> {
     if (state.bands.length != eq.frequencies.length) {
       state = state.copyWith(bands: eq.levels, preset: () => null);
     }
+    // Samsung's equalizer skips a band set to the level it already has, and
+    // after Android moves it to a new output that leaves the old filters on.
+    // Moving each band by 1 mB first makes the real level go through.
+    for (final (band, level) in effectiveBands(state, eq).indexed) {
+      await setBandLevel(band, level > eq.minLevel ? level - 1 : level + 1);
+    }
     await _apply(eq);
   }
 
@@ -151,18 +157,22 @@ class SoundNotifier extends Notifier<SoundSettings> {
 
   /// Shows [next] at once, puts it on the player, then saves it.
   Future<void> _change(SoundSettings next) async {
+    final switching = _isOn(next) != _isOn(state);
     state = next;
-    if (_equalizer case final eq?) await _apply(eq);
+    // Only switch it off and on again when that changes: it clicks.
+    if (_equalizer case final eq?) await _apply(eq, switching: switching);
     await ref
         .read(settingsRepositoryProvider)
         .setSoundEffects(jsonEncode(next.toJson()));
   }
 
-  Future<void> _apply(EqualizerInfo eq) async {
+  Future<void> _apply(EqualizerInfo eq, {bool switching = true}) async {
     for (final (band, level) in effectiveBands(state, eq).indexed) {
       await setBandLevel(band, level);
     }
-    // Bass boost needs the equalizer on, even with the Equalizer switch off.
-    await setEqualizerEnabled(state.equalizer || state.bass > 0);
+    if (switching) await setEqualizerEnabled(_isOn(state));
   }
+
+  /// Bass boost needs the equalizer on, even with the Equalizer switch off.
+  static bool _isOn(SoundSettings sound) => sound.equalizer || sound.bass > 0;
 }
