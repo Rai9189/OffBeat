@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import '../models/song.dart';
 import '../providers/player_provider.dart';
 import 'cover_art.dart';
+import 'player_controls.dart';
+import 'song_tile.dart';
 
 /// Small always-visible player at the bottom of the screen.
 /// Hidden until a song has been started.
@@ -16,8 +19,31 @@ class MiniPlayer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final song = ref.watch(currentSongProvider).value;
-    if (song == null) return const SizedBox.shrink();
+    // Slides up the first time a song plays, instead of popping in.
+    return AnimatedSwitcher(
+      duration: context.motion(const Duration(milliseconds: 250)),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) => SizeTransition(
+        sizeFactor: animation,
+        alignment: Alignment.bottomCenter,
+        child: FadeTransition(opacity: animation, child: child),
+      ),
+      child: song == null
+          ? const SizedBox.shrink()
+          : _Player(song: song, onTap: onTap),
+    );
+  }
+}
 
+class _Player extends ConsumerWidget {
+  const _Player({required this.song, required this.onTap});
+
+  final Song song;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final handler = ref.watch(audioHandlerProvider);
     final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
     final position = ref.watch(positionProvider).value ?? Duration.zero;
@@ -69,15 +95,7 @@ class MiniPlayer extends ConsumerWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                song.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
+                              SongTitle(song: song),
                               Text(
                                 song.artist,
                                 maxLines: 1,
@@ -98,11 +116,7 @@ class MiniPlayer extends ConsumerWidget {
                         IconButton(
                           tooltip: isPlaying ? 'Pause' : 'Play',
                           iconSize: 32,
-                          icon: Icon(
-                            isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                          ),
+                          icon: PlayPauseIcon(isPlaying: isPlaying),
                           onPressed: isPlaying ? handler.pause : handler.play,
                         ),
                         IconButton(

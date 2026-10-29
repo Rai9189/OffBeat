@@ -8,6 +8,7 @@ import '../providers/database_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
 import '../widgets/cover_art.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/song_list.dart';
 import '../widgets/song_tile.dart';
@@ -82,15 +83,10 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
               children: [
                 _Header(playlist: playlist),
                 const Expanded(
-                  child: Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Text(
-                        'This playlist is empty.\n'
-                        'Tap ⋮ next to a song in your library to add it.',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
+                  child: EmptyState(
+                    icon: Icons.music_note_rounded,
+                    title: 'This playlist is empty',
+                    hint: 'Tap ⋮ next to a song in your library to add it.',
                   ),
                 ),
               ],

@@ -12,6 +12,7 @@ import '../providers/playlist_provider.dart';
 import '../services/playlist_transfer.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/empty_state.dart';
 import 'playlist_detail_screen.dart';
 
 class PlaylistsScreen extends ConsumerWidget {
@@ -46,25 +47,14 @@ class PlaylistsScreen extends ConsumerWidget {
         ],
       ),
       body: playlists.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'No playlists yet.\nCreate one, then long-press a song '
-                      'to add it.',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 24),
-                    FilledButton.icon(
-                      onPressed: () => createPlaylist(context, ref),
-                      icon: const Icon(Icons.add_rounded),
-                      label: const Text('New playlist'),
-                    ),
-                  ],
-                ),
+          ? EmptyState(
+              icon: Icons.queue_music_rounded,
+              title: 'No playlists yet',
+              hint: 'Create one, then tap ⋮ next to a song to add it.',
+              action: FilledButton.icon(
+                onPressed: () => createPlaylist(context, ref),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('New playlist'),
               ),
             )
           // The last row creates a playlist, so no button floats over the

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/utils/song_filter.dart';
 import '../providers/library_provider.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/song_list.dart';
 import '../widgets/sort_sheet.dart';
 
@@ -19,7 +20,11 @@ class FavoritesScreen extends ConsumerWidget {
       body: SongList(
         title: 'Favorites',
         songs: favorites,
-        emptyText: 'Tap the heart next to a song to add it here.',
+        empty: const EmptyState(
+          icon: Icons.favorite_border_rounded,
+          title: 'No favorites yet',
+          hint: 'Tap the heart next to a song to add it here.',
+        ),
         letterOf: sort.by.isText ? (song) => sortLetter(song, sort)! : null,
         listActions: [
           IconButton(

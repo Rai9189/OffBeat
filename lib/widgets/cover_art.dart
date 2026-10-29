@@ -19,8 +19,12 @@ Widget coverFlightShuttle(
   BuildContext fromHeroContext,
   BuildContext toHeroContext,
 ) {
+  // Now Playing's cover sits in an AnimatedSwitcher, for song changes.
   CoverArt cover(BuildContext context) =>
-      (context.widget as Hero).child as CoverArt;
+      switch ((context.widget as Hero).child) {
+        AnimatedSwitcher(:final CoverArt child) => child,
+        final child => child as CoverArt,
+      };
   final from = cover(fromHeroContext);
   final to = cover(toHeroContext);
   // On a pop the animation runs backwards, from 1 to 0.

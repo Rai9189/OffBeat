@@ -98,3 +98,48 @@ Future<bool> showConfirmDialog(
   );
   return confirmed ?? false;
 }
+
+/// The title at the top of a bottom sheet, the same size and place in
+/// every sheet. [padding] is for sheets whose content is already inset.
+class SheetTitle extends StatelessWidget {
+  const SheetTitle(
+    this.title, {
+    super.key,
+    this.subtitle,
+    this.trailing,
+    this.padding = const EdgeInsets.fromLTRB(16, 0, 16, 8),
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Padding(
+      padding: padding,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: textTheme.titleLarge),
+                if (subtitle case final subtitle?)
+                  Text(
+                    subtitle,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}

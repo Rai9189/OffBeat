@@ -51,25 +51,7 @@ class SongTile extends StatelessWidget {
         size: 52,
         borderRadius: Radii.small,
       ),
-      // The version is quieter, so the title still leads.
-      title: Text.rich(
-        TextSpan(
-          text: song.title,
-          children: [
-            if (song.version case final version?)
-              TextSpan(
-                text: '  $version',
-                style: TextStyle(
-                  fontWeight: FontWeight.w400,
-                  color: context.colors.onSurfaceVariant,
-                ),
-              ),
-          ],
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-      ),
+      title: SongTitle(song: song),
       subtitle: Text(
         subtitle,
         maxLines: 1,
@@ -97,6 +79,36 @@ class SongTile extends StatelessWidget {
           ?trailing,
         ],
       ),
+    );
+  }
+}
+
+/// A song's title in bold with its version after it, quieter, so the title
+/// still leads. The same in lists, the mini player and the song menu.
+class SongTitle extends StatelessWidget {
+  const SongTitle({super.key, required this.song});
+
+  final Song song;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text.rich(
+      TextSpan(
+        text: song.title,
+        children: [
+          if (song.version case final version?)
+            TextSpan(
+              text: '  $version',
+              style: TextStyle(
+                fontWeight: FontWeight.w400,
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
     );
   }
 }

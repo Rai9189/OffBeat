@@ -190,6 +190,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const SheetTitle('Change cover'),
             ListTile(
               leading: const Icon(Icons.image_rounded),
               title: Text(

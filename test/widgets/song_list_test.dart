@@ -41,7 +41,7 @@ void main() {
       const ProviderScope(
         child: MaterialApp(
           home: Scaffold(
-            body: SongList(songs: [], emptyText: 'Nothing here'),
+            body: SongList(songs: [], empty: Text('Nothing here')),
           ),
         ),
       ),

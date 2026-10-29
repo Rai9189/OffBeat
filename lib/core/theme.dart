@@ -292,3 +292,10 @@ abstract final class AppTheme {
 extension ThemeColors on BuildContext {
   ColorScheme get colors => Theme.of(this).colorScheme;
 }
+
+/// Animation lengths that drop to zero when the phone asks for less motion
+/// ("Remove animations"): `duration: context.motion(Durations.short3)`.
+extension Motion on BuildContext {
+  Duration motion(Duration duration) =>
+      MediaQuery.disableAnimationsOf(this) ? Duration.zero : duration;
+}

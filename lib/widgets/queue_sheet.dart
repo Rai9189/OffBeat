@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../providers/player_provider.dart';
 import '../services/audio_handler.dart';
 import 'song_tile.dart';
+import 'dialogs.dart';
 
 /// Shows the queue: tap a song to jump to it, drag to reorder, swipe to
 /// remove.
@@ -64,24 +65,15 @@ class _QueueViewState extends ConsumerState<QueueView> {
 
     return Column(
       children: [
-        Padding(
+        SheetTitle(
+          'Queue · ${entries.length}',
           padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Queue · ${entries.length}',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              TextButton.icon(
-                onPressed: current == null || current + 1 >= entries.length
-                    ? null
-                    : handler.clearUpcoming,
-                icon: const Icon(Icons.clear_all_rounded),
-                label: const Text('Clear upcoming'),
-              ),
-            ],
+          trailing: TextButton.icon(
+            onPressed: current == null || current + 1 >= entries.length
+                ? null
+                : handler.clearUpcoming,
+            icon: const Icon(Icons.clear_all_rounded),
+            label: const Text('Clear upcoming'),
           ),
         ),
         Expanded(

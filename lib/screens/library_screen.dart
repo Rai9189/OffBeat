@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../core/theme.dart';
 import '../core/utils/song_filter.dart';
 import '../providers/library_provider.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/song_list.dart';
 import '../widgets/sort_sheet.dart';
 
@@ -82,7 +83,11 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
         title: 'Library',
         songs: visibleSongs,
         countLabel: songCountLabel(visibleSongs.length, totalSongs),
-        emptyText: 'No songs match.',
+        empty: const EmptyState(
+          icon: Icons.search_off_rounded,
+          title: 'No songs match',
+          hint: 'Try another word, or check the hidden folders in Settings.',
+        ),
         scanning: library.isScanning && !_refreshing,
         onRefresh: _refresh,
         letterOf: sort.by.isText ? (song) => sortLetter(song, sort)! : null,

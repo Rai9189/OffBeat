@@ -52,56 +52,84 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
           child: Column(
             children: [
               Expanded(
-                child: _showLyrics && !lyrics.isEmpty
-                    ? LyricsView(
-                        // A new view when the song or its lyrics change.
-                        key: ValueKey((song.path, lyrics.text)),
-                        lyrics: lyrics,
-                      )
-                    : Center(
-                        // A little smaller while paused, so the state shows
-                        // from across the room. Starts from wherever it is
-                        // when play and pause follow each other quickly.
-                        child: AnimatedScale(
-                          scale: isPlaying ? 1 : 0.9,
-                          duration: MediaQuery.disableAnimationsOf(context)
-                              ? Duration.zero
-                              : const Duration(milliseconds: 500),
-                          curve: Curves.easeInOutCubic,
-                          child: Hero(
-                            tag: nowPlayingCoverTag,
-                            flightShuttleBuilder: coverFlightShuttle,
-                            child: CoverArt(
-                              coverPath: song.coverPath,
-                              borderRadius: Radii.large,
+                // Cover and lyrics fade into each other.
+                child: AnimatedSwitcher(
+                  duration: context.motion(const Duration(milliseconds: 250)),
+                  child: _showLyrics && !lyrics.isEmpty
+                      ? LyricsView(
+                          // A new view when the song or its lyrics change.
+                          key: ValueKey((song.path, lyrics.text)),
+                          lyrics: lyrics,
+                        )
+                      : Center(
+                          key: const ValueKey('cover'),
+                          // A little smaller while paused, so the state shows
+                          // from across the room. Starts from wherever it is
+                          // when play and pause follow each other quickly.
+                          child: AnimatedScale(
+                            scale: isPlaying ? 1 : 0.9,
+                            duration: context.motion(
+                              const Duration(milliseconds: 500),
+                            ),
+                            curve: Curves.easeInOutCubic,
+                            child: Hero(
+                              tag: nowPlayingCoverTag,
+                              flightShuttleBuilder: coverFlightShuttle,
+                              // The next song's cover fades in over the last.
+                              child: AnimatedSwitcher(
+                                duration: context.motion(
+                                  const Duration(milliseconds: 250),
+                                ),
+                                child: CoverArt(
+                                  key: ValueKey(song.path),
+                                  coverPath: song.coverPath,
+                                  borderRadius: Radii.large,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                ),
               ),
               const SizedBox(height: 24),
               Row(
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          song.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.headlineSmall,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          [?song.version, song.artist, ?song.album].join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodyLarge?.copyWith(
-                            color: context.colors.onSurfaceVariant,
+                    // The next song's title and artist fade in, kept at
+                    // the left edge while both are showing.
+                    child: AnimatedSwitcher(
+                      duration: context.motion(
+                        const Duration(milliseconds: 250),
+                      ),
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.centerLeft,
+                        children: [...previous, ?current],
+                      ),
+                      child: Column(
+                        key: ValueKey(song.path),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            song.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.headlineSmall,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 4),
+                          Text(
+                            [
+                              ?song.version,
+                              song.artist,
+                              ?song.album,
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodyLarge?.copyWith(
+                              color: context.colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   _FavoriteButton(path: song.path),
@@ -192,8 +220,13 @@ class _FavoriteButton extends ConsumerWidget {
     final isFavorite = ref.watch(isFavoriteProvider(path));
     return IconButton(
       tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
-      icon: Icon(
-        isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+      icon: _Pop(
+        // A new song starts fresh: only a tap on this one bounces.
+        key: ValueKey(path),
+        on: isFavorite,
+        child: Icon(
+          isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        ),
       ),
       color: isFavorite
           ? context.colors.primary
@@ -202,4 +235,59 @@ class _FavoriteButton extends ConsumerWidget {
           ref.read(songRepositoryProvider).setFavorite(path, !isFavorite),
     );
   }
+}
+
+/// Gives [child] a quick bounce when [on] turns true, e.g. a heart being
+/// filled, so it's clear the tap did something.
+class _Pop extends StatefulWidget {
+  const _Pop({super.key, required this.on, required this.child});
+
+  final bool on;
+  final Widget child;
+
+  @override
+  State<_Pop> createState() => _PopState();
+}
+
+class _PopState extends State<_Pop> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 300),
+  );
+
+  // Up to 1.3 and back, settling without wobbling.
+  late final _scale = TweenSequence([
+    TweenSequenceItem(
+      tween: Tween(
+        begin: 1.0,
+        end: 1.3,
+      ).chain(CurveTween(curve: Curves.easeOut)),
+      weight: 40,
+    ),
+    TweenSequenceItem(
+      tween: Tween(
+        begin: 1.3,
+        end: 1.0,
+      ).chain(CurveTween(curve: Curves.easeIn)),
+      weight: 60,
+    ),
+  ]).animate(_controller);
+
+  @override
+  void didUpdateWidget(_Pop old) {
+    super.didUpdateWidget(old);
+    if (widget.on && !old.on && !MediaQuery.disableAnimationsOf(context)) {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      ScaleTransition(scale: _scale, child: widget.child);
 }

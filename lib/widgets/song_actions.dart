@@ -15,6 +15,7 @@ import '../screens/ringtone_screen.dart';
 import '../providers/playlist_provider.dart';
 import '../screens/playlists_screen.dart';
 import 'cover_art.dart';
+import 'song_tile.dart';
 import 'dialogs.dart';
 
 /// Bottom sheet with actions for one song (opened with its ⋮ button).
@@ -41,15 +42,7 @@ Future<void> showSongActions(BuildContext context, WidgetRef ref, Song song) {
               ListTile(
                 // Same look as the song's row in the list.
                 leading: CoverArt(coverPath: song.coverPath, size: 52),
-                title: Text(
-                  song.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                title: SongTitle(song: song),
                 subtitle: Text(
                   song.artist,
                   maxLines: 1,
@@ -230,16 +223,28 @@ Future<void> showAddToPlaylist(
             child: ListView(
               shrinkWrap: true,
               children: [
-                const ListTile(title: Text('Add to playlist')),
+                const SheetTitle('Add to playlist'),
                 ListTile(
-                  leading: const Icon(Icons.add_rounded),
+                  leading: SizedBox.square(
+                    dimension: 52,
+                    child: Icon(
+                      Icons.add_rounded,
+                      color: context.colors.primary,
+                    ),
+                  ),
                   title: const Text('New playlist'),
                   onTap: () => Navigator.of(sheetContext).pop(newPlaylist),
                 ),
                 for (final playlist in playlists)
                   ListTile(
-                    leading: const Icon(Icons.queue_music_rounded),
+                    // Same as on the Playlists page.
+                    leading: CoverArt(coverPath: playlist.coverPath, size: 52),
                     title: Text(playlist.name),
+                    subtitle: Text(
+                      '${playlist.songCount} '
+                      '${playlist.songCount == 1 ? 'song' : 'songs'}',
+                      style: TextStyle(color: context.colors.onSurfaceVariant),
+                    ),
                     onTap: () => Navigator.of(sheetContext).pop(playlist.id),
                   ),
               ],

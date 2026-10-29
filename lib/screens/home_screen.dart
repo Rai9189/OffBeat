@@ -67,9 +67,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     // Ctrl+F jumps to the library, which then opens its search field.
     ref.listen(searchRequestProvider, (_, _) => _selectTab(0));
 
-    final tabs = IndexedStack(
+    final tabs = _TabFade(
       index: _tab,
-      children: [for (final tab in _tabs) tab.screen],
+      child: IndexedStack(
+        index: _tab,
+        children: [for (final tab in _tabs) tab.screen],
+      ),
     );
 
     return LayoutBuilder(
@@ -204,4 +207,48 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message), action: action));
   }
+}
+
+/// Fades the new tab in when the tab changes. The tabs stay alive
+/// underneath, so each keeps its scroll position and search.
+class _TabFade extends StatefulWidget {
+  const _TabFade({required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  State<_TabFade> createState() => _TabFadeState();
+}
+
+class _TabFadeState extends State<_TabFade>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+    value: 1,
+  );
+  late final _opacity = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOut,
+  );
+
+  @override
+  void didUpdateWidget(_TabFade old) {
+    super.didUpdateWidget(old);
+    if (widget.index != old.index && !MediaQuery.disableAnimationsOf(context)) {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _opacity.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      FadeTransition(opacity: _opacity, child: widget.child);
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
 import '../providers/sleep_timer_provider.dart';
+import 'dialogs.dart';
 
 /// Moon button that sets or cancels the sleep timer.
 class SleepTimerButton extends ConsumerWidget {
@@ -38,13 +39,11 @@ class SleepTimerButton extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              title: const Text('Sleep timer'),
-              subtitle: Text(
-                endsAt == null
-                    ? 'Pause the music after…'
-                    : 'Music stops at ${_clock(context, endsAt)}',
-              ),
+            SheetTitle(
+              'Sleep timer',
+              subtitle: endsAt == null
+                  ? 'Pause the music after…'
+                  : 'Music stops at ${_clock(context, endsAt)}',
             ),
             for (final minutes in options)
               ListTile(

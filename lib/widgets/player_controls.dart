@@ -39,9 +39,7 @@ class PlayerControls extends ConsumerWidget {
               backgroundColor: context.colors.primary,
               foregroundColor: context.colors.onPrimary,
             ),
-            icon: Icon(
-              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            ),
+            icon: PlayPauseIcon(isPlaying: isPlaying),
             onPressed: isPlaying ? handler.pause : handler.play,
           ),
         ),
@@ -54,6 +52,31 @@ class PlayerControls extends ConsumerWidget {
         ),
         if (showModes) const _RepeatButton(),
       ],
+    );
+  }
+}
+
+/// The play or pause icon; one fades and turns into the other.
+class PlayPauseIcon extends StatelessWidget {
+  const PlayPauseIcon({super.key, required this.isPlaying});
+
+  final bool isPlaying;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: context.motion(const Duration(milliseconds: 150)),
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween(begin: 0.6, end: 1.0).animate(animation),
+          child: child,
+        ),
+      ),
+      child: Icon(
+        isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+        key: ValueKey(isPlaying),
+      ),
     );
   }
 }

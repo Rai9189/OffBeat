@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../core/utils/song_filter.dart';
 import '../providers/library_provider.dart';
+import 'dialogs.dart';
 
 /// Sort options for the library. Changes apply right away, so the list
 /// behind the sheet shows the result.
@@ -21,7 +22,6 @@ class _SortSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final options = ref.watch(librarySortProvider);
     final notifier = ref.read(librarySortProvider.notifier);
-    final textTheme = Theme.of(context).textTheme;
 
     Widget choice(SongSort sort) {
       final selected = sort == options.by;
@@ -49,10 +49,8 @@ class _SortSheet extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text('Sort by', style: textTheme.titleLarge),
-          ),
+          // The sheet is already inset by 8.
+          const SheetTitle('Sort by', padding: EdgeInsets.fromLTRB(8, 0, 8, 8)),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

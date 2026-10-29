@@ -18,7 +18,7 @@ class SongList extends ConsumerStatefulWidget {
   const SongList({
     super.key,
     required this.songs,
-    this.emptyText,
+    this.empty,
     this.title,
     this.countLabel,
     this.listActions = const [],
@@ -30,8 +30,8 @@ class SongList extends ConsumerStatefulWidget {
 
   final List<Song> songs;
 
-  /// Shown in the middle when [songs] is empty.
-  final String? emptyText;
+  /// Shown in the middle when [songs] is empty, e.g. an [EmptyState].
+  final Widget? empty;
 
   /// The page title, e.g. "Library". No top bar when null.
   final String? title;
@@ -157,12 +157,25 @@ class _SongListState extends ConsumerState<SongList> {
           PinnedHeaderSliver(
             child: Material(
               color: context.colors.surface,
-              child: _SelectionBar(
-                selected: [
-                  for (final song in songs)
-                    if (_selected.contains(song.path)) song,
-                ],
-                onDone: _clearSelection,
+              // Slides down into place once, when selecting starts.
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: context.motion(const Duration(milliseconds: 200)),
+                curve: Curves.easeOutCubic,
+                builder: (context, t, child) => Opacity(
+                  opacity: t,
+                  child: FractionalTranslation(
+                    translation: Offset(0, (t - 1) * 0.3),
+                    child: child,
+                  ),
+                ),
+                child: _SelectionBar(
+                  selected: [
+                    for (final song in songs)
+                      if (_selected.contains(song.path)) song,
+                  ],
+                  onDone: _clearSelection,
+                ),
               ),
             ),
           )
@@ -182,16 +195,8 @@ class _SongListState extends ConsumerState<SongList> {
               ],
             ),
           ),
-        if (songs.isEmpty && widget.emptyText != null)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text(widget.emptyText!, textAlign: TextAlign.center),
-              ),
-            ),
-          )
+        if (songs.isEmpty && widget.empty != null)
+          SliverFillRemaining(hasScrollBody: false, child: widget.empty)
         else
           // All rows have the same height; measuring one keeps scrolling
           // smooth in libraries with hundreds of songs.

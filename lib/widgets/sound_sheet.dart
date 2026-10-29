@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/player_provider.dart';
 import '../providers/sound_provider.dart';
 import '../services/sound_effects.dart';
+import 'dialogs.dart';
 
 /// Speed, pitch, equalizer and bass boost. Everything applies to every
 /// song and is remembered.
@@ -28,6 +29,8 @@ class _SoundSheet extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // The sheet is already inset by 16.
+          const SheetTitle('Sound', padding: EdgeInsets.only(bottom: 8)),
           const _SpeedAndPitch(),
           const Divider(height: 32),
           const _Fade(),
