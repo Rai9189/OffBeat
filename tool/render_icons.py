@@ -13,24 +13,21 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-INK = (0x11, 0x11, 0x14, 255)
-ACCENT = (0xFF, 0xB2, 0x38, 255)
+AMBER = (0xF5, 0xA5, 0x24, 255)  # the tile
+GRAPHITE = (0x19, 0x17, 0x14, 255)  # the bars
 WHITE = (255, 255, 255, 255)
-BASELINE = (255, 255, 255, 64)  # white at 25% opacity
 
 # Shapes in the 512x512 coordinates of offbeat.svg: (x, y, w, h, radius).
-BACKGROUND = (0, 0, 512, 512, 112)
-WHITE_BARS = [
-    (96, 236, 40, 80, 20),
-    (164, 186, 40, 130, 20),
-    (300, 206, 40, 110, 20),
-    (368, 246, 40, 70, 20),
+BACKGROUND = (0, 0, 512, 512, 104)
+BARS = [
+    (102, 272, 56, 128, 28),
+    (186, 216, 56, 184, 28),
+    (354, 244, 56, 156, 28),
+    (270, 112, 56, 168, 28),  # the off beat, lifted out of the row
 ]
-OFF_BAR = (232, 116, 40, 150, 20)
-BASE = (96, 356, 312, 14, 7)
 
-# Bounding box of the bars + baseline (without the background).
-CONTENT = (96, 116, 408, 370)
+# Bounding box of the bars (without the background).
+CONTENT = (102, 112, 410, 400)
 
 SUPERSAMPLE = 4
 OUT = Path(__file__).resolve().parent.parent / "assets" / "icon"
@@ -47,10 +44,9 @@ def draw_shapes(draw, scale, dx, dy, mono=False, background=False):
         )
 
     if background:
-        rect(BACKGROUND, INK)
-    for bar in WHITE_BARS:
-        rect(bar, WHITE)
-    rect(OFF_BAR, WHITE if mono else ACCENT)
+        rect(BACKGROUND, AMBER)
+    for bar in BARS:
+        rect(bar, WHITE if mono else GRAPHITE)
 
 
 def render(name, size, *, background=False, mono=False, content_ratio=None):
@@ -71,26 +67,30 @@ def render(name, size, *, background=False, mono=False, content_ratio=None):
         dy = big / 2 - (y0 + y1) / 2 * scale
 
     draw_shapes(draw, scale, dx, dy, mono=mono, background=background)
-    # The baseline is see-through, so draw it on its own layer and blend it.
-    layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    x, y, w, h, r = BASE
-    ImageDraw.Draw(layer).rounded_rectangle(
-        (dx + x * scale, dy + y * scale, dx + (x + w) * scale, dy + (y + h) * scale),
-        radius=r * scale,
-        fill=BASELINE,
-    )
-    image.alpha_composite(layer)
     image = image.resize((size, size), Image.LANCZOS)
     OUT.mkdir(parents=True, exist_ok=True)
     image.save(OUT / name)
     print("wrote", OUT / name)
 
 
+def render_tile(name, size, tile_ratio):
+    """The whole logo (tile and bars) centered on a transparent image."""
+    big = size * SUPERSAMPLE
+    image = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    scale = big * tile_ratio / 512
+    offset = (big - 512 * scale) / 2
+    draw_shapes(ImageDraw.Draw(image), scale, offset, offset, background=True)
+    image = image.resize((size, size), Image.LANCZOS)
+    image.save(OUT / name)
+    print("wrote", OUT / name)
+
+
 if __name__ == "__main__":
-    # Full logo with its dark rounded square (legacy Android icon, Windows).
+    # Full logo with its amber rounded square (legacy Android icon, Windows).
     render("icon.png", 1024, background=True)
     # Android adaptive icon layers: the bars must stay inside the safe zone.
     render("icon_foreground.png", 1024, content_ratio=0.6)
     render("icon_monochrome.png", 1024, mono=True, content_ratio=0.6)
-    # Splash screen logo (Android 12+ shows it inside a circle).
-    render("splash.png", 1152, content_ratio=0.5)
+    # Splash screen: the amber tile on the dark background (Android 12+
+    # shows it inside a circle, so it is drawn small enough to fit).
+    render_tile("splash.png", 1152, tile_ratio=0.55)
