@@ -161,6 +161,33 @@ Tested on the phone unless marked otherwise. Results are in `CATATAN.md`.
 - [ ] Polish pass over every screen
 - [ ] **You:** Windows: wide layout of Settings, Now Playing and playlists
 
+## BitChord-inspired pack (2026-11-24 → 25)
+
+Ideas taken from BitChord (GPL-3, Kotlin), written fresh in Flutter; no code
+copied. Checked in tests and a stress run (10,000 songs, text at 200%,
+320 px to 1920 px, every skin); **not yet tried on the phone**.
+
+- [x] Glass bars, floating mini player and tab bar (folds while scrolling),
+      blurred and moving cover backgrounds, Apple-style lyrics, glass menus
+      and dialogs; Settings › Performance › Reduce blur
+- [x] Laptop layout like desktop music apps: sidebar with playlists, player
+      bar along the bottom, lyrics/queue panel; right click opens ⋮; phones
+      on their side get it too, Now Playing side by side
+- [x] Pull Now Playing up from the mini player; haptics
+- [x] Home tab (recently played, most played, recently added, albums,
+      artists), album and artist pages, Replay (month and year), schema 4
+      (plays table) and 5 (its indexes)
+- [x] Hi-Fi colors, the raised-bar logo and new app icons, cassette-sleeve
+      covers for songs without one, artist from "Artist - Title" names
+- [x] Settings grouped into pages
+- [x] Search: accents ignored; sorts once, then filters as you type
+- [ ] **On hold:** YouTube search and playback. Built behind
+      `onlineFeaturesReady` (off): YouTube stops most music after about a
+      minute for youtube_explode_dart 3.1.0. Retry after an update.
+- [ ] **You:** phone test: migration to schema 5 keeps playlists, favorites
+      and play counts; blur and moving background stay smooth on the A34;
+      pull-up and Back in the landscape layout
+
 ## Test checklist (from the plan, chapter 7)
 
 Playback
@@ -192,8 +219,9 @@ Devices
 ## Ideas for v1.1
 
 Done in the player & editor pack: equalizer, fade between songs, edit
-ID3 tags, theme from the cover. Still open: album and artist views, play
-statistics, home screen widget, FLAC/M4A/OGG/WAV, phone ↔ laptop sync over
+ID3 tags, theme from the cover; album and artist views and play statistics
+came with the BitChord pack. Still open: home screen widget, sharing lyrics
+as a picture, a VU-meter seek bar, FLAC/M4A/OGG/WAV, phone ↔ laptop sync over
 local Wi-Fi, a real crossfade (two players overlapping), an equalizer of
 our own (no click when switched), move "(… Remix)" from titles into the
 version, "Playing from …" on Now Playing.
