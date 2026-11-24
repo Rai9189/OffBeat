@@ -13,6 +13,7 @@ import '../services/playlist_transfer.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/glass.dart';
 import 'playlist_detail_screen.dart';
 
 class PlaylistsScreen extends ConsumerWidget {
@@ -23,14 +24,18 @@ class PlaylistsScreen extends ConsumerWidget {
     final playlists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
 
     return Scaffold(
+      // The list scrolls under the glass top bar.
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text('Playlists'),
+        backgroundColor: Colors.transparent,
+        flexibleSpace: const Glass(),
         actions: [
           PopupMenuButton<_TransferAction>(
             tooltip: 'Export or import',
             onSelected: (action) => switch (action) {
-              _TransferAction.export => _export(context, ref),
-              _TransferAction.import => _import(context, ref),
+              _TransferAction.export => exportPlaylists(context, ref),
+              _TransferAction.import => importPlaylists(context, ref),
             },
             itemBuilder: (context) => [
               PopupMenuItem(
@@ -82,7 +87,7 @@ class PlaylistsScreen extends ConsumerWidget {
 enum _TransferAction { export, import }
 
 /// Saves all playlists to a JSON file, e.g. to copy them to the laptop.
-Future<void> _export(BuildContext context, WidgetRef ref) async {
+Future<void> exportPlaylists(BuildContext context, WidgetRef ref) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     final json = await PlaylistTransfer(ref.read(playlistRepositoryProvider))
@@ -102,7 +107,7 @@ Future<void> _export(BuildContext context, WidgetRef ref) async {
 }
 
 /// Reads a playlist file made by "Export playlists" on another device.
-Future<void> _import(BuildContext context, WidgetRef ref) async {
+Future<void> importPlaylists(BuildContext context, WidgetRef ref) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     final files = await FilePicker.pickFiles(
@@ -160,7 +165,11 @@ class _PlaylistTile extends ConsumerWidget {
     final count = playlist.songCount;
 
     return ListTile(
-      leading: CoverArt(coverPath: playlist.coverPath, size: 52),
+      leading: CoverArt(
+        coverPath: playlist.coverPath,
+        title: playlist.name,
+        size: 52,
+      ),
       title: Text(playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         '$count ${count == 1 ? 'song' : 'songs'}',

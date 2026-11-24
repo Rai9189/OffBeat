@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../models/repeat_mode.dart';
 import '../models/song.dart';
+import 'youtube.dart';
 
 /// One song in the queue; [id] tells apart two entries of the same song.
 typedef QueueEntry = ({Song song, Object id});
@@ -453,8 +454,9 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     return true;
   }
 
-  static AudioSource _source(Song song) =>
-      AudioSource.file(song.path, tag: song);
+  static AudioSource _source(Song song) => song.isOnline
+      ? YouTubeAudioSource(song.videoId!, tag: song)
+      : AudioSource.file(song.path, tag: song);
 
   static Song _song(IndexedAudioSource source) => source.tag as Song;
 
@@ -465,7 +467,11 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     artist: song.artist,
     album: song.album,
     duration: song.duration,
-    artUri: song.coverPath == null ? null : Uri.file(song.coverPath!),
+    artUri: switch (song.coverPath) {
+      null => null,
+      final cover when cover.startsWith('http') => Uri.parse(cover),
+      final cover => Uri.file(cover),
+    },
   );
 
   static PlayerRepeatMode _toRepeatMode(LoopMode mode) => switch (mode) {

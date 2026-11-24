@@ -1,11 +1,10 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
 import 'database_provider.dart';
 import 'player_provider.dart';
+import '../widgets/cover_art.dart';
 
 typedef Appearance = ({
   ThemeMode mode,
@@ -41,7 +40,10 @@ class AppearanceNotifier extends Notifier<Appearance> {
     state = (
       mode: mode ?? state.mode,
       skin: skin ?? state.skin,
-      accent: accent == null ? state.accent : Color(accent),
+      // The old default orange becomes the Hi-Fi amber.
+      accent: accent == null || accent == OffBeatColors.oldAccent.toARGB32()
+          ? state.accent
+          : Color(accent),
       accentFromCover: fromCover,
     );
   }
@@ -103,7 +105,7 @@ final coverAccentProvider = FutureProvider<Color?>((ref) async {
   try {
     final colors = await ColorScheme.fromImageProvider(
       // A small copy is enough to find the main color, and much faster.
-      provider: ResizeImage(FileImage(File(coverPath)), width: 64, height: 64),
+      provider: coverImage(coverPath, width: 64),
       brightness: Brightness.dark,
       // Stays closest to the cover's own color.
       dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
@@ -113,3 +115,22 @@ final coverAccentProvider = FutureProvider<Color?>((ref) async {
     return null;
   }
 });
+
+/// "Reduce blur" in Settings › Performance: glass turns solid and lyrics
+/// stop blurring, which is lighter work for slower phones.
+final reduceBlurProvider = NotifierProvider<ReduceBlur, bool>(ReduceBlur.new);
+
+class ReduceBlur extends Notifier<bool> {
+  @override
+  bool build() {
+    ref.read(settingsRepositoryProvider).getReduceBlur().then((on) {
+      if (ref.mounted) state = on;
+    });
+    return false;
+  }
+
+  Future<void> set(bool enabled) async {
+    state = enabled;
+    await ref.read(settingsRepositoryProvider).setReduceBlur(enabled);
+  }
+}

@@ -94,7 +94,8 @@ class _LetterScrollerState extends State<LetterScroller> {
         ),
         Positioned(
           top: widget.top + 8,
-          bottom: 16,
+          // Above the floating mini player and tab bar.
+          bottom: MediaQuery.paddingOf(context).bottom + 16,
           right: 0,
           // Wider than the strip looks, so it's easy to hit with a thumb.
           width: 28,

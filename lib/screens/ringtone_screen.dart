@@ -141,7 +141,12 @@ class _RingtoneScreenState extends ConsumerState<RingtoneScreen> {
               padding: const EdgeInsets.symmetric(vertical: 8),
               children: [
                 ListTile(
-                  leading: CoverArt(coverPath: song.coverPath, size: 48),
+                  leading: CoverArt(
+                    coverPath: song.coverPath,
+                    title: song.title,
+                    artist: song.artist,
+                    size: 48,
+                  ),
                   title: Text(
                     song.title,
                     maxLines: 1,

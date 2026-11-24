@@ -18,38 +18,52 @@ Future<void> showSoundSheet(BuildContext context) => showModalBottomSheet(
   builder: (_) => const SafeArea(child: _SoundSheet()),
 );
 
-class _SoundSheet extends ConsumerWidget {
+class _SoundSheet extends StatelessWidget {
   const _SoundSheet();
+
+  @override
+  Widget build(BuildContext context) => const SingleChildScrollView(
+    padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // The sheet is already inset by 16.
+        SheetTitle('Sound', padding: EdgeInsets.only(bottom: 8)),
+        SoundSettings(),
+      ],
+    ),
+  );
+}
+
+/// Speed and pitch, fade, and (on Android) the equalizer: the Sound sheet,
+/// and Settings › Playback.
+class SoundSettings extends ConsumerWidget {
+  const SoundSettings({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final info = ref.watch(soundEffectsProvider);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // The sheet is already inset by 16.
-          const SheetTitle('Sound', padding: EdgeInsets.only(bottom: 8)),
-          const _SpeedAndPitch(),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SpeedAndPitch(),
+        const Divider(height: 32),
+        const _Fade(),
+        // The equalizer (and bass boost with it) exists on Android only.
+        if (Platform.isAndroid) ...[
           const Divider(height: 32),
-          const _Fade(),
-          // The equalizer (and bass boost with it) exists on Android only.
-          if (Platform.isAndroid) ...[
-            const Divider(height: 32),
-            switch (info) {
-              AsyncData(value: final eq?) => _Equalizer(eq: eq),
-              AsyncError(:final error) => Text(
-                "Couldn't start the sound effects: $error",
-              ),
-              AsyncData() => const Text(
-                'Play a song to change the equalizer and bass.',
-              ),
-              _ => const Center(child: CircularProgressIndicator()),
-            },
-          ],
+          switch (info) {
+            AsyncData(value: final eq?) => _Equalizer(eq: eq),
+            AsyncError(:final error) => Text(
+              "Couldn't start the sound effects: $error",
+            ),
+            AsyncData() => const Text(
+              'Play a song to change the equalizer and bass.',
+            ),
+            _ => const Center(child: CircularProgressIndicator()),
+          },
         ],
-      ),
+      ],
     );
   }
 }

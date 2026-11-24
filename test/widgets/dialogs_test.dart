@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/widgets/dialogs.dart';
 
@@ -8,12 +9,14 @@ void main() {
   ) async {
     String? result;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () async =>
-                result = await showNameDialog(context, title: 'New playlist'),
-            child: const Text('open'),
+      ProviderScope(
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async =>
+                  result = await showNameDialog(context, title: 'New playlist'),
+              child: const Text('open'),
+            ),
           ),
         ),
       ),
@@ -30,6 +33,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(result, 'Road trip');
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(GlassAlert), findsNothing);
   });
 }

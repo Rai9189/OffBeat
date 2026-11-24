@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 import '../core/theme.dart';
 import '../models/song.dart';
 import '../providers/player_provider.dart';
+import 'glass.dart';
 import 'letter_scroller.dart';
 import 'song_actions.dart';
 import 'song_tile.dart';
@@ -23,6 +24,7 @@ class SongList extends ConsumerStatefulWidget {
     this.countLabel,
     this.listActions = const [],
     this.header,
+    this.footer,
     this.scanning = false,
     this.onRefresh,
     this.letterOf,
@@ -44,6 +46,9 @@ class SongList extends ConsumerStatefulWidget {
 
   /// Between the title and the buttons, e.g. a search field.
   final Widget? header;
+
+  /// Shown after the last song, e.g. a way to search further.
+  final Widget? footer;
 
   /// Shows "Scanning…" next to the song count.
   final bool scanning;
@@ -150,7 +155,13 @@ class _SongListState extends ConsumerState<SongList> {
       controller: _scroll,
       slivers: [
         if (widget.title != null)
-          SliverAppBar(pinned: true, title: Text(widget.title!)),
+          // Songs scroll under it, blurred.
+          SliverAppBar(
+            pinned: true,
+            title: Text(widget.title!),
+            backgroundColor: Colors.transparent,
+            flexibleSpace: const Glass(),
+          ),
         if (widget.header case final header?) SliverToBoxAdapter(child: header),
         if (_selecting)
           // Stays at the top while scrolling, so its buttons are in reach.
@@ -215,24 +226,32 @@ class _SongListState extends ConsumerState<SongList> {
                 color: selected
                     ? context.colors.primary.withValues(alpha: 0.15)
                     : Colors.transparent,
-                child: SongTile(
+                child: SongRightClick(
                   song: song,
-                  isCurrent: song == currentSong,
-                  isPlaying: isPlaying,
-                  onTap: _selecting
-                      ? () => _toggle(song)
-                      : () => playSongs(context, ref, songs, index),
-                  onLongPress: () => _toggle(song),
-                  trailing: _selecting
-                      ? Checkbox(
-                          value: selected,
-                          onChanged: (_) => _toggle(song),
-                        )
-                      : SongMoreButton(song: song),
+                  child: SongTile(
+                    song: song,
+                    isCurrent: song == currentSong,
+                    isPlaying: isPlaying,
+                    onTap: _selecting
+                        ? () => _toggle(song)
+                        : () => playSongs(context, ref, songs, index),
+                    onLongPress: () => _toggle(song),
+                    trailing: _selecting
+                        ? Checkbox(
+                            value: selected,
+                            onChanged: (_) => _toggle(song),
+                          )
+                        : SongMoreButton(song: song),
+                  ),
                 ),
               );
             }),
           ),
+        if (widget.footer case final footer?) SliverToBoxAdapter(child: footer),
+        // Room to scroll the last song out from under the floating player.
+        SliverToBoxAdapter(
+          child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
+        ),
       ],
     );
     list = widget.letterOf == null
@@ -466,4 +485,20 @@ Future<void> playSongs(
         SnackBar(content: Text("Can't play ${songs[index].title}")),
       );
   }
+}
+
+/// Opens a song's ⋮ menu with a right click, where the pointer is, as
+/// desktop apps do.
+class SongRightClick extends ConsumerWidget {
+  const SongRightClick({super.key, required this.song, required this.child});
+
+  final Song song;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => GestureDetector(
+    onSecondaryTapUp: (details) =>
+        showSongActions(context, ref, song, at: details.globalPosition),
+    child: child,
+  );
 }

@@ -114,23 +114,26 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                     child: const Icon(Icons.remove_circle_outline_rounded),
                   ),
                   onDismissed: (_) => _remove(songs, song),
-                  child: SongTile(
+                  child: SongRightClick(
                     song: song,
-                    isCurrent: song == currentSong,
-                    isPlaying: isPlaying,
-                    onTap: () => playSongs(context, ref, songs, index),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SongMoreButton(song: song),
-                        ReorderableDragStartListener(
-                          index: index,
-                          child: const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: Icon(Icons.drag_handle_rounded),
+                    child: SongTile(
+                      song: song,
+                      isCurrent: song == currentSong,
+                      isPlaying: isPlaying,
+                      onTap: () => playSongs(context, ref, songs, index),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SongMoreButton(song: song),
+                          ReorderableDragStartListener(
+                            index: index,
+                            child: const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: Icon(Icons.drag_handle_rounded),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 );
@@ -186,6 +189,7 @@ class _Header extends StatelessWidget {
           // Small enough that the first songs still show without scrolling.
           CoverArt(
             coverPath: playlist?.coverPath,
+            title: playlist?.name,
             size: 160,
             borderRadius: Radii.medium,
           ),

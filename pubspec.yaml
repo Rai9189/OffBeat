@@ -50,6 +50,7 @@ dependencies:
   drift_flutter: ^0.3.1
   webview_flutter: ^4.14.1
   image: ^4.12.0
+  youtube_explode_dart: ^3.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -131,7 +132,7 @@ flutter_launcher_icons:
   android: true
   ios: false
   image_path: assets/icon/icon.png
-  adaptive_icon_background: "#111114"
+  adaptive_icon_background: "#F5A524"
   adaptive_icon_foreground: assets/icon/icon_foreground.png
   adaptive_icon_monochrome: assets/icon/icon_monochrome.png
   # The PNGs already keep the bars inside the safe zone.
@@ -141,13 +142,13 @@ flutter_launcher_icons:
     image_path: assets/icon/icon.png
     icon_size: 256
 
-# Dark splash screen with the logo.
+# Dark splash screen with the amber logo tile.
 # Regenerate with: dart run flutter_native_splash:create
 flutter_native_splash:
-  color: "#111114"
+  color: "#191714"
   image: assets/icon/splash.png
   android_12:
-    color: "#111114"
+    color: "#191714"
     image: assets/icon/splash.png
   ios: false
   web: false

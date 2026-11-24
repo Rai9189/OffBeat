@@ -109,7 +109,7 @@ void main() {
     await tester.tap(find.byTooltip('Delete from device'));
     await tester.pumpAndSettle();
     expect(find.text('Delete 2 songs?'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.tap(find.widgetWithText(InkWell, 'Delete'));
     await tester.pumpAndSettle();
 
     expect(editor.deleted, ['/music/0.mp3', '/music/2.mp3']);

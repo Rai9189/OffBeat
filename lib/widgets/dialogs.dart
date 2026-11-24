@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme.dart';
+import 'glass.dart';
+
 /// Asks for a name (e.g. for a playlist). Returns null when cancelled or
 /// when the name is empty.
 Future<String?> showNameDialog(
@@ -49,8 +52,8 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
+    return GlassAlert(
+      title: widget.title,
       content: TextField(
         controller: _controller,
         autofocus: true,
@@ -59,14 +62,12 @@ class _NameDialogState extends State<_NameDialog> {
         onSubmitted: (value) => Navigator.of(context).pop(value),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+        GlassAlertAction(
+          widget.confirmLabel,
+          bold: true,
+          onTap: () => Navigator.of(context).pop(_controller.text),
         ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: Text(widget.confirmLabel),
-        ),
+        GlassAlertAction('Cancel', onTap: () => Navigator.of(context).pop()),
       ],
     );
   }
@@ -81,17 +82,20 @@ Future<bool> showConfirmDialog(
 }) async {
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
+    builder: (context) => GlassAlert(
+      title: title,
       content: Text(message),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
+        // These questions are all about removing something: in red.
+        GlassAlertAction(
+          confirmLabel,
+          destructive: true,
+          onTap: () => Navigator.of(context).pop(true),
         ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: Text(confirmLabel),
+        GlassAlertAction(
+          'Cancel',
+          bold: true,
+          onTap: () => Navigator.of(context).pop(false),
         ),
       ],
     ),
@@ -139,6 +143,126 @@ class SheetTitle extends StatelessWidget {
           ),
           ?trailing,
         ],
+      ),
+    );
+  }
+}
+
+/// One button of a [GlassAlert].
+class GlassAlertAction {
+  const GlassAlertAction(
+    this.label, {
+    required this.onTap,
+    this.destructive = false,
+    this.bold = false,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+
+  /// Removes something: drawn in red.
+  final bool destructive;
+
+  /// The safe or expected choice.
+  final bool bold;
+}
+
+/// A question in a frosted card, the same glass as the menus: title and
+/// message centered, then one full-width button per row.
+class GlassAlert extends StatelessWidget {
+  const GlassAlert({
+    super.key,
+    required this.title,
+    required this.actions,
+    this.content,
+  });
+
+  final String title;
+  final Widget? content;
+  final List<GlassAlertAction> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final textTheme = Theme.of(context).textTheme;
+    final rule = Divider(
+      height: 1,
+      color: colors.onSurface.withValues(alpha: 0.1),
+    );
+    return Center(
+      child: Padding(
+        // Stays clear of the keyboard while typing a name.
+        padding: EdgeInsets.fromLTRB(
+          32,
+          24,
+          32,
+          24 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 300),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Glass(
+              color: colors.glassRaised,
+              borderRadius: BorderRadius.circular(Radii.large),
+              outlined: true,
+              // Inside the glass, so the buttons show their tap.
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+                      child: Column(
+                        children: [
+                          Text(
+                            title,
+                            textAlign: TextAlign.center,
+                            style: textTheme.titleMedium,
+                          ),
+                          if (content case final content?) ...[
+                            const SizedBox(height: 8),
+                            DefaultTextStyle.merge(
+                              textAlign: TextAlign.center,
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                              child: content,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    for (final action in actions) ...[
+                      rule,
+                      InkWell(
+                        onTap: action.onTap,
+                        child: SizedBox(
+                          height: 48,
+                          child: Center(
+                            child: Text(
+                              action.label,
+                              style: textTheme.titleSmall?.copyWith(
+                                color: action.destructive
+                                    ? colors.error
+                                    : colors.primary,
+                                fontWeight: action.bold
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

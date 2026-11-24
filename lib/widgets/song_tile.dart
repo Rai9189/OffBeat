@@ -48,6 +48,8 @@ class SongTile extends StatelessWidget {
       contentPadding: const EdgeInsets.only(left: 16, right: 4),
       leading: CoverArt(
         coverPath: song.coverPath,
+        title: song.title,
+        artist: song.artist,
         size: 52,
         borderRadius: Radii.small,
       ),

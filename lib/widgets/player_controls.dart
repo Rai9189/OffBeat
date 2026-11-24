@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
@@ -8,10 +9,13 @@ import '../providers/player_provider.dart';
 /// Previous, play/pause and next buttons, with optional shuffle and repeat
 /// buttons on the sides.
 class PlayerControls extends ConsumerWidget {
-  const PlayerControls({super.key, this.showModes = false});
+  const PlayerControls({super.key, this.showModes = false, this.dense = false});
 
   /// Also show the shuffle and repeat buttons (used on Now Playing).
   final bool showModes;
+
+  /// Smaller buttons, for the laptop layout's player bar.
+  final bool dense;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -26,29 +30,39 @@ class PlayerControls extends ConsumerWidget {
         if (showModes) const _ShuffleButton(),
         IconButton(
           tooltip: 'Previous',
-          iconSize: 36,
+          iconSize: dense ? 28 : 36,
           icon: const Icon(Icons.skip_previous_rounded),
-          onPressed: handler.skipToPrevious,
+          onPressed: () {
+            HapticFeedback.selectionClick();
+            handler.skipToPrevious();
+          },
         ),
         if (!showModes) const SizedBox(width: 16),
         _PressScale(
           child: IconButton.filled(
             tooltip: isPlaying ? 'Pause' : 'Play',
-            iconSize: 40,
+            iconSize: dense ? 28 : 40,
             style: IconButton.styleFrom(
               backgroundColor: context.colors.primary,
               foregroundColor: context.colors.onPrimary,
             ),
             icon: PlayPauseIcon(isPlaying: isPlaying),
-            onPressed: isPlaying ? handler.pause : handler.play,
+            onPressed: () {
+              // A light tap felt in the hand, as in other music apps.
+              HapticFeedback.lightImpact();
+              isPlaying ? handler.pause() : handler.play();
+            },
           ),
         ),
         if (!showModes) const SizedBox(width: 16),
         IconButton(
           tooltip: 'Next',
-          iconSize: 36,
+          iconSize: dense ? 28 : 36,
           icon: const Icon(Icons.skip_next_rounded),
-          onPressed: handler.skipToNext,
+          onPressed: () {
+            HapticFeedback.selectionClick();
+            handler.skipToNext();
+          },
         ),
         if (showModes) const _RepeatButton(),
       ],

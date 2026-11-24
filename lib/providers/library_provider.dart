@@ -13,6 +13,7 @@ import '../services/audio_permission.dart';
 import '../services/library_scanner.dart';
 import '../services/storage/settings_repository.dart';
 import 'database_provider.dart';
+import 'online_provider.dart';
 
 /// Every song in the database, including songs in hidden folders.
 final allSongsProvider = StreamProvider<List<Song>>(
@@ -20,17 +21,20 @@ final allSongsProvider = StreamProvider<List<Song>>(
 );
 
 /// The library: every song except hidden ones and those in hidden folders.
+/// Saved YouTube songs only show while online features are on.
 final songsProvider = Provider<AsyncValue<List<Song>>>((ref) {
   final hiddenFolders = ref.watch(hiddenFoldersProvider);
   final hiddenSongs = ref.watch(hiddenSongsProvider);
+  final online = ref.watch(onlineProvider);
   return ref
       .watch(allSongsProvider)
       .whenData(
-        (songs) => hiddenFolders.isEmpty && hiddenSongs.isEmpty
+        (songs) => hiddenFolders.isEmpty && hiddenSongs.isEmpty && online
             ? songs
             : [
                 for (final song in songs)
-                  if (!hiddenFolders.contains(p.dirname(song.path)) &&
+                  if ((online || !song.isOnline) &&
+                      !hiddenFolders.contains(p.dirname(song.path)) &&
                       !hiddenSongs.contains(song.path))
                     song,
               ],
@@ -41,6 +45,7 @@ final songsProvider = Provider<AsyncValue<List<Song>>>((ref) {
 final songFoldersProvider = Provider<Map<String, int>>((ref) {
   final counts = SplayTreeMap<String, int>();
   for (final song in ref.watch(allSongsProvider).value ?? const <Song>[]) {
+    if (song.isOnline) continue;
     counts.update(p.dirname(song.path), (n) => n + 1, ifAbsent: () => 1);
   }
   return counts;

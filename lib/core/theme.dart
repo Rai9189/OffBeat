@@ -4,30 +4,58 @@ import 'package:flutter/material.dart';
 
 /// All OffBeat brand colors live here.
 ///
-/// To change the color theme later, edit only this file.
+/// "Hi-Fi": warm graphite like the front of an amplifier, ivory text, the
+/// amber of a VU meter's backlight, and a red peak light used only where
+/// something is lost (delete) or peaks. To change the color theme later,
+/// edit only this file.
 abstract final class OffBeatColors {
-  /// Main background ("Ink").
-  static const ink = Color(0xFF1E1D23);
+  /// Main background ("Ink"): warm graphite.
+  static const ink = Color(0xFF191714);
+
+  /// Sidebar and player bar, one step darker than the page.
+  static const panel = Color(0xFF121110);
 
   /// Cards, mini player and other surfaces.
-  static const surface = Color(0xFF2A2930);
+  static const surface = Color(0xFF24211C);
 
   /// Sheets and dialogs, one step above [surface].
-  static const raised = Color(0xFF36353D);
+  static const raised = Color(0xFF2E2A24);
 
-  /// Accent color, taken from the "Off Bar" in the logo.
-  static const accent = Color(0xFFFFB238);
+  /// Accent color: VU-meter amber, the logo's tile.
+  static const accent = Color(0xFFF5A524);
 
-  /// Primary text.
-  static const textPrimary = Color(0xFFFFFFFF);
+  /// The accent before the Hi-Fi colors; saved choices of it move along.
+  static const oldAccent = Color(0xFFFFB238);
+
+  /// Peak light: delete buttons and the top of the level meter only.
+  static const peak = Color(0xFFD9462E);
+
+  /// Primary text: ivory rather than pure white, easier on the eyes at night.
+  static const textPrimary = Color(0xFFEFE9DF);
 
   /// Secondary text (artist name, durations, hints).
-  static const textSecondary = Color(0xFFB4B3BE);
+  static const textSecondary = Color(0xFFA59D90);
 
   // Light theme.
-  static const paper = Color(0xFFF7F6F3);
-  static const paperSurface = Color(0xFFEAE8E3);
-  static const textSecondaryOnLight = Color(0xFF5E5E6A);
+  static const paper = Color(0xFFF5F2EC);
+  static const paperSurface = Color(0xFFE8E3DA);
+  static const textSecondaryOnLight = Color(0xFF675F54);
+
+  /// Sleeves for songs without a cover: printed-ink tones, picked per song
+  /// so each looks different but always the same.
+  static const sleeves = [
+    Color(0xFFB5452F), // brick
+    Color(0xFFB8842A), // mustard
+    Color(0xFF3E5C76), // slate blue
+    Color(0xFF5E6B3A), // moss
+    Color(0xFF6B4453), // plum
+    Color(0xFF2F5D5A), // deep teal
+    Color(0xFF8C6B4F), // tobacco
+    Color(0xFF44464F), // graphite
+  ];
+
+  /// Text printed on a sleeve.
+  static const sleeveText = Color(0xFFF4EFE6);
 
   /// Accent choices in Settings. The first one is the OffBeat orange.
   static const accents = [
@@ -52,6 +80,9 @@ abstract final class Radii {
 
   /// The big cover on Now Playing.
   static const large = 20.0;
+
+  /// Fully round ends: search field, floating tab bar.
+  static const pill = 100.0;
 }
 
 /// A full color set. Default follows Dark/Light/System; the others always
@@ -96,12 +127,16 @@ abstract final class AppTheme {
         onPrimary: _onColor(primary),
         secondary: accent,
         onSecondary: _onColor(accent),
-        error: dark ? const Color(0xFFFF6B6B) : const Color(0xFFC62828),
+        error: dark ? OffBeatColors.peak : const Color(0xFFB3361F),
         onError: dark ? OffBeatColors.ink : Colors.white,
         surface: palette.background,
         onSurface: palette.text,
         onSurfaceVariant: palette.textSecondary,
         surfaceContainer: palette.surface,
+        // Sidebar and player bar on the laptop layout.
+        surfaceContainerLowest: skin == Skin.standard && dark
+            ? OffBeatColors.panel
+            : palette.background,
         surfaceContainerHigh: skin == Skin.standard && dark
             ? OffBeatColors.raised
             : palette.surface,
@@ -281,6 +316,8 @@ abstract final class AppTheme {
         inactiveTrackColor: colors.surfaceContainer,
       ),
       dividerColor: colors.surfaceContainer,
+      // Quiet rules: a seam between panels, not a line to look at.
+      dividerTheme: DividerThemeData(color: colors.surfaceContainer),
     );
   }
 }

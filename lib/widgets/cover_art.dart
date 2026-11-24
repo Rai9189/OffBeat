@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/theme.dart';
+import '../models/song.dart';
 
 /// Hero tag shared by the mini player and Now Playing covers, so the cover
 /// grows into place when Now Playing opens.
@@ -35,6 +36,8 @@ Widget coverFlightShuttle(
     animation: animation,
     builder: (context, _) => CoverArt(
       coverPath: to.coverPath,
+      title: to.title,
+      artist: to.artist,
       borderRadius: lerpDouble(
         start.borderRadius,
         end.borderRadius,
@@ -44,16 +47,34 @@ Widget coverFlightShuttle(
   );
 }
 
+/// A cover from the app's cache, or from the internet for online songs
+/// (an `http` address), decoded [width] pixels wide when given.
+ImageProvider coverImage(String path, {int? width}) {
+  final ImageProvider image = path.startsWith('http')
+      ? NetworkImage(path)
+      : FileImage(File(path));
+  return width == null
+      ? image
+      : ResizeImage(image, width: width, policy: ResizeImagePolicy.fit);
+}
+
 /// Square cover image. Shows the OffBeat logo when the song has no cover.
 class CoverArt extends StatelessWidget {
   const CoverArt({
     super.key,
     required this.coverPath,
+    this.title,
+    this.artist,
     this.size,
     this.borderRadius = Radii.small,
   });
 
   final String? coverPath;
+
+  /// Printed on the plain sleeve shown when there is no cover. Without a
+  /// title, the OffBeat logo stands in instead.
+  final String? title;
+  final String? artist;
 
   /// Width and height. When null, fills the available space as a square.
   final double? size;
@@ -75,13 +96,12 @@ class CoverArt extends StatelessWidget {
 
     final Widget image = coverPath == null
         ? _placeholder(context, side)
-        : Image.file(
-            File(coverPath!),
+        : Image(
+            // Decoded at display size so long lists stay light on memory.
+            image: coverImage(coverPath!, width: (side * pixelRatio).round()),
             width: side,
             height: side,
             fit: BoxFit.cover,
-            // Decode at display size so long lists stay light on memory.
-            cacheWidth: (side * pixelRatio).round(),
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => _placeholder(context, side),
           );
@@ -93,6 +113,20 @@ class CoverArt extends StatelessWidget {
   }
 
   Widget _placeholder(BuildContext context, double side) {
+    final title = this.title;
+    if (title != null && title.trim().isNotEmpty) {
+      // Printed artwork: sized to the sleeve, so the phone's text size
+      // setting must not make it spill out.
+      return MediaQuery.withNoTextScaling(
+        child: _Sleeve(
+          title: title.trim(),
+          artist: artist,
+          side: side,
+          // A round picture (artists) keeps its text inside the circle.
+          round: borderRadius >= side / 2,
+        ),
+      );
+    }
     return ColoredBox(
       color: context.colors.surfaceContainer,
       child: Padding(
@@ -105,4 +139,112 @@ class CoverArt extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A plain sleeve, like a cassette label: one printed-ink color picked from
+/// the song, its title set bold at the bottom and the artist small on top.
+/// Small sleeves (list rows) keep only the color and the title's first word.
+class _Sleeve extends StatelessWidget {
+  const _Sleeve({
+    required this.title,
+    required this.artist,
+    required this.side,
+    required this.round,
+  });
+
+  final String title;
+  final String? artist;
+  final double side;
+  final bool round;
+
+  @override
+  Widget build(BuildContext context) {
+    var hash = 0;
+    final artist = this.artist;
+    for (final unit in '$title|${artist ?? ''}'.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    final color = OffBeatColors.sleeves[hash % OffBeatColors.sleeves.length];
+    final small = side < 80;
+    return ColoredBox(
+      color: color,
+      child: Padding(
+        padding: EdgeInsets.all(
+          side *
+              (round
+                  ? 0.2
+                  : small
+                  ? 0.12
+                  : 0.09),
+        ),
+        child: Column(
+          crossAxisAlignment: round
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
+          mainAxisAlignment: round
+              ? MainAxisAlignment.center
+              : MainAxisAlignment.spaceBetween,
+          children: [
+            if (!small &&
+                !round &&
+                artist != null &&
+                artist != Song.unknownArtist)
+              Text(
+                artist.toUpperCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: OffBeatColors.sleeveText.withValues(alpha: 0.8),
+                  fontSize: side * 0.075,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: side * 0.006,
+                ),
+              )
+            else
+              const SizedBox.shrink(),
+            if (round)
+              // Initials, like a contact picture: the full name is right
+              // under the circle, and long names never break inside it.
+              Text(
+                _initials(title),
+                style: TextStyle(
+                  color: OffBeatColors.sleeveText,
+                  fontSize: side * 0.3,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -side * 0.005,
+                ),
+              )
+            else
+              Text(
+                small ? title.split(RegExp(r'\s+')).first : title,
+                textAlign: round ? TextAlign.center : TextAlign.start,
+                maxLines: small ? 1 : 3,
+                overflow: small ? TextOverflow.clip : TextOverflow.ellipsis,
+                softWrap: !small,
+                style: TextStyle(
+                  color: OffBeatColors.sleeveText,
+                  fontSize: side * (small ? 0.22 : 0.13),
+                  fontWeight: FontWeight.w800,
+                  height: 1.08,
+                  letterSpacing: -side * 0.001,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "ONE OK ROCK" → "OO", "Olly Murs" → "OM", "Katie_edits" → "K".
+String _initials(String name) {
+  final words = name
+      .split(RegExp(r'[\s_\-]+'))
+      .where((word) => word.isNotEmpty)
+      .toList();
+  return words
+      .take(2)
+      .map((word) => word.characters.first)
+      .join()
+      .toUpperCase();
 }

@@ -1,23 +1,37 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../core/layout.dart';
+import '../core/theme.dart';
+import '../models/playlist.dart';
 import '../providers/library_provider.dart';
 import '../providers/play_count_provider.dart';
 import '../providers/playback_memory_provider.dart';
 import '../providers/player_provider.dart';
+import '../providers/playlist_provider.dart';
 import '../providers/sound_provider.dart';
 import '../services/audio_permission.dart';
+import '../services/lyrics_loader.dart';
+import '../widgets/cover_art.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/glass.dart';
 import '../widgets/mini_player.dart';
+import '../widgets/lyrics_view.dart';
 import '../widgets/now_playing_view.dart';
+import '../widgets/player_controls.dart';
+import '../widgets/queue_sheet.dart';
+import '../widgets/sleep_timer_button.dart';
+import '../widgets/song_tile.dart';
+import '../widgets/sound_sheet.dart';
 import 'favorites_screen.dart';
+import 'home_tab.dart';
 import 'library_screen.dart';
 import 'now_playing_screen.dart';
+import 'playlist_detail_screen.dart';
 import 'playlists_screen.dart';
 import 'settings_screen.dart';
-
-/// Windows wider than this get the laptop layout.
-const wideLayoutWidth = 800.0;
 
 /// App shell: the tabs plus navigation and player. Phones get a bottom bar
 /// and mini player; wide windows a sidebar and a Now Playing panel.
@@ -31,7 +45,15 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _tab = 0;
 
+  static const _libraryTab = 1;
+
   static const _tabs = [
+    (
+      icon: Icons.home_outlined,
+      selectedIcon: Icons.home_rounded,
+      label: 'Home',
+      screen: HomeTab(),
+    ),
     (
       icon: Icons.library_music_outlined,
       selectedIcon: Icons.library_music_rounded,
@@ -65,9 +87,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.watch(soundEffectsProvider);
     _listenForMessages();
     // Ctrl+F jumps to the library, which then opens its search field.
-    ref.listen(searchRequestProvider, (_, _) => _selectTab(0));
+    ref.listen(searchRequestProvider, (_, _) => _selectTab(_libraryTab));
 
     final tabs = _TabFade(
+      // Keeps each tab's scroll and search when a turned phone or a resized
+      // window switches between the two layouts.
+      key: _tabsKey,
       index: _tab,
       child: IndexedStack(
         index: _tab,
@@ -77,105 +102,199 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     return LayoutBuilder(
       builder: (context, constraints) => constraints.maxWidth > wideLayoutWidth
-          ? _buildWide(tabs, extendedRail: constraints.maxWidth > 1100)
+          // A phone on its side is too short for the playlists, so it gets
+          // the slim icon-only sidebar.
+          ? _buildWide(
+              tabs,
+              extendedRail:
+                  constraints.maxWidth > 1100 && constraints.maxHeight > 560,
+            )
           : _buildNarrow(tabs),
     );
   }
 
-  /// Phones: tabs, mini player and bottom navigation.
+  /// Phones: tabs, with the mini player and tab bar floating over them as
+  /// glass pills; the list scrolls on underneath. Scrolling down folds both
+  /// into one slim pill to give the list more room; scrolling up, or a tap
+  /// on the tab button, unfolds them.
   Widget _buildNarrow(Widget tabs) {
-    return Scaffold(
-      body: tabs,
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // The navigation bar below already keeps clear of the system bar.
-          MediaQuery.removePadding(
-            context: context,
-            removeBottom: true,
-            child: MiniPlayer(
-              onTap: () => Navigator.of(context).push(NowPlayingScreen.route()),
+    final systemBar = MediaQuery.viewPaddingOf(context).bottom;
+    void openPlayer() => Navigator.of(context).push(NowPlayingScreen.route());
+    final tab = _tabs[_tab];
+
+    final unfolded = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MiniPlayer(onTap: openPlayer),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+          child: Glass(
+            color: context.colors.glassRaised,
+            borderRadius: BorderRadius.circular(Radii.pill),
+            outlined: true,
+            child: NavigationBar(
+              height: 64,
+              backgroundColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              selectedIndex: _tab,
+              onDestinationSelected: _selectTab,
+              destinations: [
+                for (final tab in _tabs)
+                  NavigationDestination(
+                    icon: Icon(tab.icon),
+                    selectedIcon: Icon(tab.selectedIcon),
+                    label: tab.label,
+                  ),
+              ],
             ),
           ),
-          NavigationBar(
-            selectedIndex: _tab,
-            onDestinationSelected: _selectTab,
-            destinations: [
-              for (final tab in _tabs)
-                NavigationDestination(
-                  icon: Icon(tab.icon),
-                  selectedIcon: Icon(tab.selectedIcon),
-                  label: tab.label,
-                ),
-            ],
+        ),
+      ],
+    );
+
+    final folded = Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      child: Row(
+        children: [
+          _RoundGlassButton(
+            tooltip: 'Show tabs',
+            icon: tab.selectedIcon,
+            selected: true,
+            onTap: () => setState(() => _folded = false),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: MiniPlayer(onTap: openPlayer, compact: true)),
+          const SizedBox(width: 8),
+          _RoundGlassButton(
+            tooltip: 'Search',
+            icon: Icons.search_rounded,
+            onTap: () {
+              setState(() => _folded = false);
+              ref.read(searchRequestProvider.notifier).request();
+            },
           ),
         ],
       ),
     );
+
+    return Scaffold(
+      extendBody: true,
+      body: NotificationListener<UserScrollNotification>(
+        onNotification: (notification) {
+          // Only up-and-down lists, not the shelves that scroll sideways.
+          if (notification.metrics.axis == Axis.vertical) {
+            final fold = switch (notification.direction) {
+              ScrollDirection.reverse => true,
+              ScrollDirection.forward => false,
+              ScrollDirection.idle => _folded,
+            };
+            if (fold != _folded) setState(() => _folded = fold);
+          }
+          return false;
+        },
+        child: tabs,
+      ),
+      bottomNavigationBar: MediaQuery.removePadding(
+        context: context,
+        removeBottom: true,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(4, 0, 4, systemBar + 8),
+          child: AnimatedSize(
+            duration: context.motion(const Duration(milliseconds: 250)),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.bottomCenter,
+            child: _folded ? folded : unfolded,
+          ),
+        ),
+      ),
+    );
   }
 
-  /// Laptops and wide windows: sidebar, list, and Now Playing on the right.
+  /// Whether the phone's tab bar is folded into one slim pill.
+  bool _folded = false;
+
+  /// Laptops, wide windows and phones on their side, laid out like desktop
+  /// music apps: sidebar on the left, a player bar along the bottom, and
+  /// lyrics or the queue on the right when asked for. Pages opened from a
+  /// tab open between the sidebar and the bar, so both stay in reach.
   Widget _buildWide(Widget tabs, {required bool extendedRail}) {
     return Scaffold(
-      body: Row(
-        children: [
-          NavigationRail(
-            extended: extendedRail,
-            selectedIndex: _tab,
-            onDestinationSelected: _selectTab,
-            labelType: extendedRail
-                ? NavigationRailLabelType.none
-                : NavigationRailLabelType.all,
-            leading: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: SvgPicture.asset(
-                'assets/logo/offbeat.svg',
-                width: 40,
-                height: 40,
-              ),
-            ),
-            destinations: [
-              for (final tab in _tabs)
-                NavigationRailDestination(
-                  icon: Icon(tab.icon),
-                  selectedIcon: Icon(tab.selectedIcon),
-                  label: Text(tab.label),
-                ),
-            ],
-          ),
-          const VerticalDivider(width: 1),
-          Expanded(child: tabs),
-          const VerticalDivider(width: 1),
-          SizedBox(
-            width: 360,
-            child: SafeArea(
-              child: Column(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: Row(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 12, 8, 0),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Now Playing',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                        const NowPlayingActions(),
-                      ],
+                  // A shade darker than the page, like the player bar.
+                  Material(
+                    color: context.colors.surfaceContainerLowest,
+                    child: _Sidebar(
+                      extended: extendedRail,
+                      selected: _tab,
+                      onSelect: _selectTab,
+                      onOpenPlaylist: (id) => _content.currentState?.push(
+                        PlaylistDetailScreen.route(id),
+                      ),
                     ),
                   ),
-                  const Expanded(child: NowPlayingView()),
+                  const VerticalDivider(width: 1),
+                  Expanded(
+                    // Back closes an opened page before leaving the app.
+                    child: NavigatorPopHandler<Object?>(
+                      onPopWithResult: (_) => _content.currentState?.maybePop(),
+                      child: Navigator(
+                        key: _content,
+                        pages: [
+                          MaterialPage(
+                            key: const ValueKey('tabs'),
+                            child: tabs,
+                          ),
+                        ],
+                        onDidRemovePage: (_) {},
+                      ),
+                    ),
+                  ),
+                  if (_panel case final panel?) ...[
+                    const VerticalDivider(width: 1),
+                    SizedBox(
+                      width: 340,
+                      child: _SidePanel(
+                        panel: panel,
+                        onClose: () => setState(() => _panel = null),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
-          ),
-        ],
+            _PlayerBar(
+              panel: _panel,
+              onPanel: (panel) =>
+                  setState(() => _panel = _panel == panel ? null : panel),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  void _selectTab(int index) => setState(() => _tab = index);
+  final _tabsKey = GlobalKey();
+
+  /// Pages opened from a tab, in the laptop layout.
+  final _content = GlobalKey<NavigatorState>();
+
+  /// Lyrics or queue on the right, in the laptop layout.
+  _Panel? _panel;
+
+  void _selectTab(int index) {
+    // Back to the tab itself, from any page opened on top of it.
+    _content.currentState?.popUntil((route) => route.isFirst);
+    setState(() {
+      _tab = index;
+      _folded = false;
+    });
+  }
 
   /// Shows scan results and playback problems as snackbars, whichever tab
   /// is open.
@@ -197,7 +316,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.listen(failedSongProvider, (_, failed) {
       final song = failed.value;
       if (song != null) {
-        _showSnackBar("Skipped \"${song.title}\": can't play this file");
+        _showSnackBar(
+          song.isOnline
+              ? "Skipped \"${song.title}\": can't reach YouTube right now"
+              : "Skipped \"${song.title}\": can't play this file",
+        );
       }
     });
   }
@@ -212,7 +335,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 /// Fades the new tab in when the tab changes. The tabs stay alive
 /// underneath, so each keeps its scroll position and search.
 class _TabFade extends StatefulWidget {
-  const _TabFade({required this.index, required this.child});
+  const _TabFade({super.key, required this.index, required this.child});
 
   final int index;
   final Widget child;
@@ -251,4 +374,346 @@ class _TabFadeState extends State<_TabFade>
   @override
   Widget build(BuildContext context) =>
       FadeTransition(opacity: _opacity, child: widget.child);
+}
+
+/// What the laptop layout shows on the right.
+enum _Panel { lyrics, queue }
+
+/// The laptop layout's left column: the tabs, then your playlists. Slim,
+/// icons only, when the window is small or short.
+class _Sidebar extends ConsumerWidget {
+  const _Sidebar({
+    required this.extended,
+    required this.selected,
+    required this.onSelect,
+    required this.onOpenPlaylist,
+  });
+
+  final bool extended;
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final ValueChanged<int> onOpenPlaylist;
+
+  static const _tabs = _HomeScreenState._tabs;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final logo = SvgPicture.asset('assets/logo/offbeat.svg', width: 36);
+    if (!extended) {
+      return NavigationRail(
+        selectedIndex: selected,
+        onDestinationSelected: onSelect,
+        labelType: NavigationRailLabelType.all,
+        backgroundColor: Colors.transparent,
+        leading: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: logo,
+        ),
+        destinations: [
+          for (final tab in _tabs)
+            NavigationRailDestination(
+              icon: Icon(tab.icon),
+              selectedIcon: Icon(tab.selectedIcon),
+              label: Text(tab.label),
+            ),
+        ],
+      );
+    }
+
+    final colors = context.colors;
+    final textTheme = Theme.of(context).textTheme;
+    final playlists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
+    return SizedBox(
+      width: 248,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 20, 8, 20),
+              child: Row(
+                children: [
+                  logo,
+                  const SizedBox(width: 12),
+                  Text('OffBeat', style: textTheme.titleLarge),
+                ],
+              ),
+            ),
+            for (final (index, tab) in _tabs.indexed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: ListTile(
+                  selected: index == selected,
+                  selectedColor: colors.primary,
+                  selectedTileColor: colors.primary.withValues(alpha: 0.14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(Radii.medium),
+                  ),
+                  leading: Icon(
+                    index == selected ? tab.selectedIcon : tab.icon,
+                  ),
+                  title: Text(tab.label),
+                  onTap: () => onSelect(index),
+                ),
+              ),
+            if (playlists.isNotEmpty) ...[
+              const Divider(height: 24),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  'Your playlists',
+                  style: textTheme.labelLarge?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  children: [
+                    for (final playlist in playlists)
+                      ListTile(
+                        dense: true,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(Radii.medium),
+                        ),
+                        leading: CoverArt(
+                          coverPath: playlist.coverPath,
+                          title: playlist.name,
+                          size: 36,
+                        ),
+                        title: Text(
+                          playlist.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          '${playlist.songCount} '
+                          '${playlist.songCount == 1 ? 'song' : 'songs'}',
+                          style: TextStyle(color: colors.onSurfaceVariant),
+                        ),
+                        onTap: () => onOpenPlaylist(playlist.id),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The laptop layout's player along the bottom: the song on the left, the
+/// controls and seek bar in the middle, the extras on the right.
+class _PlayerBar extends ConsumerWidget {
+  const _PlayerBar({required this.panel, required this.onPanel});
+
+  final _Panel? panel;
+  final ValueChanged<_Panel> onPanel;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final song = ref.watch(currentSongProvider).value;
+    if (song == null) return const SizedBox.shrink();
+    final colors = context.colors;
+    void openNowPlaying() =>
+        Navigator.of(context).push(NowPlayingScreen.route());
+
+    return Material(
+      color: colors.surfaceContainerLowest,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: Row(
+                children: [
+                  // The cover and title open the full player, as in other
+                  // desktop music apps.
+                  Flexible(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(Radii.small),
+                      onTap: openNowPlaying,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CoverArt(
+                              coverPath: song.coverPath,
+                              title: song.title,
+                              artist: song.artist,
+                              size: 56,
+                            ),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SongTitle(song: song),
+                                  Text(
+                                    song.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  FavoriteButton(song: song),
+                ],
+              ),
+            ),
+            Expanded(
+              flex: 4,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    child: const PlayerControls(showModes: true, dense: true),
+                  ),
+                  PlayingSeekBar(fallback: song.duration, inline: true),
+                ],
+              ),
+            ),
+            Expanded(
+              flex: 3,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  IconButton(
+                    tooltip: 'Lyrics',
+                    isSelected: panel == _Panel.lyrics,
+                    icon: const Icon(Icons.lyrics_outlined),
+                    selectedIcon: const Icon(Icons.lyrics_rounded),
+                    onPressed: () => onPanel(_Panel.lyrics),
+                  ),
+                  IconButton(
+                    tooltip: 'Queue',
+                    isSelected: panel == _Panel.queue,
+                    icon: const Icon(Icons.queue_music_rounded),
+                    onPressed: () => onPanel(_Panel.queue),
+                  ),
+                  const SleepTimerButton(),
+                  IconButton(
+                    tooltip: 'Sound',
+                    icon: const Icon(Icons.graphic_eq_rounded),
+                    onPressed: () => showSoundSheet(context),
+                  ),
+                  IconButton(
+                    tooltip: 'Full player',
+                    icon: const Icon(Icons.open_in_full_rounded),
+                    onPressed: openNowPlaying,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Lyrics or the queue, beside the page in the laptop layout.
+class _SidePanel extends ConsumerWidget {
+  const _SidePanel({required this.panel, required this.onClose});
+
+  final _Panel panel;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final song = ref.watch(currentSongProvider).value;
+    final lyrics = song == null
+        ? Lyrics.none
+        : ref.watch(lyricsProvider(song.path)).value ?? Lyrics.none;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  panel == _Panel.lyrics ? 'Lyrics' : 'Queue',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Close',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: onClose,
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: switch (panel) {
+            _Panel.queue => const QueueView(),
+            _ when song == null || lyrics.isEmpty => const EmptyState(
+              icon: Icons.lyrics_outlined,
+              title: 'No lyrics',
+              hint: 'Find lyrics for this song with ⋮ › Edit tags & details.',
+            ),
+            _ => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: LyricsView(
+                // A new view when the song or its lyrics change.
+                key: ValueKey((song.path, lyrics.text)),
+                lyrics: lyrics,
+              ),
+            ),
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// A round glass button beside the folded mini player.
+class _RoundGlassButton extends StatelessWidget {
+  const _RoundGlassButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+    this.selected = false,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Glass(
+      color: context.colors.glassRaised,
+      borderRadius: BorderRadius.circular(Radii.pill),
+      outlined: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: IconButton(
+          tooltip: tooltip,
+          iconSize: 26,
+          padding: const EdgeInsets.all(12),
+          color: selected ? context.colors.primary : null,
+          icon: Icon(icon),
+          onPressed: onTap,
+        ),
+      ),
+    );
+  }
 }

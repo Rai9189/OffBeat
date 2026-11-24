@@ -5,9 +5,11 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../core/theme.dart';
 import '../core/utils/song_filter.dart';
 import '../providers/library_provider.dart';
+import '../providers/online_provider.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/song_list.dart';
 import '../widgets/sort_sheet.dart';
+import 'online_search_screen.dart';
 
 /// All songs with search and sort, or a welcome screen when the library is
 /// still empty.
@@ -64,6 +66,10 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
       songsProvider.select((songs) => songs.value?.length ?? 0),
     );
     final sort = ref.watch(librarySortProvider);
+    final query = ref.watch(librarySearchProvider);
+    final searchOnline = ref.watch(onlineProvider) && query.trim().isNotEmpty;
+    void openOnline() =>
+        Navigator.of(context).push(OnlineSearchScreen.route(query: query));
     final scanning = library.isScanning
         ? const PreferredSize(
             preferredSize: Size.fromHeight(2),
@@ -74,7 +80,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (!hasSongs) {
       return Scaffold(
         appBar: AppBar(title: const Text('Library'), bottom: scanning),
-        body: _EmptyLibrary(isScanning: library.isScanning),
+        body: EmptyLibrary(isScanning: library.isScanning),
       );
     }
 
@@ -83,11 +89,29 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
         title: 'Library',
         songs: visibleSongs,
         countLabel: songCountLabel(visibleSongs.length, totalSongs),
-        empty: const EmptyState(
+        empty: EmptyState(
           icon: Icons.search_off_rounded,
           title: 'No songs match',
           hint: 'Try another word, or check the hidden folders in Settings.',
+          action: searchOnline
+              ? FilledButton.icon(
+                  onPressed: openOnline,
+                  icon: const Icon(Icons.public_rounded),
+                  label: const Text('Search YouTube'),
+                )
+              : null,
         ),
+        // While online, a search can go on to YouTube.
+        footer: searchOnline
+            ? ListTile(
+                leading: const SizedBox.square(
+                  dimension: 52,
+                  child: Icon(Icons.public_rounded),
+                ),
+                title: Text('Search YouTube for “${query.trim()}”'),
+                onTap: openOnline,
+              )
+            : null,
         scanning: library.isScanning && !_refreshing,
         onRefresh: _refresh,
         letterOf: sort.by.isText ? (song) => sortLetter(song, sort)! : null,
@@ -134,7 +158,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
 }
 
 const _pill = OutlineInputBorder(
-  borderRadius: BorderRadius.all(Radius.circular(100)),
+  borderRadius: BorderRadius.all(Radius.circular(Radii.pill)),
   borderSide: BorderSide.none,
 );
 
@@ -144,8 +168,8 @@ String songCountLabel(int visible, int total) {
   return visible == total ? '$total $noun' : '$visible of $total $noun';
 }
 
-class _EmptyLibrary extends ConsumerWidget {
-  const _EmptyLibrary({required this.isScanning});
+class EmptyLibrary extends ConsumerWidget {
+  const EmptyLibrary({super.key, required this.isScanning});
 
   final bool isScanning;
 

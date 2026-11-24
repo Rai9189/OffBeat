@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../core/utils/lrc_parser.dart';
 import '../providers/player_provider.dart';
+import '../providers/theme_provider.dart';
 import '../services/lyrics_loader.dart';
 
 /// Synced lyrics: the current line is highlighted and kept in the middle;
@@ -20,7 +22,7 @@ class LyricsView extends ConsumerStatefulWidget {
 }
 
 class _LyricsViewState extends ConsumerState<LyricsView> {
-  static const _lineHeight = 44.0;
+  static const _lineHeight = 72.0;
   final _scroll = ScrollController();
   int _current = -1;
   late final List<LyricLine> _lines = widget.lyrics.lines;
@@ -37,8 +39,8 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
     final target = index * _lineHeight - viewport / 2 + _lineHeight / 2;
     _scroll.animateTo(
       target.clamp(0, math.max(0.0, _scroll.position.maxScrollExtent)),
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOut,
+      duration: context.motion(const Duration(milliseconds: 500)),
+      curve: Curves.easeOutCubic,
     );
   }
 
@@ -63,29 +65,60 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(current));
     }
 
+    // Big, bold lines; the current one bright and full size, the others
+    // dimmer, a little smaller, and more blurred the further they are.
+    final noBlur = ref.watch(reduceBlurProvider);
+    final style = textTheme.titleLarge?.copyWith(
+      fontWeight: FontWeight.w800,
+      height: 1.2,
+    );
     return ListView.builder(
       controller: _scroll,
       itemExtent: _lineHeight,
       itemCount: _lines.length,
       itemBuilder: (context, index) {
         final line = _lines[index];
-        final isCurrent = index == current;
+        final distance = (index - current).abs().clamp(0, 4).toDouble();
         return InkWell(
-          borderRadius: BorderRadius.circular(Radii.small),
+          borderRadius: BorderRadius.circular(Radii.medium),
           onTap: () => ref.read(audioHandlerProvider).seek(line.time),
-          child: Center(
-            child: Text(
-              line.text.isEmpty ? '♪' : line.text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: textTheme.titleMedium?.copyWith(
-                color: isCurrent
-                    ? context.colors.primary
-                    : context.colors.onSurfaceVariant,
-                fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-              ),
-            ),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: distance),
+            duration: context.motion(const Duration(milliseconds: 400)),
+            curve: Curves.easeOutCubic,
+            builder: (context, d, child) {
+              final away = math.min(d, 1.0);
+              Widget text = Transform.scale(
+                scale: 1 - away * 0.06,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  line.text.isEmpty ? '♪' : line.text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: style?.copyWith(
+                    color: context.colors.onSurface.withValues(
+                      alpha: 1 - away * 0.65,
+                    ),
+                  ),
+                ),
+              );
+              if (d > 0.05 && !noBlur) {
+                text = ImageFiltered(
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: d * 0.8,
+                    sigmaY: d * 0.8,
+                  ),
+                  child: text,
+                );
+              }
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: text,
+                ),
+              );
+            },
           ),
         );
       },

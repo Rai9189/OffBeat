@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/theme.dart';
+import '../widgets/dialogs.dart';
 import '../services/cover_search.dart';
 
 /// Google Images inside the app (Android). Long-press a picture to use it
@@ -62,8 +63,8 @@ class _GoogleImagesScreenState extends State<GoogleImagesScreen> {
     if (_downloading || url.isEmpty) return;
     final use = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Use this picture?'),
+      builder: (context) => GlassAlert(
+        title: 'Use this picture?',
         content: ClipRRect(
           borderRadius: BorderRadius.circular(Radii.small),
           child: url.startsWith('data:')
@@ -71,13 +72,14 @@ class _GoogleImagesScreenState extends State<GoogleImagesScreen> {
               : Image.network(url),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+          GlassAlertAction(
+            'Use as cover',
+            bold: true,
+            onTap: () => Navigator.of(context).pop(true),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Use as cover'),
+          GlassAlertAction(
+            'Cancel',
+            onTap: () => Navigator.of(context).pop(false),
           ),
         ],
       ),
