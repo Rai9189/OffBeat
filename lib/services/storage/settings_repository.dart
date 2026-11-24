@@ -25,6 +25,8 @@ class SettingsRepository {
   static const _fadeMs = 'fadeMs';
   static const _soundEffects = 'soundEffects';
   static const _librarySort = 'librarySort';
+  static const _reduceBlur = 'reduceBlur';
+  static const _online = 'online';
 
   Future<List<String>> getMusicFolders() async {
     final raw = await _get(_musicFolders);
@@ -135,6 +137,16 @@ class SettingsRepository {
 
   Future<void> setAccentFromCover(bool enabled) =>
       _set(_accentFromCover, '$enabled');
+
+  /// Whether online features (YouTube) are on. Off unless switched on.
+  Future<bool> getOnline() async => await _get(_online) == 'true';
+
+  Future<void> setOnline(bool enabled) => _set(_online, '$enabled');
+
+  /// Solid bars and menus instead of frosted glass, for slower phones.
+  Future<bool> getReduceBlur() async => await _get(_reduceBlur) == 'true';
+
+  Future<void> setReduceBlur(bool enabled) => _set(_reduceBlur, '$enabled');
 
   Future<String?> _get(String key) async {
     final row = await (_db.select(

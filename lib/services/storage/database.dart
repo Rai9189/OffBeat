@@ -51,6 +51,20 @@ class PlaylistSongs extends Table {
   Set<Column<Object>> get primaryKey => {playlistId, songPath};
 }
 
+/// One row per counted play (see PlayCounter), for "Recently played" and,
+/// later, listening stats. Rows go with the song.
+@DataClassName('PlayRow')
+// "Recently played" looks up each song's last play; Replay a stretch of
+// dates. Without these, both read every play ever made.
+@TableIndex(name: 'plays_by_song', columns: {#songPath, #playedAt})
+@TableIndex(name: 'plays_by_date', columns: {#playedAt, #songPath})
+class Plays extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get songPath =>
+      text().references(Songs, #path, onDelete: KeyAction.cascade)();
+  DateTimeColumn get playedAt => dateTime()();
+}
+
 /// Simple key/value store for settings (folders, last song, theme, ...).
 @DataClassName('SettingRow')
 class Settings extends Table {
@@ -61,13 +75,13 @@ class Settings extends Table {
   Set<Column<Object>> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [Songs, Playlists, PlaylistSongs, Settings])
+@DriftDatabase(tables: [Songs, Playlists, PlaylistSongs, Settings, Plays])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
     : super(executor ?? driftDatabase(name: 'offbeat'));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -83,6 +97,11 @@ class AppDatabase extends _$AppDatabase {
         // Songs without a size are read again on the next scan, so the
         // versions already in the files show up without a manual rescan.
         await customStatement('UPDATE songs SET size_bytes = NULL');
+      }
+      if (from < 4) await m.createTable(plays);
+      if (from < 5) {
+        await m.createIndex(playsBySong);
+        await m.createIndex(playsByDate);
       }
     },
     beforeOpen: (details) async {

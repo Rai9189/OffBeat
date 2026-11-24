@@ -30,8 +30,10 @@ class SongRepository {
   Future<SyncResult> sync(List<Song> scanned, {DateTime? now}) {
     final addedAt = now ?? DateTime.now();
     return _db.transaction(() async {
+      // Saved YouTube songs have no file to find, so a scan leaves them be.
       final existing = (await _db.select(_db.songs).get())
           .map((row) => row.path)
+          .where((path) => !path.startsWith(Song.youtubePrefix))
           .toSet();
       final scannedPaths = scanned.map((s) => s.path).toSet();
 
@@ -117,16 +119,82 @@ class SongRepository {
       await (_db.update(_db.playlistSongs)
             ..where((ps) => ps.songPath.equals(oldPath)))
           .write(PlaylistSongsCompanion(songPath: Value(song.path)));
+      await (_db.update(_db.plays)..where((p) => p.songPath.equals(oldPath)))
+          .write(PlaysCompanion(songPath: Value(song.path)));
       await (_db.delete(_db.songs)..where((s) => s.path.equals(oldPath))).go();
     });
   }
 
-  /// Counts one more play of the song at [path].
-  Future<void> addPlay(String path) => _db.customUpdate(
-    'UPDATE songs SET play_count = play_count + 1 WHERE path = ?',
-    variables: [Variable.withString(path)],
-    updates: {_db.songs},
-  );
+  /// Keeps a YouTube song in the library (needed before it can be a
+  /// favorite or go in a playlist). Does nothing if it's already there.
+  Future<void> saveOnline(Song song) => _db
+      .into(_db.songs)
+      .insert(
+        SongsCompanion.insert(
+          path: song.path,
+          title: song.title,
+          artist: song.artist,
+          durationMs: Value(song.duration?.inMilliseconds),
+          coverPath: Value(song.coverPath),
+          addedAt: DateTime.now(),
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+
+  /// Counts one more play of the song at [path], and notes when. YouTube
+  /// songs only count once they're saved in the library.
+  Future<void> addPlay(String path, {DateTime? at}) =>
+      _db.transaction(() async {
+        final saved = await (_db.select(
+          _db.songs,
+        )..where((s) => s.path.equals(path))).getSingleOrNull();
+        if (saved == null) return;
+        await _db.customUpdate(
+          'UPDATE songs SET play_count = play_count + 1 WHERE path = ?',
+          variables: [Variable.withString(path)],
+          updates: {_db.songs},
+        );
+        await _db
+            .into(_db.plays)
+            .insert(
+              PlaysCompanion.insert(
+                songPath: path,
+                playedAt: at ?? DateTime.now(),
+              ),
+            );
+      });
+
+  /// How often each song was played from [from] up to [to], most first.
+  Stream<List<({String path, int plays})>> watchPlaysBetween(
+    DateTime from,
+    DateTime to,
+  ) {
+    final plays = _db.plays.id.count();
+    final query = _db.selectOnly(_db.plays)
+      ..addColumns([_db.plays.songPath, plays])
+      ..where(_db.plays.playedAt.isBetweenValues(from, to))
+      ..groupBy([_db.plays.songPath])
+      ..orderBy([OrderingTerm.desc(plays)]);
+    return query.watch().map(
+      (rows) => [
+        for (final row in rows)
+          (path: row.read(_db.plays.songPath)!, plays: row.read(plays)!),
+      ],
+    );
+  }
+
+  /// Paths of the songs played last, most recent first, each once.
+  Stream<List<String>> watchRecentlyPlayed({int limit = 30}) {
+    final last = _db.plays.playedAt.max();
+    final query = _db.selectOnly(_db.plays)
+      ..addColumns([_db.plays.songPath, last])
+      ..groupBy([_db.plays.songPath])
+      ..orderBy([OrderingTerm.desc(last)])
+      ..limit(limit);
+    return query.watch().map(
+      (rows) => [for (final row in rows) row.read(_db.plays.songPath)!],
+    );
+  }
 
   /// Removes songs whose files were deleted (they drop out of playlists).
   Future<void> delete(Iterable<String> paths) =>
@@ -138,20 +206,27 @@ class SongRepository {
     );
   }
 
-  static Song toSong(SongRow row) => Song(
-    path: row.path,
-    title: row.title,
-    version: row.version,
-    artist: row.artist,
-    album: row.album,
-    duration: row.durationMs == null
-        ? null
-        : Duration(milliseconds: row.durationMs!),
-    coverPath: row.coverPath,
-    addedAt: row.addedAt,
-    isFavorite: row.isFavorite,
-    year: row.year,
-    size: row.sizeBytes,
-    playCount: row.playCount,
-  );
+  static Song toSong(SongRow row) {
+    // "ONE OK ROCK - The Beginning" with no artist tag: show the artist
+    // from the name. The file itself is left as it is.
+    final split = row.artist == Song.unknownArtist
+        ? Song.splitTitle(row.title)
+        : null;
+    return Song(
+      path: row.path,
+      title: split?.title ?? row.title,
+      version: row.version,
+      artist: split?.artist ?? row.artist,
+      album: row.album,
+      duration: row.durationMs == null
+          ? null
+          : Duration(milliseconds: row.durationMs!),
+      coverPath: row.coverPath,
+      addedAt: row.addedAt,
+      isFavorite: row.isFavorite,
+      year: row.year,
+      size: row.sizeBytes,
+      playCount: row.playCount,
+    );
+  }
 }

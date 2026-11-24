@@ -85,16 +85,32 @@ List<Song> filterAndSortSongs(
   String query,
   SortOptions options,
 ) {
-  final needle = query.trim().toLowerCase();
-  final result = [
-    for (final song in songs)
-      if (needle.isEmpty ||
-          song.title.toLowerCase().contains(needle) ||
-          (song.version?.toLowerCase().contains(needle) ?? false) ||
-          song.artist.toLowerCase().contains(needle))
-        song,
-  ];
+  // The whole list is sorted once and kept; typing in the search box then
+  // only filters it, which stays fast with thousands of songs.
+  final last = _last;
+  final sorted =
+      last != null &&
+          identical(last.songs, songs) &&
+          last.options.by == options.by &&
+          last.options.reversed == options.reversed &&
+          last.options.symbolsLast == options.symbolsLast &&
+          last.options.seed == options.seed
+      ? last.sorted
+      : _sort(songs, options);
+  _last = (songs: songs, options: options, sorted: sorted);
 
+  // Accents don't matter either way: "beyonce" finds "Beyoncé".
+  final needle = _foldAccents(query.trim().toLowerCase());
+  return [
+    for (final song in sorted)
+      if (needle.isEmpty || _searchKey(song).contains(needle)) song,
+  ];
+}
+
+({List<Song> songs, SortOptions options, List<Song> sorted})? _last;
+
+List<Song> _sort(List<Song> songs, SortOptions options) {
+  final result = [...songs];
   if (options.by == SongSort.random) {
     // Same songs and seed, same order: it only changes on Shuffle again.
     result
@@ -104,14 +120,16 @@ List<Song> filterAndSortSongs(
   }
 
   final symbolsLast = options.symbolsLast;
-  int text(String a, String b) =>
-      _textKey(a, symbolsLast).compareTo(_textKey(b, symbolsLast));
+  // Each text is folded once and kept, not once per comparison and per
+  // keystroke: with thousands of songs that is most of the work.
+  final keys = symbolsLast ? _keysSymbolsLast : _keys;
+  String key(String text) => keys[text] ??= _textKey(text, symbolsLast);
+  int text(String a, String b) => key(a).compareTo(key(b));
   int byTitle(Song a, Song b) => text(a.title, b.title);
   // The # group, then songs missing the value, stay at the end in either
   // direction.
-  int lastGroup(String? value) => value == null
-      ? 2
-      : (letterGroup(value, symbolsLast: symbolsLast) == '#' ? 1 : 0);
+  int lastGroup(String? value) =>
+      value == null ? 2 : (_groupOf(key(value)) == '#' ? 1 : 0);
 
   final sign = options.reversed ? -1 : 1;
   int compareText(String? Function(Song) value, Song a, Song b) {
@@ -185,11 +203,25 @@ String? sortLetter(Song song, SortOptions options) {
 
 /// The A–Z letter [text] sorts under, or `#` for numbers, other scripts
 /// and (with [symbolsLast]) leading symbols.
-String letterGroup(String text, {required bool symbolsLast}) {
-  final key = _textKey(text, symbolsLast);
+String letterGroup(String text, {required bool symbolsLast}) =>
+    _groupOf(_textKey(text, symbolsLast));
+
+String _groupOf(String key) {
   final first = key.isEmpty ? 0 : key.codeUnitAt(0);
   return first >= 0x61 && first <= 0x7A ? String.fromCharCode(first - 32) : '#';
 }
+
+// Folded sort keys by text. They grow with the library (a few thousand short
+// strings), so they are simply kept for the session.
+final _keys = <String, String>{};
+final _keysSymbolsLast = <String, String>{};
+
+/// What search looks in, folded once per song: title, version and artist,
+/// a line each so a word can't run from one into the next.
+final _searchKeys = Expando<String>();
+String _searchKey(Song song) => _searchKeys[song] ??= _foldAccents(
+  '${song.title}\n${song.version ?? ''}\n${song.artist}'.toLowerCase(),
+);
 
 /// Lowercase text without accents to compare; leading symbols are skipped
 /// unless they put the song in the # group.

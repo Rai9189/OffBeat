@@ -53,6 +53,14 @@ void main() {
     );
   });
 
+  test('search ignores accents both ways', () {
+    const song = Song(path: '/b', title: 'Halo', artist: 'Beyoncé');
+    const sort = SortOptions(by: SongSort.title);
+    expect(filterAndSortSongs([song], 'beyonce', sort), [song]);
+    expect(filterAndSortSongs([song], 'BEYONCÉ', sort), [song]);
+    expect(filterAndSortSongs([song], 'beyonx', sort), isEmpty);
+  });
+
   test('searches the version too', () {
     const remix = Song(path: '/r', title: 'Clocks', version: 'Remix');
     expect(

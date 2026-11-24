@@ -24,8 +24,46 @@ class Song {
 
   static const unknownArtist = 'Unknown artist';
 
-  /// Absolute path to the file. Also used as the song's unique id.
+  /// For files without an artist tag, whose title (often the file name) reads
+  /// "Artist - Title": the two parts. Null when it doesn't look like that.
+  static ({String artist, String title})? splitTitle(String title) {
+    final match = RegExp(r'^(.+?)\s+[-–—]\s+(.+)$').firstMatch(title.trim());
+    if (match == null) return null;
+    return (artist: match[1]!.trim(), title: match[2]!.trim());
+  }
+
+  /// Absolute path to the file, or `youtube:<video id>` for a song played
+  /// from YouTube. Also used as the song's unique id.
   final String path;
+
+  /// The path prefix of songs that stream from YouTube.
+  static const youtubePrefix = 'youtube:';
+
+  /// A YouTube video as a song: [thumbnail] stands in for the cover.
+  factory Song.youtube({
+    required String videoId,
+    required String title,
+    required String channel,
+    Duration? duration,
+    String? thumbnail,
+  }) {
+    // Music videos are often titled "Artist - Title"; use that over the
+    // channel name when it's there.
+    final split = splitTitle(title);
+    return Song(
+      path: '$youtubePrefix$videoId',
+      title: split?.title ?? title,
+      artist: split?.artist ?? channel,
+      duration: duration,
+      coverPath: thumbnail,
+    );
+  }
+
+  /// Streams from YouTube instead of playing a file on the device.
+  bool get isOnline => path.startsWith(youtubePrefix);
+
+  /// The YouTube video id of an online song, else null.
+  String? get videoId => isOnline ? path.substring(youtubePrefix.length) : null;
 
   final String title;
 
@@ -36,7 +74,8 @@ class Song {
   final String? album;
   final Duration? duration;
 
-  /// Cover image saved in the app cache, or null when the file has none.
+  /// Cover image saved in the app cache (an `https://` address for online
+  /// songs), or null when there is none.
   final String? coverPath;
 
   /// When the song first showed up in a scan. Null until saved.

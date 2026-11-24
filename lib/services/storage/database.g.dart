@@ -1446,6 +1446,258 @@ class SettingsCompanion extends UpdateCompanion<SettingRow> {
   }
 }
 
+class $PlaysTable extends Plays with TableInfo<$PlaysTable, PlayRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PlaysTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _songPathMeta = const VerificationMeta(
+    'songPath',
+  );
+  @override
+  late final GeneratedColumn<String> songPath = GeneratedColumn<String>(
+    'song_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES songs (path) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _playedAtMeta = const VerificationMeta(
+    'playedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> playedAt = GeneratedColumn<DateTime>(
+    'played_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, songPath, playedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'plays';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PlayRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('song_path')) {
+      context.handle(
+        _songPathMeta,
+        songPath.isAcceptableOrUnknown(data['song_path']!, _songPathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_songPathMeta);
+    }
+    if (data.containsKey('played_at')) {
+      context.handle(
+        _playedAtMeta,
+        playedAt.isAcceptableOrUnknown(data['played_at']!, _playedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_playedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PlayRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PlayRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      songPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}song_path'],
+      )!,
+      playedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}played_at'],
+      )!,
+    );
+  }
+
+  @override
+  $PlaysTable createAlias(String alias) {
+    return $PlaysTable(attachedDatabase, alias);
+  }
+}
+
+class PlayRow extends DataClass implements Insertable<PlayRow> {
+  final int id;
+  final String songPath;
+  final DateTime playedAt;
+  const PlayRow({
+    required this.id,
+    required this.songPath,
+    required this.playedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['song_path'] = Variable<String>(songPath);
+    map['played_at'] = Variable<DateTime>(playedAt);
+    return map;
+  }
+
+  PlaysCompanion toCompanion(bool nullToAbsent) {
+    return PlaysCompanion(
+      id: Value(id),
+      songPath: Value(songPath),
+      playedAt: Value(playedAt),
+    );
+  }
+
+  factory PlayRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PlayRow(
+      id: serializer.fromJson<int>(json['id']),
+      songPath: serializer.fromJson<String>(json['songPath']),
+      playedAt: serializer.fromJson<DateTime>(json['playedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'songPath': serializer.toJson<String>(songPath),
+      'playedAt': serializer.toJson<DateTime>(playedAt),
+    };
+  }
+
+  PlayRow copyWith({int? id, String? songPath, DateTime? playedAt}) => PlayRow(
+    id: id ?? this.id,
+    songPath: songPath ?? this.songPath,
+    playedAt: playedAt ?? this.playedAt,
+  );
+  PlayRow copyWithCompanion(PlaysCompanion data) {
+    return PlayRow(
+      id: data.id.present ? data.id.value : this.id,
+      songPath: data.songPath.present ? data.songPath.value : this.songPath,
+      playedAt: data.playedAt.present ? data.playedAt.value : this.playedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PlayRow(')
+          ..write('id: $id, ')
+          ..write('songPath: $songPath, ')
+          ..write('playedAt: $playedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, songPath, playedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PlayRow &&
+          other.id == this.id &&
+          other.songPath == this.songPath &&
+          other.playedAt == this.playedAt);
+}
+
+class PlaysCompanion extends UpdateCompanion<PlayRow> {
+  final Value<int> id;
+  final Value<String> songPath;
+  final Value<DateTime> playedAt;
+  const PlaysCompanion({
+    this.id = const Value.absent(),
+    this.songPath = const Value.absent(),
+    this.playedAt = const Value.absent(),
+  });
+  PlaysCompanion.insert({
+    this.id = const Value.absent(),
+    required String songPath,
+    required DateTime playedAt,
+  }) : songPath = Value(songPath),
+       playedAt = Value(playedAt);
+  static Insertable<PlayRow> custom({
+    Expression<int>? id,
+    Expression<String>? songPath,
+    Expression<DateTime>? playedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (songPath != null) 'song_path': songPath,
+      if (playedAt != null) 'played_at': playedAt,
+    });
+  }
+
+  PlaysCompanion copyWith({
+    Value<int>? id,
+    Value<String>? songPath,
+    Value<DateTime>? playedAt,
+  }) {
+    return PlaysCompanion(
+      id: id ?? this.id,
+      songPath: songPath ?? this.songPath,
+      playedAt: playedAt ?? this.playedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (songPath.present) {
+      map['song_path'] = Variable<String>(songPath.value);
+    }
+    if (playedAt.present) {
+      map['played_at'] = Variable<DateTime>(playedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PlaysCompanion(')
+          ..write('id: $id, ')
+          ..write('songPath: $songPath, ')
+          ..write('playedAt: $playedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1453,6 +1705,15 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $PlaylistsTable playlists = $PlaylistsTable(this);
   late final $PlaylistSongsTable playlistSongs = $PlaylistSongsTable(this);
   late final $SettingsTable settings = $SettingsTable(this);
+  late final $PlaysTable plays = $PlaysTable(this);
+  late final Index playsBySong = Index(
+    'plays_by_song',
+    'CREATE INDEX plays_by_song ON plays (song_path, played_at)',
+  );
+  late final Index playsByDate = Index(
+    'plays_by_date',
+    'CREATE INDEX plays_by_date ON plays (played_at, song_path)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1462,6 +1723,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     playlists,
     playlistSongs,
     settings,
+    plays,
+    playsBySong,
+    playsByDate,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -1478,6 +1742,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('playlist_songs', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'songs',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('plays', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -1530,6 +1801,25 @@ final class $$SongsTableReferences
     ).filter((f) => f.songPath.path.sqlEquals($_itemColumn<String>('path')!));
 
     final cache = $_typedResult.readTableOrNull(_playlistSongsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$PlaysTable, List<PlayRow>> _playsRefsTable(
+    _$AppDatabase db,
+  ) => MultiTypedResultKey.fromTable(
+    db.plays,
+    aliasName: 'songs__path__plays__song_path',
+  );
+
+  $$PlaysTableProcessedTableManager get playsRefs {
+    final manager = $$PlaysTableTableManager(
+      $_db,
+      $_db.plays,
+    ).filter((f) => f.songPath.path.sqlEquals($_itemColumn<String>('path')!));
+
+    final cache = $_typedResult.readTableOrNull(_playsRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -1620,6 +1910,31 @@ class $$SongsTableFilterComposer extends Composer<_$AppDatabase, $SongsTable> {
           }) => $$PlaylistSongsTableFilterComposer(
             $db: $db,
             $table: $db.playlistSongs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> playsRefs(
+    Expression<bool> Function($$PlaysTableFilterComposer f) f,
+  ) {
+    final $$PlaysTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.path,
+      referencedTable: $db.plays,
+      getReferencedColumn: (t) => t.songPath,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PlaysTableFilterComposer(
+            $db: $db,
+            $table: $db.plays,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -1773,6 +2088,31 @@ class $$SongsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> playsRefs<T extends Object>(
+    Expression<T> Function($$PlaysTableAnnotationComposer a) f,
+  ) {
+    final $$PlaysTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.path,
+      referencedTable: $db.plays,
+      getReferencedColumn: (t) => t.songPath,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PlaysTableAnnotationComposer(
+            $db: $db,
+            $table: $db.plays,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$SongsTableTableManager
@@ -1788,7 +2128,7 @@ class $$SongsTableTableManager
           $$SongsTableUpdateCompanionBuilder,
           (SongRow, $$SongsTableReferences),
           SongRow,
-          PrefetchHooks Function({bool playlistSongsRefs})
+          PrefetchHooks Function({bool playlistSongsRefs, bool playsRefs})
         > {
   $$SongsTableTableManager(_$AppDatabase db, $SongsTable table)
     : super(
@@ -1869,37 +2209,59 @@ class $$SongsTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({playlistSongsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [
-                if (playlistSongsRefs) db.playlistSongs,
-              ],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (playlistSongsRefs)
-                    await $_getPrefetchedData<
-                      SongRow,
-                      $SongsTable,
-                      PlaylistSongRow
-                    >(
-                      currentTable: table,
-                      referencedTable: $$SongsTableReferences
-                          ._playlistSongsRefsTable(db),
-                      managerFromTypedResult: (p0) => $$SongsTableReferences(
-                        db,
-                        table,
-                        p0,
-                      ).playlistSongsRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where((e) => e.songPath == item.path),
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({playlistSongsRefs = false, playsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (playlistSongsRefs) db.playlistSongs,
+                    if (playsRefs) db.plays,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (playlistSongsRefs)
+                        await $_getPrefetchedData<
+                          SongRow,
+                          $SongsTable,
+                          PlaylistSongRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$SongsTableReferences
+                              ._playlistSongsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$SongsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).playlistSongsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.songPath == item.path,
+                              ),
+                          typedResults: items,
+                        ),
+                      if (playsRefs)
+                        await $_getPrefetchedData<
+                          SongRow,
+                          $SongsTable,
+                          PlayRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$SongsTableReferences
+                              ._playsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$SongsTableReferences(db, table, p0).playsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.songPath == item.path,
+                              ),
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -1916,7 +2278,7 @@ typedef $$SongsTableProcessedTableManager =
       $$SongsTableUpdateCompanionBuilder,
       (SongRow, $$SongsTableReferences),
       SongRow,
-      PrefetchHooks Function({bool playlistSongsRefs})
+      PrefetchHooks Function({bool playlistSongsRefs, bool playsRefs})
     >;
 typedef $$PlaylistsTableCreateCompanionBuilder = PlaylistsCompanion Function({
   Value<int> id,
@@ -2673,6 +3035,270 @@ typedef $$SettingsTableProcessedTableManager =
       SettingRow,
       PrefetchHooks Function()
     >;
+typedef $$PlaysTableCreateCompanionBuilder = PlaysCompanion Function({
+  Value<int> id,
+  required String songPath,
+  required DateTime playedAt,
+});
+typedef $$PlaysTableUpdateCompanionBuilder = PlaysCompanion Function({
+  Value<int> id,
+  Value<String> songPath,
+  Value<DateTime> playedAt,
+});
+
+final class $$PlaysTableReferences
+    extends BaseReferences<_$AppDatabase, $PlaysTable, PlayRow> {
+  $$PlaysTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $SongsTable _songPathTable(_$AppDatabase db) =>
+      db.songs.createAlias('plays__song_path__songs__path');
+
+  $$SongsTableProcessedTableManager get songPath {
+    final $_column = $_itemColumn<String>('song_path')!;
+
+    final manager = $$SongsTableTableManager(
+      $_db,
+      $_db.songs,
+    ).filter((f) => f.path.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_songPathTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$PlaysTableFilterComposer extends Composer<_$AppDatabase, $PlaysTable> {
+  $$PlaysTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get playedAt => $composableBuilder(
+    column: $table.playedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$SongsTableFilterComposer get songPath {
+    final $$SongsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.songPath,
+      referencedTable: $db.songs,
+      getReferencedColumn: (t) => t.path,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SongsTableFilterComposer(
+            $db: $db,
+            $table: $db.songs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$PlaysTableOrderingComposer
+    extends Composer<_$AppDatabase, $PlaysTable> {
+  $$PlaysTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get playedAt => $composableBuilder(
+    column: $table.playedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$SongsTableOrderingComposer get songPath {
+    final $$SongsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.songPath,
+      referencedTable: $db.songs,
+      getReferencedColumn: (t) => t.path,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SongsTableOrderingComposer(
+            $db: $db,
+            $table: $db.songs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$PlaysTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PlaysTable> {
+  $$PlaysTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get playedAt =>
+      $composableBuilder(column: $table.playedAt, builder: (column) => column);
+
+  $$SongsTableAnnotationComposer get songPath {
+    final $$SongsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.songPath,
+      referencedTable: $db.songs,
+      getReferencedColumn: (t) => t.path,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SongsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.songs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$PlaysTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PlaysTable,
+          PlayRow,
+          $$PlaysTableFilterComposer,
+          $$PlaysTableOrderingComposer,
+          $$PlaysTableAnnotationComposer,
+          $$PlaysTableCreateCompanionBuilder,
+          $$PlaysTableUpdateCompanionBuilder,
+          (PlayRow, $$PlaysTableReferences),
+          PlayRow,
+          PrefetchHooks Function({bool songPath})
+        > {
+  $$PlaysTableTableManager(_$AppDatabase db, $PlaysTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PlaysTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PlaysTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PlaysTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<String> songPath = const Value.absent(),
+            Value<DateTime> playedAt = const Value.absent(),
+          }) => PlaysCompanion(id: id, songPath: songPath, playedAt: playedAt),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String songPath,
+                required DateTime playedAt,
+              }) => PlaysCompanion.insert(
+                id: id,
+                songPath: songPath,
+                playedAt: playedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PlaysTable, PlayRow>(table),
+                  $$PlaysTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({songPath = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (songPath) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.songPath,
+                        referencedTable: $$PlaysTableReferences._songPathTable(
+                          db,
+                        ),
+                        referencedColumn: $$PlaysTableReferences
+                            ._songPathTable(db)
+                            .path,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$PlaysTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PlaysTable,
+      PlayRow,
+      $$PlaysTableFilterComposer,
+      $$PlaysTableOrderingComposer,
+      $$PlaysTableAnnotationComposer,
+      $$PlaysTableCreateCompanionBuilder,
+      $$PlaysTableUpdateCompanionBuilder,
+      (PlayRow, $$PlaysTableReferences),
+      PlayRow,
+      PrefetchHooks Function({bool songPath})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2685,4 +3311,6 @@ class $AppDatabaseManager {
       $$PlaylistSongsTableTableManager(_db, _db.playlistSongs);
   $$SettingsTableTableManager get settings =>
       $$SettingsTableTableManager(_db, _db.settings);
+  $$PlaysTableTableManager get plays =>
+      $$PlaysTableTableManager(_db, _db.plays);
 }

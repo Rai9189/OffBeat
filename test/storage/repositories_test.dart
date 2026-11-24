@@ -140,6 +140,35 @@ void main() {
       expect(titles, ['c', 'b']);
     });
 
+    test(
+      'reordering only the shown songs keeps the hidden ones after',
+      () async {
+        final id = await playlists.create('Mix');
+        for (final name in ['a', 'b', 'c']) {
+          await playlists.addSong(id, '/music/$name.mp3');
+        }
+
+        // b is hidden (say, an online song while offline).
+        await playlists.reorder(id, ['/music/c.mp3', '/music/a.mp3']);
+
+        final titles = (await playlists.watchSongs(id).first).map(
+          (s) => s.title,
+        );
+        expect(titles, ['c', 'a', 'b']);
+      },
+    );
+
+    test('a scan keeps saved YouTube songs', () async {
+      await songs.saveOnline(
+        Song.youtube(videoId: 'abc', title: 'Ann - Song', channel: 'Ch'),
+      );
+      await songs.sync([song('a')]);
+
+      final saved = (await songs.getAll()).where((s) => s.isOnline).single;
+      expect(saved.path, 'youtube:abc');
+      expect(saved.artist, 'Ann');
+    });
+
     test('lists empty playlists with a count of zero', () async {
       await playlists.create('Empty');
 
@@ -219,6 +248,66 @@ void main() {
     await songs.sync([song('a')]);
 
     expect((await songs.getAll()).single.playCount, 2);
+  });
+
+  test('upgrading from version 4 adds the play indexes', () async {
+    Future<Set<String>> indexes(AppDatabase db) async => {
+      for (final row
+          in await db
+              .customSelect(
+                "SELECT name FROM sqlite_master WHERE type = 'index' "
+                "AND tbl_name = 'plays'",
+              )
+              .get())
+        row.read<String>('name'),
+    };
+    expect(await indexes(db), containsAll(['plays_by_song', 'plays_by_date']));
+
+    // A version 4 database: the plays table without its indexes.
+    final old = AppDatabase(
+      NativeDatabase.memory(
+        setup: (raw) {
+          raw.execute('''
+            CREATE TABLE songs (path TEXT NOT NULL PRIMARY KEY,
+              title TEXT NOT NULL, version TEXT, artist TEXT NOT NULL,
+              album TEXT, duration_ms INTEGER, cover_path TEXT,
+              added_at INTEGER NOT NULL,
+              is_favorite INTEGER NOT NULL DEFAULT 0, year INTEGER,
+              size_bytes INTEGER, play_count INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE playlists (id INTEGER NOT NULL PRIMARY KEY
+              AUTOINCREMENT, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE playlist_songs (playlist_id INTEGER NOT NULL,
+              song_path TEXT NOT NULL, position INTEGER NOT NULL,
+              PRIMARY KEY (playlist_id, song_path));
+            CREATE TABLE settings (key TEXT NOT NULL PRIMARY KEY,
+              value TEXT NOT NULL);
+            CREATE TABLE plays (id INTEGER NOT NULL PRIMARY KEY
+              AUTOINCREMENT, song_path TEXT NOT NULL,
+              played_at INTEGER NOT NULL);
+            PRAGMA user_version = 4;
+          ''');
+        },
+      ),
+    );
+    expect(await indexes(old), containsAll(['plays_by_song', 'plays_by_date']));
+    await old.close();
+  });
+
+  test('plays of unsaved YouTube songs are not counted', () async {
+    await songs.addPlay('youtube:nope');
+    expect(await songs.watchRecentlyPlayed().first, isEmpty);
+  });
+
+  test('recently played lists each song once, latest first', () async {
+    await songs.sync([song('a'), song('b')]);
+    await songs.addPlay('/music/a.mp3', at: DateTime(2026, 1, 1));
+    await songs.addPlay('/music/b.mp3', at: DateTime(2026, 1, 2));
+    await songs.addPlay('/music/a.mp3', at: DateTime(2026, 1, 3));
+
+    expect(await songs.watchRecentlyPlayed().first, [
+      '/music/a.mp3',
+      '/music/b.mp3',
+    ]);
   });
 
   test(

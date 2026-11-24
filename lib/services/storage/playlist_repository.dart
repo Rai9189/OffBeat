@@ -141,15 +141,25 @@ class PlaylistRepository {
   }
 
   /// Saves a new order, e.g. after the user dragged a song.
-  Future<void> reorder(int playlistId, List<String> orderedPaths) {
-    return _db.batch((batch) {
-      for (var i = 0; i < orderedPaths.length; i++) {
+  Future<void> reorder(int playlistId, List<String> orderedPaths) async {
+    // Songs not in [orderedPaths] (online songs hidden while offline) keep
+    // their order, after the others, so no two songs share a place.
+    final rest = [
+      for (final row
+          in await (_db.select(_db.playlistSongs)
+                ..where((e) => e.playlistId.equals(playlistId))
+                ..orderBy([(e) => OrderingTerm(expression: e.position)]))
+              .get())
+        if (!orderedPaths.contains(row.songPath)) row.songPath,
+    ];
+    final all = [...orderedPaths, ...rest];
+    await _db.batch((batch) {
+      for (var i = 0; i < all.length; i++) {
         batch.update(
           _db.playlistSongs,
           PlaylistSongsCompanion(position: Value(i)),
           where: (e) =>
-              e.playlistId.equals(playlistId) &
-              e.songPath.equals(orderedPaths[i]),
+              e.playlistId.equals(playlistId) & e.songPath.equals(all[i]),
         );
       }
     });
