@@ -183,6 +183,26 @@ class SongRepository {
     );
   }
 
+  /// When each play from [from] up to [to] happened, for Replay's clock.
+  Stream<List<DateTime>> watchPlayTimesBetween(DateTime from, DateTime to) =>
+      (_db.select(_db.plays)
+            ..where((p) => p.playedAt.isBetweenValues(from, to)))
+          .watch()
+          .map((rows) => [for (final row in rows) row.playedAt]);
+
+  /// Each song's first play ever, for Replay's "new to you".
+  Stream<Map<String, DateTime>> watchFirstPlays() {
+    final first = _db.plays.playedAt.min();
+    final query = _db.selectOnly(_db.plays)
+      ..addColumns([_db.plays.songPath, first])
+      ..groupBy([_db.plays.songPath]);
+    return query.watch().map(
+      (rows) => {
+        for (final row in rows) row.read(_db.plays.songPath)!: row.read(first)!,
+      },
+    );
+  }
+
   /// Paths of the songs played last, most recent first, each once.
   Stream<List<String>> watchRecentlyPlayed({int limit = 30}) {
     final last = _db.plays.playedAt.max();
@@ -212,19 +232,26 @@ class SongRepository {
     final split = row.artist == Song.unknownArtist
         ? Song.splitTitle(row.title)
         : null;
+    final artist = Song.tidyName(split?.artist ?? row.artist);
+    var title = split?.title ?? row.title;
+    // "adore - did i tell u" by adore: the artist is shown anyway.
+    if (title.toLowerCase().startsWith('${artist.toLowerCase()} - ')) {
+      title = title.substring(artist.length + 3).trim();
+    }
     return Song(
       path: row.path,
-      title: split?.title ?? row.title,
+      title: title.isEmpty ? row.title : title,
       version: row.version,
-      artist: split?.artist ?? row.artist,
-      album: row.album,
+      artist: artist,
+      album: row.album == null ? null : Song.tidyName(row.album!),
       duration: row.durationMs == null
           ? null
           : Duration(milliseconds: row.durationMs!),
       coverPath: row.coverPath,
       addedAt: row.addedAt,
       isFavorite: row.isFavorite,
-      year: row.year,
+      // Some taggers write 0 for "no year".
+      year: (row.year ?? 0) > 0 ? row.year : null,
       size: row.sizeBytes,
       playCount: row.playCount,
     );

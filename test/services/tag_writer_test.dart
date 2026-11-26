@@ -55,6 +55,26 @@ void main() {
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
+  test('spots M4A saved as .mp3, with or without an ID3 tag in front', () {
+    final m4a = [0, 0, 0, 0x18, ...'ftypdash'.codeUnits];
+    File(path).writeAsBytesSync(m4a);
+    expect(isM4aNamedMp3(path), isTrue);
+    File(path).writeAsBytesSync([...id3v23({}), ...m4a]);
+    expect(isM4aNamedMp3(path), isTrue);
+    File(path).writeAsBytesSync(silentMp3());
+    expect(isM4aNamedMp3(path), isFalse);
+  });
+
+  test('refuses an M4A saved as .mp3 and leaves it untouched', () {
+    final m4a = Uint8List.fromList([0, 0, 0, 0x18, ...'ftypdash'.codeUnits]);
+    File(path).writeAsBytesSync(m4a);
+    expect(
+      () => writeTags(path, const SongTags(title: 'X')),
+      throwsUnsupportedError,
+    );
+    expect(File(path).readAsBytesSync(), m4a);
+  });
+
   test('writes tags into a file that had none and reads them back', () {
     writeTags(
       path,
@@ -135,5 +155,110 @@ void main() {
     expect(readTags(path).lyrics, 'Lirik lama');
     // The audio after the tag is unchanged.
     expect(bytes.sublist(bytes.length - 4170), silentMp3());
+  });
+
+  test('readies an Android-made M4A: tag list added, audio still found', () {
+    List<int> box(String type, List<int> body) {
+      final size = 8 + body.length;
+      return [
+        size >> 24 & 0xFF,
+        size >> 16 & 0xFF,
+        size >> 8 & 0xFF,
+        size & 0xFF,
+        ...type.codeUnits,
+        ...body,
+      ];
+    }
+
+    const audio = [1, 2, 3, 4];
+    List<int> stco(int offset) => box('stco', [
+      0, 0, 0, 0, 0, 0, 0, 1, //
+      offset >> 24 & 0xFF, offset >> 16 & 0xFF, offset >> 8 & 0xFF,
+      offset & 0xFF,
+    ]);
+    List<int> moov(int offset) => box('moov', [
+      ...box('trak', box('mdia', box('minf', box('stbl', stco(offset))))),
+    ]);
+    final ftyp = box('ftyp', 'M4A '.codeUnits);
+    // The audio box with a 64-bit size, as Android's MediaMuxer writes it.
+    final head = ftyp.length + moov(0).length;
+    final file = Uint8List.fromList([
+      ...ftyp,
+      ...moov(head + 16),
+      0,
+      0,
+      0,
+      1,
+      ...'mdat'.codeUnits,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      16 + audio.length,
+      ...audio,
+    ]);
+
+    final ready = prepareMp4(file)!;
+    final data = ByteData.sublistView(ready);
+    // The chunk offset still points at the audio.
+    final stcoAt = String.fromCharCodes(ready).indexOf('stco');
+    final offset = data.getUint32(stcoAt + 12);
+    expect(ready.sublist(offset, offset + audio.length), audio);
+    // An empty tag list is there for the writer to fill.
+    expect(String.fromCharCodes(ready).contains('ilst'), isTrue);
+    // Nothing left to do the second time.
+    expect(prepareMp4(ready), isNull);
+
+    // Android's own QuickTime-style meta in moov is dropped, so tags don't
+    // end up written twice; the audio is still found.
+    final hdlr = box('hdlr', [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      ...'mdta'.codeUnits,
+      ...List.filled(12, 0),
+    ]);
+    final android = box('meta', [...hdlr, ...box('ilst', const [])]);
+    final withAndroid = Uint8List.fromList([
+      ...ftyp,
+      ...box('moov', [
+        ...android,
+        ...box(
+          'trak',
+          box(
+            'mdia',
+            box('minf', box('stbl', stco(head + android.length + 16))),
+          ),
+        ),
+      ]),
+      0,
+      0,
+      0,
+      1,
+      ...'mdat'.codeUnits,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      16 + audio.length,
+      ...audio,
+    ]);
+    final cleaned = prepareMp4(withAndroid)!;
+    final text = String.fromCharCodes(cleaned);
+    expect(text.contains('mdta'), isFalse);
+    final at = ByteData.sublistView(cleaned)
+        .getUint32(text.indexOf('stco') + 12);
+    expect(cleaned.sublist(at, at + audio.length), audio);
   });
 }

@@ -293,6 +293,25 @@ void main() {
     await old.close();
   });
 
+  test(
+    'shows names tidied: no " - Topic", no artist in the title, no year 0',
+    () async {
+      await songs.sync([
+        const Song(
+          path: '/music/x.mp3',
+          title: 'adore - did i tell u',
+          artist: 'adore',
+          album: 'Rin - Topic',
+          year: 0,
+        ),
+      ]);
+      final song = (await songs.getAll()).single;
+      expect(song.title, 'did i tell u');
+      expect(song.album, 'Rin');
+      expect(song.year, isNull);
+    },
+  );
+
   test('plays of unsaved YouTube songs are not counted', () async {
     await songs.addPlay('youtube:nope');
     expect(await songs.watchRecentlyPlayed().first, isEmpty);

@@ -42,7 +42,7 @@ class LibraryScanner {
     );
   }
 
-  /// Collects every `.mp3` file in [folders], sorted by title: from
+  /// Collects every music file (MP3, FLAC, M4A, ...) in [folders], sorted by title: from
   /// [indexed] when given, otherwise by walking the folders.
   ///
   /// Hidden folders (starting with `.`) and folders we are not allowed to
@@ -63,7 +63,7 @@ class LibraryScanner {
       paths.addAll(
         indexed.where(
           (path) =>
-              path.toLowerCase().endsWith('.mp3') &&
+              isAudioFile(path) &&
               _isVisibleIn(folders, path) &&
               File(path).existsSync(),
         ),
@@ -210,7 +210,7 @@ class LibraryScanner {
       final name = p.basename(entry.path);
       if (entry is Directory) {
         if (!name.startsWith('.')) _collect(entry, paths);
-      } else if (entry is File && name.toLowerCase().endsWith('.mp3')) {
+      } else if (entry is File && isAudioFile(name)) {
         paths.add(entry.path);
       }
     }

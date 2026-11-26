@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/theme.dart';
+import '../core/utils/lrc_parser.dart';
 import '../core/utils/format_duration.dart';
 import '../models/song.dart';
 import '../providers/library_provider.dart';
@@ -19,11 +20,17 @@ import '../services/cover_search.dart';
 import '../services/lyrics_loader.dart';
 import '../services/tag_writer.dart';
 import '../widgets/cover_art.dart';
+import '../widgets/glass.dart';
 import '../widgets/cover_search_sheet.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/loading.dart';
 import '../widgets/lyrics_search_sheet.dart';
 import 'crop_cover_screen.dart';
+import 'add_translation_screen.dart';
+import 'sync_lyrics_screen.dart';
 import 'settings_screen.dart';
+import '../widgets/toast.dart';
 
 /// Edits a song's tags, cover, lyrics and file name. Everything is saved
 /// into the file itself, so other music apps see the same.
@@ -60,6 +67,9 @@ readSongFile(String path) => Isolate.run(() {
     size: File(path).lengthSync(),
   );
 });
+
+/// The "Custom…" entry of the version menu; no real version looks like it.
+const _customVersion = '\u0000custom';
 
 const _versionPresets = [
   'Remix', 'Live', 'Acoustic', 'Sped up', 'Slowed', 'Cover', //
@@ -113,6 +123,9 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   bool get _changed => _coverChange != null || !listEquals(_texts, _original);
 
   Song get _song => widget.song;
+
+  /// MP3, FLAC and M4A; other kinds show their tags read only.
+  bool get _writable => canWriteTags(_song.path);
 
   @override
   void dispose() {
@@ -183,16 +196,15 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
 
   /// One place for all cover actions; Remove only when there is a cover.
   Future<void> _changeCover() async {
-    final action = await showModalBottomSheet<_CoverAction>(
+    final action = await showGlassSheet<_CoverAction>(
       context: context,
-      showDragHandle: true,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const SheetTitle('Change cover'),
             ListTile(
-              leading: const Icon(Icons.image_rounded),
+              leading: const Icon(Icons.image_outlined),
               title: Text(
                 Platform.isAndroid
                     ? 'Choose from gallery'
@@ -283,10 +295,21 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
           );
       // Covers keep their file name, so drop the old picture from memory.
       PaintingBinding.instance.imageCache.clear();
-      messenger.showSnackBar(const SnackBar(content: Text('Saved')));
+      messenger.showSnackBar(toast('Saved'));
       navigator.pop();
     } catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text("Couldn't save: $error")));
+      debugPrint('Save failed: $error');
+      messenger.showSnackBar(
+        error is WriteAccessDenied
+            ? toast(
+                'OffBeat needs "All files access"',
+                actionLabel: 'Allow',
+                onAction: _save,
+              )
+            : error is UnsupportedError
+            ? toast(error.message ?? "Couldn't save.")
+            : toast("Couldn't save. The file may be in use or read-only."),
+      );
       if (mounted) setState(() => _saving = false);
     }
   }
@@ -339,31 +362,14 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
         future: _loading,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      snapshot.error is WriteAccessDenied
-                          ? '${snapshot.error}.'
-                          : "Couldn't read this file: ${snapshot.error}",
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: () => setState(() => _loading = _load()),
-                      child: const Text('Try again'),
-                    ),
-                  ],
-                ),
-              ),
+            return _LoadError(
+              error: snapshot.error!,
+              onRetry: () => setState(() => _loading = _load()),
             );
           }
           final loaded = snapshot.data;
           if (loaded == null) {
-            return const Center(child: CircularProgressIndicator());
+            return const DelayedSpinner();
           }
           return _form(context, loaded);
         },
@@ -371,127 +377,329 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     );
   }
 
-  Widget _form(BuildContext context, _Loaded loaded) {
-    const gap = SizedBox(height: 12);
-    final theme = Theme.of(context);
+  /// Shows "Album artist, genre, track, disc" under More details.
+  bool _moreOpen = false;
 
-    // Fields on the cards take the page color, so they stand out from the
-    // card instead of blending into it.
-    return Theme(
-      data: theme.copyWith(
-        inputDecorationTheme: theme.inputDecorationTheme.copyWith(
-          fillColor: context.colors.surface,
-        ),
-      ),
-      child: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        children: [
-          Center(
-            // Tapping the cover does the same as Change cover.
-            child: Semantics(
-              button: true,
-              label: 'Change cover',
-              child: InkWell(
-                onTap: _changeCover,
-                borderRadius: BorderRadius.circular(Radii.medium),
-                child: SizedBox.square(
-                  dimension: 180,
-                  child: Stack(
-                    fit: StackFit.expand,
+  /// All on one screen: a small head with the cover, the common tags as
+  /// rows to type in, rarer ones under More details, and lyrics and file
+  /// info as rows that open their own page.
+  Widget _form(BuildContext context, _Loaded loaded) {
+    final colors = context.colors;
+    final textTheme = Theme.of(context).textTheme;
+    final divider = Divider(
+      height: 1,
+      indent: 16,
+      color: colors.onSurface.withValues(alpha: 0.06),
+    );
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 24),
+      children: [
+        // Small head: the cover (tap = Change cover), what's being edited.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 16),
+          child: Row(
+            children: [
+              Semantics(
+                button: true,
+                label: 'Change cover',
+                child: InkWell(
+                  onTap: _writable ? _changeCover : null,
+                  borderRadius: BorderRadius.circular(Radii.small),
+                  child: SizedBox.square(
+                    dimension: 64,
+                    child: _cover == null
+                        ? CoverArt(
+                            coverPath: null,
+                            title: _song.title,
+                            artist: _song.artist,
+                          )
+                        : ClipRRect(
+                            borderRadius: BorderRadius.circular(Radii.small),
+                            child: Image.memory(_cover!, fit: BoxFit.cover),
+                          ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([_title, _album, _artist]),
+                  builder: (context, _) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (_cover == null)
-                        const CoverArt(
-                          coverPath: null,
-                          borderRadius: Radii.medium,
-                        )
-                      else
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(Radii.medium),
-                          child: Image.memory(_cover!, fit: BoxFit.cover),
-                        ),
-                      Positioned(
-                        right: 8,
-                        bottom: 8,
-                        child: CircleAvatar(
-                          radius: 16,
-                          backgroundColor: context.colors.surface,
-                          foregroundColor: context.colors.onSurface,
-                          child: const Icon(Icons.edit_rounded, size: 18),
+                      Text(
+                        _title.text.isEmpty ? _song.title : _title.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.titleMedium,
+                      ),
+                      Text(
+                        [
+                          _artist.text,
+                          _album.text,
+                        ].where((t) => t.trim().isNotEmpty).join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
+              if (_writable)
+                TextButton(
+                  onPressed: _changeCover,
+                  child: const Text('Change cover'),
+                ),
+            ],
+          ),
+        ),
+        if (!_writable)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Text(
+              "${p.extension(_song.path).substring(1).toUpperCase()} tags "
+              "can't be changed here. Lyrics are saved to an .lrc file "
+              'beside the song, and the file can still be renamed.',
+              style: textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
             ),
           ),
-          const SizedBox(height: 8),
-          Center(
-            child: TextButton.icon(
-              onPressed: _changeCover,
-              icon: const Icon(Icons.edit_rounded),
-              label: const Text('Change cover'),
+        SettingsGroup(
+          children: [
+            _row(_title, 'Title'),
+            divider,
+            _row(_artist, 'Artist'),
+            divider,
+            _row(_album, 'Album'),
+            divider,
+            _row(_year, 'Year', numeric: true),
+            divider,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+              child: Row(
+                children: [
+                  _label('Version'),
+                  Expanded(child: _versionMenu()),
+                ],
+              ),
             ),
-          ),
-          const SettingsSectionHeader('Song'),
-          _card([
-            _field(_title, 'Title'),
-            gap,
-            _field(_version, 'Version'),
-            const SizedBox(height: 8),
-            _versionChoices(),
-            gap,
-            _field(_artist, 'Artist'),
-            gap,
-            _field(_album, 'Album'),
-            gap,
-            _field(_albumArtist, 'Album artist'),
-            gap,
-            _field(_genre, 'Genre'),
-            gap,
-            Row(
+          ],
+        ),
+        const SizedBox(height: 12),
+        SettingsGroup(
+          children: [
+            ListTile(
+              title: const Text('More details'),
+              subtitle: Text(
+                'Album artist, genre, track, disc',
+                style: TextStyle(color: colors.onSurfaceVariant),
+              ),
+              trailing: AnimatedRotation(
+                turns: _moreOpen ? 0.25 : 0,
+                duration: context.motion(const Duration(milliseconds: 150)),
+                child: const Icon(Icons.chevron_right_rounded),
+              ),
+              onTap: () => setState(() => _moreOpen = !_moreOpen),
+            ),
+            if (_moreOpen) ...[
+              divider,
+              _row(_albumArtist, 'Album artist'),
+              divider,
+              _row(_genre, 'Genre'),
+              divider,
+              _row(_track, 'Track', numeric: true),
+              divider,
+              _row(_disc, 'Disc', numeric: true),
+            ],
+            divider,
+            ListenableBuilder(
+              listenable: _lyrics,
+              builder: (context, _) => ListTile(
+                title: const Text('Lyrics'),
+                subtitle: Text(
+                  _lyricsSummary(),
+                  style: TextStyle(color: colors.onSurfaceVariant),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _openLyrics,
+              ),
+            ),
+            divider,
+            ListenableBuilder(
+              listenable: _fileName,
+              builder: (context, _) => ListTile(
+                title: const Text('File'),
+                subtitle: Text(
+                  [
+                    '${_fileName.text}${p.extension(_song.path)}',
+                    if (loaded.bitrate case final bitrate?)
+                      '${(bitrate / 1000).round()} kbps',
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: colors.onSurfaceVariant),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _openFile(loaded),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// "Synced · 42 lines", "Plain · 12 lines" or "None".
+  String _lyricsSummary() {
+    final lines = [
+      for (final line in _lyrics.text.split('\n'))
+        if (line.trim().isNotEmpty) line,
+    ];
+    if (lines.isEmpty) return 'None, tap to add or search';
+    final synced = lines.any(_lrcTime.hasMatch);
+    final count = '${lines.length} ${lines.length == 1 ? 'line' : 'lines'}';
+    return '${synced ? 'Synced' : 'Plain'} · $count';
+  }
+
+  static final _lrcTime = RegExp(r'^\s*\[\d+:\d+');
+
+  /// Lyrics get a page of their own, with room to read and type.
+  void _openLyrics() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        appBar: AppBar(
+          title: const Text('Lyrics'),
+          actions: [
+            TextButton.icon(
+              onPressed: _searchLyrics,
+              icon: const Icon(Icons.manage_search_rounded),
+              label: const Text('Search'),
+            ),
+            const SizedBox(width: 8),
+          ],
+        ),
+        // Keeps the buttons above Android's back/home bar.
+        body: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: Column(
               children: [
-                Expanded(child: _field(_year, 'Year', numeric: true)),
-                const SizedBox(width: 12),
-                Expanded(child: _field(_track, 'Track', numeric: true)),
-                const SizedBox(width: 12),
-                Expanded(child: _field(_disc, 'Disc', numeric: true)),
+                Expanded(
+                  child: TextField(
+                    controller: _lyrics,
+                    expands: true,
+                    maxLines: null,
+                    textAlignVertical: TextAlignVertical.top,
+                    decoration: InputDecoration(
+                      hintText: 'Paste or type the lyrics',
+                      helperText: _loadedLyrics.lrcPath == null
+                          ? 'Saved inside the song file. To add a translation, '
+                                'give it the same time as its line.'
+                          : 'Saved to ${p.basename(_loadedLyrics.lrcPath!)}',
+                      helperMaxLines: 2,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                // Sync, and once synced, nudge all lines when they run early
+                // or late.
+                ListenableBuilder(
+                  listenable: _lyrics,
+                  builder: (context, _) {
+                    final synced = parseLrc(_lyrics.text).isNotEmpty;
+                    void shift(int millis) => _lyrics.text = shiftLrc(
+                      _lyrics.text,
+                      Duration(milliseconds: millis),
+                    );
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            onPressed: _lyrics.text.trim().isEmpty
+                                ? null
+                                : _syncLyrics,
+                            icon: const Icon(Icons.timer_outlined),
+                            label: Text(synced ? 'Sync again' : 'Sync lyrics'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.outlined(
+                          tooltip: 'Add translation',
+                          icon: const Icon(Icons.translate_rounded),
+                          onPressed: _lyrics.text.trim().isEmpty
+                              ? null
+                              : _addTranslation,
+                        ),
+                        if (synced) ...[
+                          IconButton.outlined(
+                            tooltip: 'All lines 0.5 s earlier',
+                            icon: const Text('−0.5s'),
+                            onPressed: () => shift(-500),
+                          ),
+                          IconButton.outlined(
+                            tooltip: 'All lines 0.5 s later',
+                            icon: const Text('+0.5s'),
+                            onPressed: () => shift(500),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                ),
               ],
             ),
-          ]),
-          const SettingsSectionHeader('Lyrics'),
-          _card([
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// Opens the tap-to-sync page; its result replaces the lyrics.
+  Future<void> _syncLyrics() async {
+    final lrc = await Navigator.of(context).push(
+      SyncLyricsScreen.route(_song, _lyrics.text, alternating: _alternating),
+    );
+    if (lrc != null) _lyrics.text = lrc;
+  }
+
+  /// Plain lyrics alternate with a translation added here, so syncing
+  /// starts with each pair as one line.
+  // ponytail: only remembered until the editor closes; detect alternating
+  // lyrics if people sync them in a later visit.
+  bool _alternating = false;
+
+  Future<void> _addTranslation() async {
+    final lyrics = await Navigator.of(context)
+        .push(AddTranslationScreen.route(_lyrics.text));
+    if (lyrics == null) return;
+    _alternating = parseLrc(lyrics).isEmpty;
+    _lyrics.text = lyrics;
+  }
+
+  /// The file name to edit, and what the file is.
+  void _openFile(_Loaded loaded) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: const Text('File')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
             TextField(
-              controller: _lyrics,
-              minLines: 4,
-              maxLines: 12,
-              decoration: InputDecoration(
-                helperText: _loadedLyrics.lrcPath == null
-                    ? 'Saved inside the song file. Plain text or LRC '
-                          '([01:23.45] Words) for synced lyrics.'
-                    : 'Saved to ${p.basename(_loadedLyrics.lrcPath!)}',
-                helperMaxLines: 2,
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: _searchLyrics,
-                icon: const Icon(Icons.manage_search_rounded),
-                label: const Text('Search lyrics'),
-              ),
-            ),
-          ]),
-          const SettingsSectionHeader('File'),
-          _card([
-            _field(
-              _fileName,
-              'File name',
-              suffix: p.extension(_song.path),
-              // Characters a file name can't contain.
-              formatters: [
+              controller: _fileName,
+              inputFormatters: [
+                // Characters a file name can't contain.
                 FilteringTextInputFormatter.deny(RegExp(r'[\\/:*?"<>|]')),
               ],
+              decoration: InputDecoration(
+                labelText: 'File name',
+                suffixText: p.extension(_song.path),
+              ),
             ),
             const SizedBox(height: 16),
             _detail('Location', p.dirname(_song.path)),
@@ -509,86 +717,191 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
               'Format',
               p.extension(_song.path).substring(1).toUpperCase(),
             ),
-          ]),
-        ],
-      ),
-    );
-  }
-
-  /// One-tap versions: the common ones, then those written on other songs,
-  /// so the same version is always spelled the same way.
-  Widget _versionChoices() {
-    final used = [
-      for (final song in ref.watch(allSongsProvider).value ?? const <Song>[])
-        ?song.version,
-    ]..sort();
-    final seen = <String>{};
-    final choices = [
-      for (final version in [..._versionPresets, ...used])
-        if (seen.add(version.toLowerCase())) version,
-    ];
-    return ListenableBuilder(
-      listenable: _version,
-      builder: (context, _) => Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final version in choices)
-            ChoiceChip(
-              label: Text(version),
-              selected: _version.text.trim() == version,
-              onSelected: (on) => _version.text = on ? version : '',
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// One card of the form, with room around the fields.
-  Widget _card(List<Widget> children) => SettingsGroup(
-    children: [
-      Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: children,
+          ],
         ),
       ),
-    ],
-  );
-
-  Widget _field(
-    TextEditingController controller,
-    String label, {
-    bool numeric = false,
-    List<TextInputFormatter>? formatters,
-    String? suffix,
-  }) => _labeled(
-    label,
-    TextField(
-      controller: controller,
-      keyboardType: numeric ? TextInputType.number : null,
-      inputFormatters: numeric
-          ? [FilteringTextInputFormatter.digitsOnly]
-          : formatters,
-      decoration: InputDecoration(suffixText: suffix),
     ),
   );
 
-  /// [label] above [field], so it stays put and readable while typing.
-  Widget _labeled(String label, Widget field) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Padding(
-        padding: const EdgeInsets.only(left: 4, bottom: 6),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelLarge
-              ?.copyWith(color: context.colors.onSurfaceVariant),
+  /// Versions in a dropdown: None, the common ones, then those written on
+  /// other songs under their own heading, so the same version is spelled
+  /// the same way. Anything else can be typed in. The current one is ticked.
+  Widget _versionMenu() {
+    final colors = context.colors;
+    final seen = {for (final v in _versionPresets) v.toLowerCase()};
+    final used = [
+      for (final song in ref.watch(allSongsProvider).value ?? const <Song>[])
+        if (song.version case final v? when seen.add(v.toLowerCase())) v,
+    ]..sort();
+    final itemStyle = MenuItemButton.styleFrom(
+      minimumSize: const Size.fromHeight(48),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+    );
+    return ListenableBuilder(
+      listenable: _version,
+      builder: (context, _) {
+        final typed = _version.text.trim();
+        final current = typed.toLowerCase();
+        // A custom version not saved on any song yet still gets its tick.
+        final library = [
+          ...used,
+          if (typed.isNotEmpty && !seen.contains(current)) typed,
+        ];
+        DropdownMenuEntry<String> entry(String value) => DropdownMenuEntry(
+          value: value,
+          label: value.isEmpty ? 'None' : value,
+          style: itemStyle,
+          trailingIcon: value.toLowerCase() == current
+              ? Icon(Icons.check_rounded, size: 20, color: colors.primary)
+              : null,
+        );
+        return Semantics(
+          label: 'Version',
+          child: DropdownMenu<String>(
+            controller: _version,
+            enabled: _writable,
+            expandedInsets: EdgeInsets.zero,
+            // Tapping opens the list only; typing is behind Custom…, so the
+            // keyboard doesn't cover the choices.
+            requestFocusOnTap: false,
+            hintText: 'None',
+            textAlign: TextAlign.end,
+            menuHeight: 360,
+            trailingIcon: Icon(
+              Icons.expand_more_rounded,
+              color: colors.onSurfaceVariant,
+            ),
+            selectedTrailingIcon: Icon(
+              Icons.expand_less_rounded,
+              color: colors.onSurfaceVariant,
+            ),
+            inputDecorationTheme: InputDecorationTheme(
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              hintStyle: TextStyle(
+                color: colors.onSurface.withValues(alpha: 0.3),
+              ),
+            ),
+            menuStyle: MenuStyle(
+              backgroundColor: WidgetStatePropertyAll(
+                colors.surfaceContainerHigh,
+              ),
+              surfaceTintColor: const WidgetStatePropertyAll(
+                Colors.transparent,
+              ),
+              elevation: const WidgetStatePropertyAll(4),
+              padding: const WidgetStatePropertyAll(
+                EdgeInsets.symmetric(vertical: 6),
+              ),
+              shape: const WidgetStatePropertyAll(
+                RoundedRectangleBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(Radii.medium)),
+                ),
+              ),
+            ),
+            dropdownMenuEntries: [
+              entry(''),
+              for (final version in _versionPresets) entry(version),
+              if (library.isNotEmpty) ...[
+                // A heading, not a choice.
+                DropdownMenuEntry(
+                  value: '\u0000library',
+                  label: 'In your library',
+                  enabled: false,
+                  style: itemStyle,
+                  labelWidget: Text(
+                    'IN YOUR LIBRARY',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ),
+                for (final version in library) entry(version),
+              ],
+              DropdownMenuEntry(
+                value: _customVersion,
+                label: 'Custom…',
+                style: itemStyle,
+                leadingIcon: Icon(
+                  Icons.edit_outlined,
+                  size: 20,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+            onSelected: (version) async {
+              if (version != _customVersion) {
+                _version.text = version ?? '';
+                return;
+              }
+              // The menu has put "Custom…" in the field; put back what
+              // was there until a version is typed.
+              _version.text = typed;
+              final custom = await showNameDialog(
+                context,
+                title: 'Custom version',
+                initialName: typed,
+                hint: 'Version',
+              );
+              if (custom != null) _version.text = custom;
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _label(String label) => SizedBox(
+    width: 96,
+    child: Text(
+      label,
+      style: TextStyle(color: context.colors.onSurfaceVariant),
+    ),
+  );
+
+  /// A tag as one row: its name on the left, the value to type on the
+  /// right.
+  Widget _row(
+    TextEditingController controller,
+    String label, {
+    bool numeric = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(left: 16, right: 16),
+    child: Row(
+      children: [
+        _label(label),
+        Expanded(
+          // Read out with its name, as the name sits beside it.
+          child: Semantics(
+            label: label,
+            child: TextField(
+              controller: controller,
+              readOnly: !_writable,
+              textAlign: TextAlign.end,
+              keyboardType: numeric ? TextInputType.number : null,
+              inputFormatters: numeric
+                  ? [FilteringTextInputFormatter.digitsOnly]
+                  : null,
+              decoration: InputDecoration(
+                hintText: 'Add',
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                hintStyle: TextStyle(
+                  color: context.colors.onSurface.withValues(alpha: 0.3),
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
-      field,
-    ],
+      ],
+    ),
   );
 
   Widget _detail(String label, String value) => Padding(
@@ -607,4 +920,62 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
       ],
     ),
   );
+}
+
+/// Why the song couldn't be opened, in words for people: no permission
+/// (with a button that asks for it) or an unreadable file. The technical
+/// error stays behind "Show details".
+class _LoadError extends StatefulWidget {
+  const _LoadError({required this.error, required this.onRetry});
+
+  final Object error;
+
+  /// Loads again, which asks for the permission first.
+  final VoidCallback onRetry;
+
+  @override
+  State<_LoadError> createState() => _LoadErrorState();
+}
+
+class _LoadErrorState extends State<_LoadError> {
+  bool _details = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.error is WriteAccessDenied) {
+      return EmptyState(
+        icon: Icons.lock_outline_rounded,
+        title: "OffBeat can't change files yet",
+        hint: 'Allow "All files access" so tags and covers can be saved.',
+        action: FilledButton(
+          onPressed: widget.onRetry,
+          child: const Text('Allow access'),
+        ),
+      );
+    }
+    return EmptyState(
+      icon: Icons.error_outline_rounded,
+      title: "Couldn't read this file",
+      hint: 'It may have been moved, deleted, or be damaged.',
+      action: Column(
+        children: [
+          FilledButton.tonal(
+            onPressed: widget.onRetry,
+            child: const Text('Try again'),
+          ),
+          TextButton(
+            onPressed: () => setState(() => _details = !_details),
+            child: Text(_details ? 'Hide details' : 'Show details'),
+          ),
+          if (_details)
+            SelectableText(
+              '${widget.error}',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: context.colors.onSurfaceVariant),
+            ),
+        ],
+      ),
+    );
+  }
 }

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
@@ -42,29 +43,51 @@ class SongEditor {
     if (!await requestWriteAccess()) throw const WriteAccessDenied();
 
     final oldPath = song.path;
-    final newPath = fileName == null
-        ? oldPath
-        : p.join(p.dirname(oldPath), '$fileName${p.extension(oldPath)}');
+    // M4A saved as ".mp3" by a downloader: its audio goes into a plain .m4a
+    // first, which takes tags, and the file is named for what it is.
+    final remux = Platform.isAndroid && await _isM4aNamedMp3(oldPath);
+    final newPath = p.join(
+      p.dirname(oldPath),
+      '${fileName ?? p.basenameWithoutExtension(oldPath)}'
+      '${remux ? '.m4a' : p.extension(oldPath)}',
+    );
     if (newPath != oldPath && await File(newPath).exists()) {
       throw FileSystemException(
         'A file with this name already exists',
         newPath,
       );
     }
-
-    if (lrcPath != null) {
-      await File(lrcPath).writeAsString(tags.lyrics ?? '');
+    // Tags go into this file: the song, or the .m4a copy until it replaces
+    // the song once all went well.
+    final target = remux
+        ? p.join(
+            p.dirname(oldPath),
+            '.offbeat-${DateTime.now().millisecondsSinceEpoch}.m4a',
+          )
+        : oldPath;
+    if (remux) await _toM4a(oldPath, target);
+    try {
+      await _writeAll(oldPath, target, tags, cover, lrcPath);
+    } catch (_) {
+      if (remux) await File(target).delete();
+      rethrow;
     }
-    final fileTags = lrcPath == null
-        ? tags
-        : _withoutLyricsChange(tags, oldPath);
-    await _writeTags(oldPath, fileTags, cover);
+    final lyricsFile =
+        lrcPath ??
+        (!canWriteTags(target) && (tags.lyrics?.trim().isNotEmpty ?? false)
+            ? p.setExtension(oldPath, '.lrc')
+            : null);
 
-    if (newPath != oldPath) {
+    if (remux) {
+      await File(target).rename(newPath);
+      await File(oldPath).delete();
+    } else if (newPath != oldPath) {
       await File(oldPath).rename(newPath);
-      if (lrcPath != null) {
-        await File(lrcPath)
-            .rename(p.setExtension(newPath, p.extension(lrcPath)));
+    }
+    if (newPath != oldPath) {
+      if (lyricsFile != null) {
+        await File(lyricsFile)
+            .rename(p.setExtension(newPath, p.extension(lyricsFile)));
       }
       final hidden = _ref.read(hiddenSongsProvider);
       if (hidden.contains(oldPath)) {
@@ -75,7 +98,8 @@ class SongEditor {
     }
 
     final coverDir = await coverCacheDir();
-    final fresh = await _reread(oldPath, newPath, coverDir);
+    var fresh = await _reread(oldPath, newPath, coverDir);
+    if (cover != null) fresh = await _renameCover(fresh, song.coverPath);
     await _ref.read(songRepositoryProvider).update(fresh, oldPath: oldPath);
     // Now Playing and the queue show the queued copy, not the library's.
     await _ref.read(audioHandlerProvider).replaceSong(oldPath, fresh);
@@ -109,6 +133,65 @@ class SongEditor {
   // The isolate work lives in static methods: a closure made in an instance
   // method would capture `this` (and its Ref), which can't be sent to an
   // isolate.
+  /// Gives a changed cover a file name of its own. Pictures on screen (and
+  /// the colors taken from them) are kept by file name, so under the old
+  /// name they would go on showing the old cover. The previous renamed
+  /// cover, if any, is deleted.
+  static Future<Song> _renameCover(Song fresh, String? previous) async {
+    final current = fresh.coverPath;
+    if (previous != null && previous != current) {
+      try {
+        await File(previous).delete();
+      } on FileSystemException {
+        // Already gone.
+      }
+    }
+    if (current == null) return fresh;
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final renamed = p.join(
+      p.dirname(current),
+      '${p.basenameWithoutExtension(current)}-$stamp${p.extension(current)}',
+    );
+    // ponytail: a full rescan names the cover back and leaves this file
+    // behind in the cache; sweep unused covers if the cache grows.
+    await File(current).rename(renamed);
+    return fresh.copyWith(coverPath: renamed);
+  }
+
+  /// Writes [tags] into [target]. Files whose tags can't be written (OGG,
+  /// WAV, ...) keep their lyrics in an .lrc file beside the song at [path],
+  /// as do lyrics that came from [lrcPath].
+  static Future<void> _writeAll(
+    String path,
+    String target,
+    SongTags tags,
+    CoverChange? cover,
+    String? lrcPath,
+  ) async {
+    final writable = canWriteTags(target);
+    final hasLyrics = tags.lyrics?.trim().isNotEmpty ?? false;
+    final lyricsFile =
+        lrcPath ??
+        (!writable && hasLyrics ? p.setExtension(path, '.lrc') : null);
+    if (lyricsFile != null) {
+      await File(lyricsFile).writeAsString(tags.lyrics ?? '');
+    }
+    if (writable) {
+      final fileTags = lrcPath == null
+          ? tags
+          : _withoutLyricsChange(tags, path);
+      await _writeTags(target, fileTags, cover);
+    }
+  }
+
+  static Future<bool> _isM4aNamedMp3(String path) =>
+      Isolate.run(() => isM4aNamedMp3(path));
+
+  /// Copies the audio of [from] into a plain .m4a at [to] (Remux.kt).
+  static Future<void> _toM4a(String from, String to) =>
+      const MethodChannel('offbeat/remux')
+          .invokeMethod<void>('toM4a', {'from': from, 'to': to});
+
   static Future<void> _writeTags(
     String path,
     SongTags tags,

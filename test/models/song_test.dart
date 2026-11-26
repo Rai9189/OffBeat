@@ -33,4 +33,24 @@ void main() {
     expect(song.title, 'The Beginning [Official Music Video]');
     expect(const Song(path: '/m/a.mp3', title: 'a').isOnline, isFalse);
   });
+
+  test('tidies YouTube " - Topic" names and repeated albums', () {
+    expect(Song.tidyName('Rin - Topic'), 'Rin');
+    expect(Song.tidyName('Topic'), 'Topic');
+    const song = Song(
+      path: '/a',
+      title: 'Flashback',
+      artist: 'Rin',
+      album: 'rin',
+    );
+    expect(song.details, 'Rin');
+    const other = Song(
+      path: '/b',
+      title: 'x',
+      artist: 'Rin',
+      album: 'Live',
+      version: 'Remix',
+    );
+    expect(other.details, 'Remix · Rin · Live');
+  });
 }

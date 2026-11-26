@@ -24,6 +24,21 @@ class Song {
 
   static const unknownArtist = 'Unknown artist';
 
+  /// [name] without the " - Topic" YouTube adds to its automatic artist
+  /// channels, which downloaders copy into the tags.
+  static String tidyName(String name) {
+    final tidy = name.replaceFirst(RegExp(r'\s+-\s+Topic$'), '').trim();
+    return tidy.isEmpty ? name : tidy;
+  }
+
+  /// The second line under a title: version, artist and album, skipping the
+  /// album when it only repeats the artist.
+  String get details => [
+    ?version,
+    artist,
+    if (album != null && album!.toLowerCase() != artist.toLowerCase()) album!,
+  ].join(' · ');
+
   /// For files without an artist tag, whose title (often the file name) reads
   /// "Artist - Title": the two parts. Null when it doesn't look like that.
   static ({String artist, String title})? splitTitle(String title) {
@@ -91,14 +106,14 @@ class Song {
   /// Plays of at least 30 seconds (or to the end of shorter songs).
   final int playCount;
 
-  Song copyWith({bool? isFavorite}) => Song(
+  Song copyWith({bool? isFavorite, String? coverPath}) => Song(
     path: path,
     title: title,
     version: version,
     artist: artist,
     album: album,
     duration: duration,
-    coverPath: coverPath,
+    coverPath: coverPath ?? this.coverPath,
     addedAt: addedAt,
     isFavorite: isFavorite ?? this.isFavorite,
     year: year,

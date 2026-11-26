@@ -2,6 +2,49 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:audio_metadata_reader/audio_metadata_reader.dart';
+
+/// Music files OffBeat lists and plays.
+const audioExtensions = {'.mp3', '.flac', '.m4a', '.ogg', '.opus', '.wav'};
+
+bool isAudioFile(String path) {
+  final dot = path.lastIndexOf('.');
+  return dot >= 0 &&
+      audioExtensions.contains(path.substring(dot).toLowerCase());
+}
+
+/// Formats whose tags can be changed. The rest are read only; their lyrics
+/// go into an .lrc file beside them.
+bool canWriteTags(String path) {
+  final lower = path.toLowerCase();
+  return lower.endsWith('.mp3') ||
+      lower.endsWith('.flac') ||
+      lower.endsWith('.m4a');
+}
+
+bool _isMp3(String path) => path.toLowerCase().endsWith('.mp3');
+
+/// Whether the ".mp3" at [path] really holds M4A audio (behind any ID3
+/// tag), as some downloaders save it. Players cope; tag writers don't.
+bool isM4aNamedMp3(String path) {
+  if (!_isMp3(path)) return false;
+  final file = File(path).openSync();
+  try {
+    final header = file.readSync(10);
+    if (header.length == 10 && String.fromCharCodes(header, 0, 3) == 'ID3') {
+      file.setPositionSync(
+        10 + (header[6] << 21 | header[7] << 14 | header[8] << 7 | header[9]),
+      );
+    } else {
+      file.setPositionSync(0);
+    }
+    final box = file.readSync(8);
+    return box.length == 8 && String.fromCharCodes(box, 4, 8) == 'ftyp';
+  } finally {
+    file.closeSync();
+  }
+}
+
 /// The editable tags of one MP3 file, plus file details shown next to them.
 class SongTags {
   const SongTags({
@@ -48,6 +91,7 @@ class CoverChange {
 /// The ID3 frames are read here instead of with audio_metadata_reader,
 /// which swaps the artist and album artist and misreads big-endian UTF-16.
 SongTags readTags(String path) {
+  if (!_isMp3(path)) return _readOtherTags(path);
   final frames = _readTag(_tagBytes(path)).frames;
   String? text(String id) {
     final frame = frames.where((f) => f.id == id).firstOrNull;
@@ -75,6 +119,15 @@ SongTags readTags(String path) {
 
 /// The cover image inside the MP3 file at [path], or null when it has none.
 Uint8List? readCover(String path) {
+  if (!_isMp3(path)) {
+    final pictures = readMetadata(File(path), getImage: true).pictures;
+    if (pictures.isEmpty) return null;
+    return (pictures
+                .where((p) => p.pictureType == PictureType.coverFront)
+                .firstOrNull ??
+            pictures.first)
+        .bytes;
+  }
   final frames = _readTag(_tagBytes(path)).frames;
   final pictures = [
     for (final frame in frames)
@@ -93,9 +146,20 @@ Uint8List? readCover(String path) {
 /// The new file is written next to the old one and then renamed over it,
 /// so a failure never leaves a half-written song.
 void writeTags(String path, SongTags tags, {CoverChange? cover}) {
+  if (!_isMp3(path)) return _writeOtherTags(path, tags, cover);
   final file = File(path);
   final bytes = file.readAsBytesSync();
   final old = _readTag(bytes);
+  // Downloaders often save M4A or Opus as ".mp3"; an ID3 tag in front of
+  // those makes players take them for MP3 and fail. Real MP3 audio starts
+  // with an MPEG frame sync.
+  final a = old.audioStart;
+  if (bytes.length < a + 2 || bytes[a] != 0xFF || bytes[a + 1] & 0xE0 != 0xE0) {
+    throw UnsupportedError(
+      "This file isn't really an MP3, so its tags can't be changed. "
+      'Convert it to a real MP3 first.',
+    );
+  }
 
   final frames = [
     for (final frame in old.frames)
@@ -338,4 +402,261 @@ String? _decodeLyrics(Uint8List content) {
     type: content[typeAt],
     bytes: Uint8List.sublistView(content, imageStart),
   );
+}
+
+/// FLAC, M4A, OGG, WAV, ...: read with audio_metadata_reader.
+SongTags _readOtherTags(String path) {
+  final tags = readMetadata(File(path));
+  return SongTags(
+    title: _blankToNull(tags.title),
+    artist: _blankToNull(tags.artist),
+    album: _blankToNull(tags.album),
+    albumArtist: _blankToNull(tags.albumArtist),
+    genre: _blankToNull(tags.genres.firstOrNull),
+    year: tags.year?.year,
+    track: tags.trackNumber,
+    disc: tags.discNumber,
+    lyrics: _blankToNull(tags.lyrics),
+  );
+}
+
+/// FLAC (Vorbis comments) and M4A tags, written by audio_metadata_reader
+/// to a new file that replaces the old one. Fields not edited here stay.
+void _writeOtherTags(String path, SongTags tags, CoverChange? cover) {
+  if (!canWriteTags(path)) {
+    throw UnsupportedError("Tags of this kind of file can't be changed");
+  }
+  final lower = path.toLowerCase();
+  if (lower.endsWith('.m4a') || lower.endsWith('.mp4')) {
+    if (prepareMp4(File(path).readAsBytesSync()) case final ready?) {
+      // Through a new file, so a failure never leaves a half-written song.
+      final temporary = File('$path.tmp');
+      try {
+        temporary.writeAsBytesSync(ready, flush: true);
+        temporary.renameSync(path);
+      } finally {
+        if (temporary.existsSync()) temporary.deleteSync();
+      }
+    }
+  }
+  List<T> list<T>(T? value) => value == null ? [] : [value];
+  final picture = cover?.bytes == null
+      ? null
+      : Picture(cover!.bytes!, cover.mimeType!, PictureType.coverFront);
+
+  updateMetadata(File(path), (metadata) {
+    switch (metadata) {
+      case VorbisMetadata vorbis:
+        vorbis
+          ..title = list(_blankToNull(tags.title))
+          ..version = list(_blankToNull(tags.version))
+          ..artist = list(_blankToNull(tags.artist))
+          ..album = list(_blankToNull(tags.album))
+          ..albumArtist = list(_blankToNull(tags.albumArtist))
+          ..genres = list(_blankToNull(tags.genre))
+          ..date = list(tags.year == null ? null : DateTime(tags.year!))
+          ..trackNumber = list(tags.track)
+          ..discNumber = tags.disc
+          ..lyric = _blankToNull(tags.lyrics);
+        if (cover != null) vorbis.pictures = list(picture);
+      case Mp4Metadata mp4:
+        mp4
+          ..title = _blankToNull(tags.title)
+          ..artist = _blankToNull(tags.artist)
+          ..album = _blankToNull(tags.album)
+          ..genre = _blankToNull(tags.genre)
+          ..year = tags.year == null ? null : DateTime(tags.year!)
+          ..trackNumber = tags.track
+          ..discNumber = tags.disc
+          ..lyrics = _blankToNull(tags.lyrics);
+        if (cover != null) mp4.picture = picture;
+      default:
+        throw UnsupportedError("Tags of this kind of file can't be changed");
+    }
+  });
+}
+
+/// Readies an M4A for audio_metadata_reader's writer, which only fills in
+/// a tag list (`ilst`) that is already there and only reads 32-bit box
+/// sizes. Gives `moov` an empty tag list when it has none, and rewrites
+/// 64-bit and run-to-the-end box sizes, keeping every byte where it was.
+/// Returns null when [bytes] needed nothing.
+Uint8List? prepareMp4(Uint8List bytes) {
+  final out = Uint8List.fromList(bytes);
+  final data = ByteData.sublistView(out);
+  var changed = false;
+  ({int start, int end})? moov;
+  int? mdat;
+  var at = 0;
+  while (at + 8 <= out.length) {
+    var size = data.getUint32(at);
+    final type = String.fromCharCodes(out, at + 4, at + 8);
+    if (size == 1) {
+      // A 16-byte header: an empty 8-byte `free` box, then an ordinary
+      // 8-byte header for the rest.
+      final big = data.getUint64(at + 8);
+      if (big - 8 > 0xFFFFFFFF) {
+        throw UnsupportedError('This file is too big to change its tags');
+      }
+      data
+        ..setUint32(at, 8)
+        ..setUint32(at + 8, big - 8);
+      out
+        ..setAll(at + 4, 'free'.codeUnits)
+        ..setAll(at + 12, type.codeUnits);
+      changed = true;
+      at += 8;
+      size = big - 8;
+    } else if (size == 0) {
+      size = out.length - at;
+      data.setUint32(at, size);
+      changed = true;
+    }
+    if (size < 8 || at + size > out.length) {
+      throw const FormatException('Malformed MP4 file');
+    }
+    if (type == 'moov') moov ??= (start: at, end: at + size);
+    if (type == 'mdat') mdat ??= at;
+    at += size;
+  }
+  if (moov == null) return changed ? out : null;
+
+  // Android's muxer leaves a QuickTime-style `meta` (handler `mdta`) right
+  // in `moov`, holding only its version number. The writer would fill its
+  // tag list too, and every tag would show twice; it goes.
+  final android = _child(out, moov.start, moov.end, 'meta');
+  final drop = android != null && _handler(out, android) == 'mdta'
+      ? android
+      : null;
+
+  final udta = _child(out, moov.start, moov.end, 'udta');
+  final meta = udta == null ? null : _child(out, udta.start, udta.end, 'meta');
+  final hasList =
+      meta != null &&
+      _child(out, meta.start + _metaSkip(out, meta), meta.end, 'ilst') != null;
+  if (hasList && drop == null) return changed ? out : null;
+
+  // An empty tag list in an iTunes-style `meta`, into `udta` (made when
+  // missing) at the end of `moov`.
+  final metaBox = _box('meta', [
+    0, 0, 0, 0, // version and flags
+    ..._box('hdlr', [
+      0, 0, 0, 0, 0, 0, 0, 0, //
+      ...'mdirappl'.codeUnits,
+      0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ]),
+    ..._box('ilst', const []),
+  ]);
+  final insert = hasList
+      ? Uint8List(0)
+      : udta == null
+      ? _box('udta', metaBox)
+      : metaBox;
+  final edits = [
+    if (drop != null)
+      (at: drop.start, remove: drop.end - drop.start, add: Uint8List(0)),
+    if (!hasList)
+      (at: udta == null ? moov.end : udta.end, remove: 0, add: insert),
+  ]..sort((x, y) => x.at.compareTo(y.at));
+  final builder = BytesBuilder(copy: false);
+  var from = 0;
+  for (final edit in edits) {
+    builder
+      ..add(out.sublist(from, edit.at))
+      ..add(edit.add);
+    from = edit.at + edit.remove;
+  }
+  builder.add(out.sublist(from));
+  final result = builder.takeBytes();
+  final delta = result.length - out.length;
+
+  final view = ByteData.sublistView(result);
+  view.setUint32(moov.start, moov.end - moov.start + delta);
+  if (udta != null && insert.isNotEmpty) {
+    final dropped = drop != null && drop.end <= udta.start;
+    view.setUint32(
+      udta.start - (dropped ? drop.end - drop.start : 0),
+      udta.end - udta.start + insert.length,
+    );
+  }
+  // The audio after a resized `moov` moved; so do the offsets pointing at
+  // it.
+  if (mdat != null && moov.start < mdat) {
+    _shiftChunkOffsets(result, moov.start, moov.end + delta, delta);
+  }
+  return result;
+}
+
+/// The handler type of a `meta` box, e.g. `mdir` or `mdta`.
+String? _handler(Uint8List b, ({int start, int end}) meta) {
+  final hdlr = meta.start + 8 + _metaSkip(b, meta);
+  if (hdlr + 20 > meta.end ||
+      String.fromCharCodes(b, hdlr + 4, hdlr + 8) != 'hdlr') {
+    return null;
+  }
+  return String.fromCharCodes(b, hdlr + 16, hdlr + 20);
+}
+
+Uint8List _box(String type, List<int> body) {
+  final size = 8 + body.length;
+  return Uint8List.fromList([
+    size >> 24 & 0xFF,
+    size >> 16 & 0xFF,
+    size >> 8 & 0xFF,
+    size & 0xFF,
+    ...type.codeUnits,
+    ...body,
+  ]);
+}
+
+/// The first [type] box directly inside the box at [start] (header
+/// included) that ends at [end].
+({int start, int end})? _child(Uint8List b, int start, int end, String type) {
+  final data = ByteData.sublistView(b);
+  var at = start + 8;
+  while (at + 8 <= end) {
+    final size = data.getUint32(at);
+    if (size < 8 || at + size > end) return null;
+    if (String.fromCharCodes(b, at + 4, at + 8) == type) {
+      return (start: at, end: at + size);
+    }
+    at += size;
+  }
+  return null;
+}
+
+/// Bytes before the children of a `meta` box: 4 for the usual version and
+/// flags, none in the QuickTime style.
+int _metaSkip(Uint8List b, ({int start, int end}) meta) =>
+    ByteData.sublistView(b).getUint32(meta.start + 8) == 0 ? 4 : 0;
+
+/// Adds [by] to every chunk offset (`stco`, `co64`) in the `moov` box at
+/// [start] ending at [end].
+void _shiftChunkOffsets(Uint8List b, int start, int end, int by) {
+  final data = ByteData.sublistView(b);
+  void walk(int from, int to) {
+    var at = from;
+    while (at + 8 <= to) {
+      final size = data.getUint32(at);
+      if (size < 8 || at + size > to) return;
+      final type = String.fromCharCodes(b, at + 4, at + 8);
+      if (const {'trak', 'mdia', 'minf', 'stbl'}.contains(type)) {
+        walk(at + 8, at + size);
+      } else if (type == 'stco' || type == 'co64') {
+        final count = data.getUint32(at + 12);
+        final wide = type == 'co64';
+        for (var i = 0; i < count; i++) {
+          final entry = at + 16 + i * (wide ? 8 : 4);
+          if (wide) {
+            data.setUint64(entry, data.getUint64(entry) + by);
+          } else {
+            data.setUint32(entry, data.getUint32(entry) + by);
+          }
+        }
+      }
+      at += size;
+    }
+  }
+
+  walk(start + 8, end);
 }
