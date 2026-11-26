@@ -4,42 +4,44 @@ import 'package:flutter/material.dart';
 
 /// All OffBeat brand colors live here.
 ///
-/// "Hi-Fi": warm graphite like the front of an amplifier, ivory text, the
-/// amber of a VU meter's backlight, and a red peak light used only where
-/// something is lost (delete) or peaks. To change the color theme later,
+/// "Phosphor": cool graphite like a mixing desk, pale text, the green of
+/// an oscilloscope screen and level lights, and a red peak light used only
+/// where something is lost (delete) or peaks. To change the color theme later,
 /// edit only this file.
 abstract final class OffBeatColors {
-  /// Main background ("Ink"): warm graphite.
-  static const ink = Color(0xFF191714);
+  /// Main background ("Ink"): cool graphite.
+  static const ink = Color(0xFF141817);
 
   /// Sidebar and player bar, one step darker than the page.
-  static const panel = Color(0xFF121110);
+  static const panel = Color(0xFF0F1211);
 
   /// Cards, mini player and other surfaces.
-  static const surface = Color(0xFF24211C);
+  static const surface = Color(0xFF1E2422);
 
   /// Sheets and dialogs, one step above [surface].
-  static const raised = Color(0xFF2E2A24);
+  static const raised = Color(0xFF27302D);
 
-  /// Accent color: VU-meter amber, the logo's tile.
-  static const accent = Color(0xFFF5A524);
+  /// Accent color: oscilloscope phosphor, the logo's tile.
+  static const accent = Color(0xFF43D3A7);
 
-  /// The accent before the Hi-Fi colors; saved choices of it move along.
+  /// Accents from before Phosphor (the first orange, the Hi-Fi amber);
+  /// saved choices of them move along to [accent].
   static const oldAccent = Color(0xFFFFB238);
 
   /// Peak light: delete buttons and the top of the level meter only.
   static const peak = Color(0xFFD9462E);
 
-  /// Primary text: ivory rather than pure white, easier on the eyes at night.
-  static const textPrimary = Color(0xFFEFE9DF);
+  /// Primary text: a pale green-white rather than pure white, easier on the
+  /// eyes at night.
+  static const textPrimary = Color(0xFFEAF0EC);
 
   /// Secondary text (artist name, durations, hints).
-  static const textSecondary = Color(0xFFA59D90);
+  static const textSecondary = Color(0xFF93A39C);
 
   // Light theme.
-  static const paper = Color(0xFFF5F2EC);
-  static const paperSurface = Color(0xFFE8E3DA);
-  static const textSecondaryOnLight = Color(0xFF675F54);
+  static const paper = Color(0xFFF1F4F2);
+  static const paperSurface = Color(0xFFE1E8E4);
+  static const textSecondaryOnLight = Color(0xFF56635D);
 
   /// Sleeves for songs without a cover: printed-ink tones, picked per song
   /// so each looks different but always the same.
@@ -57,16 +59,17 @@ abstract final class OffBeatColors {
   /// Text printed on a sleeve.
   static const sleeveText = Color(0xFFF4EFE6);
 
-  /// Accent choices in Settings. The first one is the OffBeat orange.
+  /// Accent choices in Settings. The first one is OffBeat's phosphor.
+  /// Printed-ink tones that sit well on the graphite, none of them neon.
   static const accents = [
     accent,
-    Color(0xFFFF6B6B),
-    Color(0xFFFF4FD8),
-    Color(0xFFB388FF),
-    Color(0xFF5C9DFF),
-    Color(0xFF00E5FF),
-    Color(0xFF4ADE80),
-    Color(0xFFD9A066),
+    Color(0xFFD9583B), // brick
+    Color(0xFFD4A72C), // mustard
+    Color(0xFF8FA77A), // sage
+    Color(0xFF6E8FB0), // slate blue
+    Color(0xFFB07A98), // plum
+    Color(0xFFC9B79C), // sand
+    Color(0xFFEFE9DF), // ivory
   ];
 }
 
@@ -89,9 +92,8 @@ abstract final class Radii {
 /// use their own brightness.
 enum Skin {
   standard('Default', null, OffBeatColors.accent),
-  amoled('AMOLED', Brightness.dark, OffBeatColors.accent),
-  retro('Retro', Brightness.light, Color(0xFFD9A066)),
-  neon('Neon', Brightness.dark, Color(0xFFFF4FD8));
+  // Pure black, for OLED screens: the "Black" background in Look.
+  amoled('Black', Brightness.dark, OffBeatColors.accent);
 
   const Skin(this.label, this.brightness, this.accent);
 
@@ -116,17 +118,26 @@ abstract final class AppTheme {
     required Skin skin,
     required Brightness brightness,
     required Color accent,
+    bool seeThrough = false,
   }) {
     final palette = _palette(skin, brightness);
     final dark = brightness == Brightness.dark;
     final primary = readableOn(accent, palette.background);
-    return _build(
+    final theme = _build(
       ColorScheme(
         brightness: brightness,
         primary: primary,
         onPrimary: _onColor(primary),
         secondary: accent,
         onSecondary: _onColor(accent),
+        // Progress tracks and tonal buttons: a quiet raised gray. Left
+        // unset it falls back to the accent, so a progress bar's empty part
+        // looked as full as the filled part.
+        secondaryContainer: Color.alphaBlend(
+          palette.text.withValues(alpha: 0.16),
+          palette.background,
+        ),
+        onSecondaryContainer: palette.text,
         error: dark ? OffBeatColors.peak : const Color(0xFFB3361F),
         onError: dark ? OffBeatColors.ink : Colors.white,
         surface: palette.background,
@@ -142,6 +153,16 @@ abstract final class AppTheme {
             : palette.surface,
       ),
     );
+    // A picture behind every page (Look › Background): pages and their top
+    // bars let it show through.
+    return seeThrough
+        ? theme.copyWith(
+            scaffoldBackgroundColor: Colors.transparent,
+            appBarTheme: theme.appBarTheme.copyWith(
+              backgroundColor: Colors.transparent,
+            ),
+          )
+        : theme;
   }
 
   static _Palette _palette(Skin skin, Brightness brightness) {
@@ -152,20 +173,6 @@ abstract final class AppTheme {
           surface: const Color(0xFF141416),
           text: OffBeatColors.textPrimary,
           textSecondary: OffBeatColors.textSecondary,
-        );
-      case Skin.retro:
-        return (
-          background: const Color(0xFFF3E9D2),
-          surface: const Color(0xFFE6D5B0),
-          text: const Color(0xFF3B2A1A),
-          textSecondary: const Color(0xFF6E573F),
-        );
-      case Skin.neon:
-        return (
-          background: const Color(0xFF0B0A1A),
-          surface: const Color(0xFF1A1733),
-          text: OffBeatColors.textPrimary,
-          textSecondary: const Color(0xFF9C98C7),
         );
       case Skin.standard:
         return brightness == Brightness.dark
@@ -296,19 +303,71 @@ abstract final class AppTheme {
       ),
       // Floats above the mini player and navigation bar instead of
       // covering them.
+      // A dark pill in both modes, like the tab bar; the action in the accent.
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Radii.medium),
+        backgroundColor: OffBeatColors.ink.withValues(alpha: 0.95),
+        contentTextStyle: const TextStyle(
+          fontFamily: 'PlusJakartaSans',
+          color: OffBeatColors.textPrimary,
+          fontSize: 14,
         ),
+        actionTextColor: colors.brightness == Brightness.dark
+            ? colors.primary
+            : OffBeatColors.accent,
+        elevation: 0,
+        shape: const StadiumBorder(
+          side: BorderSide(color: OffBeatColors.raised),
+        ),
+      ),
+      // Thin with round ends, like the seek bar.
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: colors.primary,
+        circularTrackColor: colors.surfaceContainerHighest,
+        linearTrackColor: colors.surfaceContainerHighest,
+        strokeWidth: 3,
+        strokeCap: StrokeCap.round,
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: colors.surfaceContainerHigh,
       ),
       cardTheme: CardThemeData(color: colors.surfaceContainer, elevation: 0),
+      // One row height everywhere (48 for one line, like a touch target),
+      // so pages don't each pick their own density.
+      // No textColor: it would paint subtitles as bright as titles.
       listTileTheme: ListTileThemeData(
         iconColor: colors.onSurfaceVariant,
-        textColor: colors.onSurface,
+        subtitleTextStyle: TextStyle(
+          fontFamily: 'PlusJakartaSans',
+          fontSize: 14,
+          color: colors.onSurfaceVariant,
+        ),
+        minTileHeight: 48,
+        minLeadingWidth: 24,
+        horizontalTitleGap: 16,
+      ),
+      // Picked = ivory pill with dark text (dark on light), like the
+      // Library chips; the others plain grey. One look for "selected".
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? colors.onSurface
+                : colors.surfaceContainerHigh,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? colors.surface
+                : colors.onSurface,
+          ),
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(
+              fontFamily: 'PlusJakartaSans',
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          side: const WidgetStatePropertyAll(BorderSide.none),
+        ),
       ),
       sliderTheme: SliderThemeData(
         activeTrackColor: colors.primary,

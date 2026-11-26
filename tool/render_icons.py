@@ -13,8 +13,9 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-AMBER = (0xF5, 0xA5, 0x24, 255)  # the tile
-GRAPHITE = (0x19, 0x17, 0x14, 255)  # the bars
+TILE = (0x14, 0x18, 0x17, 255)  # the tile: graphite, like the app
+PHOSPHOR = (0x43, 0xD3, 0xA7, 255)  # the bars, lit like level lights
+OFF_BEAT = (0xEA, 0xF0, 0xEC, 255)  # the lifted bar, the one that's off
 WHITE = (255, 255, 255, 255)
 
 # Shapes in the 512x512 coordinates of offbeat.svg: (x, y, w, h, radius).
@@ -44,9 +45,10 @@ def draw_shapes(draw, scale, dx, dy, mono=False, background=False):
         )
 
     if background:
-        rect(BACKGROUND, AMBER)
+        rect(BACKGROUND, TILE)
     for bar in BARS:
-        rect(bar, WHITE if mono else GRAPHITE)
+        lifted = bar is BARS[-1]
+        rect(bar, WHITE if mono else OFF_BEAT if lifted else PHOSPHOR)
 
 
 def render(name, size, *, background=False, mono=False, content_ratio=None):
@@ -86,11 +88,11 @@ def render_tile(name, size, tile_ratio):
 
 
 if __name__ == "__main__":
-    # Full logo with its amber rounded square (legacy Android icon, Windows).
+    # Full logo with its graphite rounded square (legacy Android icon, Windows).
     render("icon.png", 1024, background=True)
     # Android adaptive icon layers: the bars must stay inside the safe zone.
     render("icon_foreground.png", 1024, content_ratio=0.6)
     render("icon_monochrome.png", 1024, mono=True, content_ratio=0.6)
-    # Splash screen: the amber tile on the dark background (Android 12+
+    # Splash screen: the tile on the dark background (Android 12+
     # shows it inside a circle, so it is drawn small enough to fit).
     render_tile("splash.png", 1152, tile_ratio=0.55)

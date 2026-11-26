@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme.dart';
 import 'providers/theme_provider.dart';
 import 'screens/home_screen.dart';
+import 'widgets/app_backdrop.dart';
 import 'widgets/player_shortcuts.dart';
 
 class OffBeatApp extends ConsumerWidget {
@@ -14,21 +15,28 @@ class OffBeatApp extends ConsumerWidget {
     final look = ref.watch(appearanceProvider);
     // While a new cover loads, value keeps the previous cover's color.
     final accent = ref.watch(coverAccentProvider).value ?? look.accent;
-    ThemeData theme(Brightness brightness) =>
-        AppTheme.build(skin: look.skin, brightness: brightness, accent: accent);
+    ThemeData theme(Brightness brightness) => AppTheme.build(
+      skin: look.skin,
+      brightness: brightness,
+      accent: accent,
+      seeThrough: look.backdrop.isPicture,
+    );
 
     return MaterialApp(
       title: 'OffBeat',
       debugShowCheckedModeBanner: false,
       theme: theme(Brightness.light),
       darkTheme: theme(Brightness.dark),
-      themeMode: switch (look.skin.brightness) {
-        null => look.mode,
-        Brightness.dark => ThemeMode.dark,
-        Brightness.light => ThemeMode.light,
-      },
+      themeMode: look.themeMode,
       home: const HomeScreen(),
-      builder: (context, child) => PlayerShortcuts(child: child!),
+      // The chosen picture sits under every page, which then lets it show.
+      builder: (context, child) => Stack(
+        fit: StackFit.expand,
+        children: [
+          if (look.backdrop.isPicture) const AppBackdrop(),
+          PlayerShortcuts(child: child!),
+        ],
+      ),
     );
   }
 }

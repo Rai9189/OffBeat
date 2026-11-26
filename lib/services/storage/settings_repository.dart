@@ -18,6 +18,7 @@ class SettingsRepository {
   static const _repeatMode = 'repeatMode';
   static const _themeMode = 'themeMode';
   static const _skin = 'skin';
+  static const _backdrop = 'backdrop';
   static const _accent = 'accent';
   static const _accentFromCover = 'accentFromCover';
   static const _speed = 'speed';
@@ -27,6 +28,8 @@ class SettingsRepository {
   static const _librarySort = 'librarySort';
   static const _reduceBlur = 'reduceBlur';
   static const _online = 'online';
+  static const _lyricsScript = 'lyricsScript';
+  static const _romajiFixes = 'romajiFixes:';
 
   Future<List<String>> getMusicFolders() async {
     final raw = await _get(_musicFolders);
@@ -127,6 +130,11 @@ class SettingsRepository {
 
   Future<void> setSkin(String skin) => _set(_skin, skin);
 
+  /// Look › Background as JSON (kind, dim, blur, photo); null when unset.
+  Future<String?> getBackdrop() => _get(_backdrop);
+
+  Future<void> setBackdrop(String json) => _set(_backdrop, json);
+
   /// Accent color as ARGB, or null for the OffBeat orange.
   Future<int?> getAccent() async => int.tryParse(await _get(_accent) ?? '');
 
@@ -137,6 +145,21 @@ class SettingsRepository {
 
   Future<void> setAccentFromCover(bool enabled) =>
       _set(_accentFromCover, '$enabled');
+
+  /// How lyrics in other scripts show: original, romanized or both.
+  Future<String?> getLyricsScript() => _get(_lyricsScript);
+
+  Future<void> setLyricsScript(String script) => _set(_lyricsScript, script);
+
+  /// Readings fixed by hand in one song's romaji: word as written → romaji.
+  Future<Map<String, String>> getRomajiFixes(String songPath) async {
+    final raw = await _get('$_romajiFixes$songPath');
+    if (raw == null) return {};
+    return (jsonDecode(raw) as Map<String, dynamic>).cast<String, String>();
+  }
+
+  Future<void> setRomajiFixes(String songPath, Map<String, String> fixes) =>
+      _set('$_romajiFixes$songPath', jsonEncode(fixes));
 
   /// Whether online features (YouTube) are on. Off unless switched on.
   Future<bool> getOnline() async => await _get(_online) == 'true';

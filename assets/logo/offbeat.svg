@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="104" fill="#F5A524"/>
-  <g fill="#191714">
+  <rect width="512" height="512" rx="104" fill="#141817"/>
+  <g fill="#43D3A7">
     <rect x="102" y="272" width="56" height="128" rx="28"/>
     <rect x="186" y="216" width="56" height="184" rx="28"/>
     <rect x="354" y="244" width="56" height="156" rx="28"/>
-    <!-- The off beat: lifted out of the row. -->
-    <rect x="270" y="112" width="56" height="168" rx="28"/>
   </g>
+  <!-- The off beat: lifted out of the row, and the one bar that is lit. -->
+  <rect x="270" y="112" width="56" height="168" rx="28" fill="#EAF0EC"/>
 </svg>

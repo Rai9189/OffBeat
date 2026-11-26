@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Keep the notification icon when release builds shrink resources. -->
+<!-- Keep the notification and media panel icons when release builds shrink resources. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_offbeat" />
+    tools:keep="@drawable/ic_stat_offbeat,@drawable/ic_media_*" />

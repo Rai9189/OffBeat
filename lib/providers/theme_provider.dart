@@ -1,19 +1,101 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import '../services/storage/settings_repository.dart';
 import 'database_provider.dart';
 import 'player_provider.dart';
 import '../widgets/cover_art.dart';
 
-typedef Appearance = ({
-  ThemeMode mode,
-  Skin skin,
-  Color accent,
-  bool accentFromCover,
-});
+/// What is behind every page (Look › Background).
+enum Backdrop {
+  plain('Graphite'),
+  black('Black'),
+  cover('Cover'),
+  photo('Photo'),
+  vinyl('Vinyl'),
+  grille('Speaker'),
+  tape('Tape');
 
-/// Dark/light mode, skin and accent color. Saved in settings.
+  const Backdrop(this.label);
+
+  final String label;
+
+  /// A picture or pattern: pages are see-through and always dark.
+  bool get isPicture => this != plain && this != black;
+
+  /// How dark the picture is made, so text stays readable on it.
+  bool get dims => this == cover || this == photo;
+}
+
+/// Dark/light mode, background, accent color. Saved in settings.
+class Appearance {
+  const Appearance({
+    this.mode = ThemeMode.dark,
+    this.backdrop = Backdrop.plain,
+    this.accent = OffBeatColors.accent,
+    this.accentFromCover = false,
+    this.dim = 0.6,
+    this.blur = 8,
+    this.photoPath,
+    this.spinCover = true,
+  });
+
+  final ThemeMode mode;
+  final Backdrop backdrop;
+  final Color accent;
+  final bool accentFromCover;
+
+  /// 0 (as it is) to 0.9 (nearly black), over a cover or photo.
+  final double dim;
+
+  /// Blur of the photo, 0 (sharp) to 16.
+  final double blur;
+
+  /// The photo, already sized and blurred, in the app's folder.
+  final String? photoPath;
+
+  /// The mini player's round cover turns while a song plays.
+  final bool spinCover;
+
+  /// The palette: pure black for the Black background, the usual one else.
+  Skin get skin => backdrop == Backdrop.black ? Skin.amoled : Skin.standard;
+
+  /// Pictures and black are always dark; Graphite follows [mode].
+  ThemeMode get themeMode => backdrop == Backdrop.plain ? mode : ThemeMode.dark;
+
+  Appearance copyWith({
+    ThemeMode? mode,
+    Backdrop? backdrop,
+    Color? accent,
+    bool? accentFromCover,
+    double? dim,
+    double? blur,
+    String? Function()? photoPath,
+    bool? spinCover,
+  }) => Appearance(
+    mode: mode ?? this.mode,
+    backdrop: backdrop ?? this.backdrop,
+    accent: accent ?? this.accent,
+    accentFromCover: accentFromCover ?? this.accentFromCover,
+    dim: dim ?? this.dim,
+    blur: blur ?? this.blur,
+    photoPath: photoPath == null ? this.photoPath : photoPath(),
+    spinCover: spinCover ?? this.spinCover,
+  );
+
+  Map<String, Object?> backdropJson() => {
+    'kind': backdrop.name,
+    'dim': dim,
+    'blur': blur,
+    'photo': photoPath,
+    'spin': spinCover,
+  };
+}
+
 final appearanceProvider = NotifierProvider<AppearanceNotifier, Appearance>(
   AppearanceNotifier.new,
 );
@@ -22,73 +104,88 @@ class AppearanceNotifier extends Notifier<Appearance> {
   @override
   Appearance build() {
     _load();
-    return (
-      mode: ThemeMode.dark,
-      skin: Skin.standard,
-      accent: OffBeatColors.accent,
-      accentFromCover: false,
-    );
+    return const Appearance();
   }
 
   Future<void> _load() async {
     final settings = ref.read(settingsRepositoryProvider);
     final mode = ThemeMode.values.asNameMap()[await settings.getThemeMode()];
-    final skin = Skin.values.asNameMap()[await settings.getSkin()];
     final accent = await settings.getAccent();
     final fromCover = await settings.getAccentFromCover();
+    final rawBackdrop = await settings.getBackdrop();
+    // Before Look, the black background was the AMOLED skin.
+    final oldSkin = await settings.getSkin();
     if (!ref.mounted) return;
-    state = (
+
+    final saved = rawBackdrop == null
+        ? const <String, Object?>{}
+        : jsonDecode(rawBackdrop) as Map<String, Object?>;
+    state = Appearance(
       mode: mode ?? state.mode,
-      skin: skin ?? state.skin,
-      // The old default orange becomes the Hi-Fi amber.
-      accent: accent == null || accent == OffBeatColors.oldAccent.toARGB32()
-          ? state.accent
-          : Color(accent),
+      backdrop:
+          Backdrop.values.asNameMap()[saved['kind']] ??
+          (oldSkin == Skin.amoled.name ? Backdrop.black : Backdrop.plain),
+      // A color no longer offered (the old orange and amber, the neon ones)
+      // becomes the Phosphor green.
+      accent:
+          accent != null &&
+              OffBeatColors.accents.any((c) => c.toARGB32() == accent)
+          ? Color(accent)
+          : state.accent,
       accentFromCover: fromCover,
+      dim: (saved['dim'] as num?)?.toDouble() ?? state.dim,
+      blur: (saved['blur'] as num?)?.toDouble() ?? state.blur,
+      photoPath: saved['photo'] as String?,
+      spinCover: saved['spin'] as bool? ?? state.spinCover,
     );
   }
+
+  SettingsRepository get _settings => ref.read(settingsRepositoryProvider);
 
   Future<void> setMode(ThemeMode mode) async {
-    state = (
-      mode: mode,
-      skin: state.skin,
-      accent: state.accent,
-      accentFromCover: state.accentFromCover,
-    );
-    await ref.read(settingsRepositoryProvider).setThemeMode(mode.name);
-  }
-
-  /// Switching skins also picks the skin's own accent.
-  Future<void> setSkin(Skin skin) async {
-    state = (
-      mode: state.mode,
-      skin: skin,
-      accent: skin.accent,
-      accentFromCover: state.accentFromCover,
-    );
-    final settings = ref.read(settingsRepositoryProvider);
-    await settings.setSkin(skin.name);
-    await settings.setAccent(skin.accent.toARGB32());
+    state = state.copyWith(mode: mode);
+    await _settings.setThemeMode(mode.name);
   }
 
   Future<void> setAccent(Color accent) async {
-    state = (
-      mode: state.mode,
-      skin: state.skin,
-      accent: accent,
-      accentFromCover: state.accentFromCover,
-    );
-    await ref.read(settingsRepositoryProvider).setAccent(accent.toARGB32());
+    state = state.copyWith(accent: accent, accentFromCover: false);
+    await _settings.setAccent(accent.toARGB32());
+    await _settings.setAccentFromCover(false);
   }
 
   Future<void> setAccentFromCover(bool enabled) async {
-    state = (
-      mode: state.mode,
-      skin: state.skin,
-      accent: state.accent,
-      accentFromCover: enabled,
+    state = state.copyWith(accentFromCover: enabled);
+    await _settings.setAccentFromCover(enabled);
+  }
+
+  Future<void> setSpinCover(bool spin) async {
+    state = state.copyWith(spinCover: spin);
+    await _settings.setBackdrop(jsonEncode(state.backdropJson()));
+  }
+
+  /// Changes the background; [photoPath] with it for a new photo.
+  Future<void> setBackdrop(
+    Backdrop backdrop, {
+    double? dim,
+    double? blur,
+    String? photoPath,
+  }) async {
+    final old = state.photoPath;
+    state = state.copyWith(
+      backdrop: backdrop,
+      dim: dim,
+      blur: blur,
+      photoPath: photoPath == null ? null : () => photoPath,
     );
-    await ref.read(settingsRepositoryProvider).setAccentFromCover(enabled);
+    // A replaced photo isn't needed any more.
+    if (photoPath != null && old != null && old != photoPath) {
+      try {
+        await File(old).delete();
+      } on FileSystemException {
+        // Already gone.
+      }
+    }
+    await _settings.setBackdrop(jsonEncode(state.backdropJson()));
   }
 }
 
