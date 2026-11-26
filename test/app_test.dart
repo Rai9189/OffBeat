@@ -4,10 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/app.dart';
 import 'package:offbeat/models/song.dart';
+import 'package:offbeat/widgets/floating_tabs.dart';
 import 'package:offbeat/providers/online_provider.dart';
 import 'package:offbeat/providers/database_provider.dart';
+import 'package:offbeat/providers/library_provider.dart';
 import 'package:offbeat/providers/play_count_provider.dart';
 import 'package:offbeat/providers/playback_memory_provider.dart';
+import 'package:offbeat/providers/player_provider.dart';
 import 'package:offbeat/services/storage/database.dart';
 import 'package:offbeat/services/storage/song_repository.dart';
 
@@ -26,6 +29,8 @@ Future<AppDatabase> pumpApp(
         // Needs the real audio player; not available in widget tests.
         playbackMemoryProvider.overrideWithValue(null),
         playCountProvider.overrideWithValue(null),
+        mediaFavoriteProvider.overrideWithValue(null),
+        lyricsAheadProvider.overrideWithValue(null),
       ],
       child: const OffBeatApp(),
     ),
@@ -48,10 +53,10 @@ void main() {
 
     // The page title and the navigation tab.
     expect(find.text('Home'), findsNWidgets(2));
-    expect(find.text('No music yet'), findsOneWidget);
+    expect(find.text('Welcome to OffBeat'), findsOneWidget);
     expect(find.text('Scan my music'), findsOneWidget);
     expect(find.text('Choose music folder'), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(FloatingTabs), findsOneWidget);
 
     await closeApp(tester, db);
   });
@@ -64,7 +69,7 @@ void main() {
     final db = await pumpApp(tester);
 
     expect(find.text('OffBeat'), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(FloatingTabs), findsNothing);
     expect(find.byType(NavigationRail), findsNothing);
     // The player bar waits for a song, like the mini player.
     expect(find.byTooltip('Full player'), findsNothing);
@@ -80,7 +85,7 @@ void main() {
     final db = await pumpApp(tester);
 
     expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(FloatingTabs), findsNothing);
 
     await closeApp(tester, db);
   });
@@ -100,8 +105,13 @@ void main() {
     await tester.tap(find.text('Blue').first);
     await tester.pumpAndSettle();
     expect(find.text('Ann'), findsWidgets);
-    // The row, and its sleeve with the title printed on it.
-    expect(find.text('Two'), findsWidgets);
+    // The songs are under the album's header, numbered.
+    await tester.scrollUntilVisible(
+      find.text('Two'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Two'), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -129,11 +139,11 @@ void main() {
 
     await tester.drag(find.text('Song 0'), const Offset(0, -300));
     await tester.pumpAndSettle();
-    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(FloatingTabs), findsNothing);
 
     await tester.tap(find.byTooltip('Show tabs'));
     await tester.pumpAndSettle();
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(FloatingTabs), findsOneWidget);
 
     await closeApp(tester, db);
   });
@@ -155,13 +165,14 @@ void main() {
     // Not pumpAndSettle: the cards move on by themselves until the end.
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('of music, about 1 play'), findsOneWidget);
+    expect(find.text('1 play · 1 song · 1 artist · 1 day'), findsOneWidget);
 
-    // Skips ahead to the next card.
+    // Skips ahead: one day of plays is too few for the listening clock, so
+    // the top artist comes next.
     await tester.tapAt(const Offset(700, 300));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('different songs'), findsNothing);
-    expect(find.text('song'), findsOneWidget);
+    expect(find.text('Your top artist'), findsOneWidget);
+    expect(find.text('1 play · 1 song'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
@@ -199,4 +210,130 @@ void main() {
       await closeApp(tester, db);
     },
   );
+
+  testWidgets('the laptop Library is a table; a column header sorts it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = await pumpApp(
+      tester,
+      songs: const [
+        Song(
+          path: '/m/1.mp3',
+          title: 'Alpha',
+          artist: 'Ann',
+          album: 'Zed',
+          duration: Duration(minutes: 5),
+        ),
+        Song(
+          path: '/m/2.mp3',
+          title: 'Beta',
+          artist: 'Bo',
+          album: 'Ant',
+          duration: Duration(minutes: 2),
+        ),
+      ],
+    );
+    await tester.tap(find.text('Library').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Album'), findsOneWidget);
+    double top(String title) => tester.getTopLeft(find.text(title)).dy;
+    expect(top('Alpha'), lessThan(top('Beta')));
+
+    await tester.tap(find.text('Album'));
+    await tester.pumpAndSettle();
+    expect(top('Beta'), lessThan(top('Alpha')));
+
+    await closeApp(tester, db);
+  });
+
+  testWidgets('Library chips browse albums and folders; search groups', (
+    tester,
+  ) async {
+    final db = await pumpApp(
+      tester,
+      songs: const [
+        Song(
+          path: '/m/a/1.mp3',
+          title: 'Gajah',
+          artist: 'Tulus',
+          album: 'Gajah',
+        ),
+        Song(
+          path: '/m/a/2.mp3',
+          title: 'Pamit',
+          artist: 'Tulus',
+          album: 'Monokrom',
+        ),
+        Song(
+          path: '/m/b/3.mp3',
+          title: 'Evaluasi',
+          artist: 'Hindia',
+          album: 'Menari',
+        ),
+      ],
+    );
+    await tester.tap(find.text('Library').first);
+    await tester.pumpAndSettle();
+    // Count with total time, sort named in the top bar.
+    expect(find.text('3 songs'), findsOneWidget);
+    expect(find.text('Title'), findsOneWidget);
+
+    await tester.tap(find.text('Albums'));
+    await tester.pumpAndSettle();
+    expect(find.text('Monokrom'), findsWidgets);
+    expect(find.text('Menari'), findsWidgets);
+
+    await tester.tap(find.text('Folders'));
+    await tester.pumpAndSettle();
+    expect(find.text('a'), findsOneWidget);
+    expect(find.text('b'), findsOneWidget);
+
+    // Searching songs shows the matching artist first.
+    await tester.tap(find.text('Songs'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'tulus');
+    await tester.pumpAndSettle();
+    // The chip, and the section above the songs.
+    expect(find.text('Artists'), findsNWidgets(2));
+    expect(find.text('2 songs'), findsOneWidget);
+    expect(find.text('Evaluasi'), findsNothing);
+
+    await closeApp(tester, db);
+  });
+
+  testWidgets('Back goes to Home first, then asks before leaving', (
+    tester,
+  ) async {
+    final db = await pumpApp(tester);
+    await tester.tap(find.text('Library').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome to OffBeat'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    // Home's title and its tab.
+    expect(find.text('Home'), findsNWidgets(2));
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('Press back again to exit'), findsOneWidget);
+
+    await closeApp(tester, db);
+  });
+
+  testWidgets('swiping moves between the tabs', (tester) async {
+    final db = await pumpApp(tester);
+    expect(find.text('Home'), findsNWidgets(2));
+
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1500);
+    await tester.pumpAndSettle();
+    // The Library's title and its tab.
+    expect(find.text('Library'), findsNWidgets(2));
+    expect(find.text('Home'), findsOneWidget);
+
+    await closeApp(tester, db);
+  });
 }

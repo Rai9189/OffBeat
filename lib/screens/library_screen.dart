@@ -1,14 +1,23 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:path/path.dart' as p;
 
 import '../core/theme.dart';
 import '../core/utils/song_filter.dart';
+import '../providers/browse_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/online_provider.dart';
+import '../widgets/collection_header.dart';
+import '../widgets/cover_art.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/glass.dart';
+import '../widgets/shelf.dart';
 import '../widgets/song_list.dart';
 import '../widgets/sort_sheet.dart';
+import 'album_screen.dart';
 import 'online_search_screen.dart';
 
 /// All songs with search and sort, or a welcome screen when the library is
@@ -27,6 +36,8 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
   /// While pulling to refresh, its own spinner is the only one shown.
   bool _refreshing = false;
 
+  _View _view = _View.songs;
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -36,6 +47,18 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   /// Focuses the search field (Ctrl+F); the list scrolls to show it.
   void startSearch() => _searchFocus.requestFocus();
+
+  @override
+  void initState() {
+    super.initState();
+    // Tabs are built when first shown: when a search (Ctrl+F, the search
+    // button) is what brought the library up, open its field now.
+    if (ref.read(searchRequestProvider) > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) startSearch();
+      });
+    }
+  }
 
   Future<void> _refresh() async {
     setState(() => _refreshing = true);
@@ -84,11 +107,59 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
       );
     }
 
+    final searching = query.trim().isNotEmpty;
+    final sortButton = TextButton.icon(
+      onPressed: () => showSortSheet(context),
+      icon: const Icon(Icons.swap_vert_rounded),
+      label: Text(sort.by.label),
+    );
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _searchField(),
+        _ViewChips(
+          selected: _view,
+          onSelect: (view) => setState(() => _view = view),
+        ),
+        if (_view == _View.songs && searching) _GroupedMatches(query: query),
+      ],
+    );
+
+    if (_view != _View.songs) {
+      return Scaffold(
+        body: CustomScrollView(
+          slivers: [
+            SliverAppBar(
+              pinned: true,
+              title: const Text('Library'),
+              backgroundColor: Colors.transparent,
+              flexibleSpace: const Glass(),
+            ),
+            SliverToBoxAdapter(child: header),
+            switch (_view) {
+              _View.albums => _albumGrid(query),
+              _View.artists => _artistGrid(query),
+              _ => _folderList(query),
+            },
+            SliverToBoxAdapter(
+              child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Scaffold(
       body: SongList(
         title: 'Library',
+        appBarActions: [
+          Tooltip(message: 'Sort', child: sortButton),
+          const SizedBox(width: 8),
+        ],
         songs: visibleSongs,
-        countLabel: songCountLabel(visibleSongs.length, totalSongs),
+        countLabel: searching
+            ? songCountLabel(visibleSongs.length, totalSongs)
+            : songsAndLength(visibleSongs),
         empty: EmptyState(
           icon: Icons.search_off_rounded,
           title: 'No songs match',
@@ -96,7 +167,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
           action: searchOnline
               ? FilledButton.icon(
                   onPressed: openOnline,
-                  icon: const Icon(Icons.public_rounded),
+                  icon: const Icon(Icons.public_outlined),
                   label: const Text('Search YouTube'),
                 )
               : null,
@@ -106,7 +177,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
             ? ListTile(
                 leading: const SizedBox.square(
                   dimension: 52,
-                  child: Icon(Icons.public_rounded),
+                  child: Icon(Icons.public_outlined),
                 ),
                 title: Text('Search YouTube for “${query.trim()}”'),
                 onTap: openOnline,
@@ -115,44 +186,267 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
         scanning: library.isScanning && !_refreshing,
         onRefresh: _refresh,
         letterOf: sort.by.isText ? (song) => sortLetter(song, sort)! : null,
-        listActions: [
-          IconButton(
-            tooltip: 'Sort',
-            icon: const Icon(Icons.sort_rounded),
-            onPressed: () => showSortSheet(context),
-          ),
-        ],
-        // Always visible, so searching is one tap away.
-        header: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: TextField(
-            controller: _searchController,
-            focusNode: _searchFocus,
-            textInputAction: TextInputAction.search,
-            onTapOutside: (_) => _searchFocus.unfocus(),
-            decoration: InputDecoration(
-              hintText: 'Search title or artist',
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              prefixIcon: const Icon(Icons.search_rounded),
-              border: _pill,
-              enabledBorder: _pill,
-              focusedBorder: _pill,
-              suffixIcon: ListenableBuilder(
-                listenable: _searchController,
-                builder: (context, _) => _searchController.text.isEmpty
-                    ? const SizedBox.shrink()
-                    : IconButton(
-                        tooltip: 'Clear',
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: _clearSearch,
-                      ),
-              ),
+        // Laptop table: a column header orders by it, again reverses.
+        sort: sort,
+        onSort: (by) => ref
+            .read(librarySortProvider.notifier)
+            .set(
+              sort.by == by
+                  ? sort.copyWith(reversed: !sort.reversed)
+                  : sort.copyWith(by: by, reversed: false),
             ),
-            onChanged: ref.read(librarySearchProvider.notifier).set,
-          ),
+        header: header,
+      ),
+    );
+  }
+
+  /// Always visible, so searching is one tap away; it searches whichever
+  /// chip is chosen.
+  Widget _searchField() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+    child: TextField(
+      controller: _searchController,
+      focusNode: _searchFocus,
+      textInputAction: TextInputAction.search,
+      onTapOutside: (_) => _searchFocus.unfocus(),
+      decoration: InputDecoration(
+        hintText: switch (_view) {
+          _View.songs => 'Search songs, artists, albums',
+          _View.albums => 'Search albums',
+          _View.artists => 'Search artists',
+          _View.folders => 'Search folders',
+        },
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+        prefixIcon: const Icon(Icons.search_rounded),
+        border: _pill,
+        enabledBorder: _pill,
+        focusedBorder: _pill,
+        suffixIcon: ListenableBuilder(
+          listenable: _searchController,
+          builder: (context, _) => _searchController.text.isEmpty
+              ? const SizedBox.shrink()
+              : IconButton(
+                  tooltip: 'Clear',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: _clearSearch,
+                ),
         ),
       ),
+      onChanged: ref.read(librarySearchProvider.notifier).set,
+    ),
+  );
+
+  Widget _albumGrid(String query) {
+    final albums = [
+      for (final album in ref.watch(albumsProvider))
+        if (matchesSearch('${album.name}\n${album.artist}', query)) album,
+    ];
+    if (albums.isEmpty) return _nothing('No albums', 'albums');
+    return CoverGrid(
+      itemCount: albums.length,
+      maxCardWidth: 180,
+      itemBuilder: (size, i) => AlbumCard(album: albums[i], size: size),
+    );
+  }
+
+  Widget _artistGrid(String query) {
+    final artists = [
+      for (final artist in ref.watch(artistsProvider))
+        if (matchesSearch(artist.name, query)) artist,
+    ];
+    if (artists.isEmpty) return _nothing('No artists', 'artists');
+    return CoverGrid(
+      itemCount: artists.length,
+      maxCardWidth: 150,
+      lines: 1,
+      itemBuilder: (size, i) => ArtistCard(artist: artists[i], size: size),
+    );
+  }
+
+  Widget _folderList(String query) {
+    final hidden = ref.watch(hiddenFoldersProvider);
+    final folders = [
+      for (final MapEntry(key: path, value: count)
+          in ref.watch(songFoldersProvider).entries)
+        if (!hidden.contains(path) && matchesSearch(path, query))
+          (path: path, count: count),
+    ];
+    if (folders.isEmpty) return _nothing('No folders', 'folders');
+    return SliverList.builder(
+      itemCount: folders.length,
+      itemBuilder: (context, i) {
+        final folder = folders[i];
+        return ListTile(
+          leading: const SizedBox.square(
+            dimension: 52,
+            child: Icon(Icons.folder_outlined),
+          ),
+          title: Text(
+            p.basename(folder.path),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            '${folder.count} ${folder.count == 1 ? 'song' : 'songs'} · '
+            '${p.dirname(folder.path)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: context.colors.onSurfaceVariant),
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () =>
+              Navigator.of(context).push(FolderScreen.route(folder.path)),
+        );
+      },
+    );
+  }
+
+  Widget _nothing(String title, String what) => SliverFillRemaining(
+    hasScrollBody: false,
+    child: EmptyState(
+      icon: Icons.search_off_rounded,
+      title: title,
+      hint: ref.read(librarySearchProvider).trim().isEmpty
+          ? 'Songs need $what tags to show up here.'
+          : 'Try another word.',
+    ),
+  );
+}
+
+/// What the Library shows: songs, or the songs grouped another way.
+enum _View {
+  songs('Songs'),
+  albums('Albums'),
+  artists('Artists'),
+  folders('Folders');
+
+  const _View(this.label);
+
+  final String label;
+}
+
+/// Songs · Albums · Artists · Folders, under the search field.
+class _ViewChips extends StatelessWidget {
+  const _ViewChips({required this.selected, required this.onSelect});
+
+  final _View selected;
+  final ValueChanged<_View> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Row(
+        children: [
+          for (final view in _View.values)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(view.label),
+                selected: view == selected,
+                showCheckmark: false,
+                shape: const StadiumBorder(),
+                side: BorderSide.none,
+                backgroundColor: colors.surfaceContainerHigh,
+                selectedColor: colors.onSurface,
+                labelStyle: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: view == selected ? colors.surface : colors.onSurface,
+                ),
+                onSelected: (_) => onSelect(view),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Artists and albums whose name matches the search, above the songs, so
+/// one tap opens their page.
+class _GroupedMatches extends ConsumerWidget {
+  const _GroupedMatches({required this.query});
+
+  final String query;
+
+  static const _most = 3;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final artists = ref
+        .watch(artistsProvider)
+        .where((artist) => matchesSearch(artist.name, query))
+        .take(_most)
+        .toList();
+    final albums = ref
+        .watch(albumsProvider)
+        .where((album) => matchesSearch(album.name, query))
+        .take(_most)
+        .toList();
+    if (artists.isEmpty && albums.isEmpty) return const SizedBox.shrink();
+
+    final textTheme = Theme.of(context).textTheme;
+    Widget section(String title) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Text(title, style: textTheme.titleMedium),
+    );
+    Widget row({
+      required String? coverPath,
+      required String name,
+      required String detail,
+      required bool round,
+      required Route<void> route,
+    }) => ListTile(
+      contentPadding: const EdgeInsets.only(left: 16, right: 12),
+      leading: CoverArt(
+        coverPath: coverPath,
+        title: name,
+        size: 52,
+        borderRadius: round ? 26 : Radii.small,
+      ),
+      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        detail,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: context.colors.onSurfaceVariant),
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => Navigator.of(context).push(route),
+    );
+    String count(List<Object> songs) =>
+        '${songs.length} ${songs.length == 1 ? 'song' : 'songs'}';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (artists.isNotEmpty) ...[
+          section('Artists'),
+          for (final artist in artists)
+            row(
+              coverPath: artist.coverPath,
+              name: artist.name,
+              detail: count(artist.songs),
+              round: true,
+              route: ArtistScreen.route(artist.name),
+            ),
+        ],
+        if (albums.isNotEmpty) ...[
+          section('Albums'),
+          for (final album in albums)
+            row(
+              coverPath: album.coverPath,
+              name: album.name,
+              detail: '${album.artist} · ${count(album.songs)}',
+              round: false,
+              route: AlbumScreen.route(album.name),
+            ),
+        ],
+        section('Songs'),
+      ],
     );
   }
 }
@@ -175,48 +469,149 @@ class EmptyLibrary extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // While the database is still being read at start, show nothing rather
+    // than flashing "No music yet" before the songs arrive.
+    if (!ref.watch(allSongsProvider).hasValue) return const SizedBox.expand();
     final textTheme = Theme.of(context).textTheme;
+    final colors = context.colors;
     final notifier = ref.read(libraryProvider.notifier);
+    final phone = Platform.isAndroid;
 
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SvgPicture.asset(
-              'assets/logo/offbeat.svg',
-              width: 120,
-              height: 120,
-              semanticsLabel: 'OffBeat logo',
-            ),
-            const SizedBox(height: 24),
-            Text(
-              isScanning ? 'Looking for music…' : 'No music yet',
-              style: textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Scan your device for MP3 files, '
-              'or pick a folder with your music.',
-              textAlign: TextAlign.center,
-              style: textTheme.bodyMedium?.copyWith(
-                color: context.colors.onSurfaceVariant,
+        padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SvgPicture.asset(
+                'assets/logo/offbeat.svg',
+                width: 72,
+                height: 72,
+                semanticsLabel: 'OffBeat logo',
               ),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: isScanning ? null : notifier.scanDefaultFolders,
-              icon: const Icon(Icons.search_rounded),
-              label: const Text('Scan my music'),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: isScanning ? null : notifier.addFolder,
-              icon: const Icon(Icons.folder_open_rounded),
-              label: const Text('Choose music folder'),
-            ),
-          ],
+              const SizedBox(height: 20),
+              Text(
+                isScanning ? 'Looking for music…' : 'Welcome to OffBeat',
+                style: textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                isScanning
+                    ? 'Going through your folders. With a big collection '
+                          'this takes a minute.'
+                    : phone
+                    ? 'Your music, on this phone, without internet. '
+                          'Where is it?'
+                    : 'Your music, on this computer, without internet. '
+                          'Where is it?',
+                style: textTheme.bodyLarge?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 24),
+              if (isScanning)
+                const LinearProgressIndicator()
+              else ...[
+                _StartCard(
+                  icon: Icons.radar_outlined,
+                  title: 'Scan my music',
+                  detail: phone
+                      ? 'Finds every song on this phone and SD card'
+                      : 'Finds every song in your Music folder',
+                  primary: true,
+                  onTap: notifier.scanDefaultFolders,
+                ),
+                const SizedBox(height: 12),
+                _StartCard(
+                  icon: Icons.folder_open_outlined,
+                  title: 'Choose music folder',
+                  detail: 'Only the folder you pick',
+                  onTap: notifier.addFolder,
+                ),
+              ],
+              const SizedBox(height: 20),
+              Text(
+                'MP3 · FLAC · M4A · OGG · Opus · WAV',
+                style: textTheme.labelMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A way to add music: an icon key, what it does, and what it covers.
+class _StartCard extends StatelessWidget {
+  const _StartCard({
+    required this.icon,
+    required this.title,
+    required this.detail,
+    required this.onTap,
+    this.primary = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String detail;
+  final VoidCallback onTap;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final textTheme = Theme.of(context).textTheme;
+    return Material(
+      color: primary
+          ? colors.primary.withValues(alpha: 0.12)
+          : colors.surfaceContainer,
+      borderRadius: BorderRadius.circular(Radii.large),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Radii.large),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: primary ? colors.primary : colors.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(Radii.medium),
+                ),
+                child: Icon(
+                  icon,
+                  color: primary ? colors.onPrimary : colors.onSurface,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: textTheme.titleMedium),
+                    Text(
+                      detail,
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
+            ],
+          ),
         ),
       ),
     );

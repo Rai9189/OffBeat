@@ -3,7 +3,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/player_provider.dart';
-import '../widgets/mesh_backdrop.dart';
+import '../widgets/cover_backdrop.dart';
 import '../widgets/now_playing_view.dart';
 
 /// Full-screen player, opened from the mini player. It slides up from the
@@ -135,14 +135,16 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   }
 }
 
-/// The playing song's cover colors, drifting behind the whole screen, so the
-/// page takes on the album's colors.
+/// The playing song's cover, blurred behind the whole screen, so the page
+/// takes on the album's look.
 class _CoverBackdrop extends ConsumerWidget {
   const _CoverBackdrop();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      MeshBackdrop(coverPath: ref.watch(currentSongProvider).value?.coverPath);
+  Widget build(BuildContext context, WidgetRef ref) => CoverBackdrop(
+    coverPath: ref.watch(currentSongProvider).value?.coverPath,
+    fullScreen: true,
+  );
 }
 
 /// A pull on the mini player, handed to the Now Playing screen it opens.

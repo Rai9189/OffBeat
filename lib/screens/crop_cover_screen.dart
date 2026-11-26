@@ -6,6 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:image/image.dart' as img;
 
+import '../core/theme.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/loading.dart';
+import '../widgets/toast.dart';
+
 /// Size of the saved cover, in pixels.
 const coverSize = 1000;
 
@@ -40,54 +45,65 @@ class _CropCoverScreenState extends State<CropCoverScreen> {
 
   Future<void> _done() async {
     setState(() => _saving = true);
-    final boundary =
-        _boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final shot = await boundary.toImage(
-      pixelRatio: coverSize / boundary.size.width,
-    );
-    final rgba = await shot.toByteData();
-    final width = shot.width;
-    final height = shot.height;
-    shot.dispose();
-    final jpeg = await encodeCoverJpeg(
-      rgba!.buffer.asUint8List(),
-      width,
-      height,
-    );
-    if (mounted) Navigator.of(context).pop(jpeg);
+    try {
+      final boundary =
+          _boundary.currentContext!.findRenderObject()!
+              as RenderRepaintBoundary;
+      final shot = await boundary.toImage(
+        pixelRatio: coverSize / boundary.size.width,
+      );
+      final rgba = await shot.toByteData();
+      final width = shot.width;
+      final height = shot.height;
+      shot.dispose();
+      final jpeg = await encodeCoverJpeg(
+        rgba!.buffer.asUint8List(),
+        width,
+        height,
+      );
+      if (mounted) Navigator.of(context).pop(jpeg);
+    } catch (error) {
+      // Without this the button stayed off and the screen was stuck.
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(toast("Couldn't save the cover: $error"));
+    }
   }
+
+  /// Back to the picture centered, unzoomed.
+  void _reset() => setState(() => _centeredFor = null);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Crop cover'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilledButton(
-              onPressed: _saving ? null : _done,
-              child: const Text('Done'),
-            ),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Crop cover')),
       body: FutureBuilder(
         future: _decoded,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return const Center(child: Text("Couldn't open this picture."));
+            return EmptyState(
+              icon: Icons.broken_image_outlined,
+              title: "Couldn't open this picture",
+              hint: "It may be damaged or in a format we can't read.",
+              action: FilledButton.tonal(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Go back'),
+              ),
+            );
           }
           final picture = snapshot.data;
           if (picture == null) {
-            return const Center(child: CircularProgressIndicator());
+            return const DelayedSpinner();
           }
           return LayoutBuilder(
             builder: (context, constraints) {
-              final side = (constraints.biggest.shortestSide - 32).clamp(
-                100.0,
-                600.0,
-              );
+              // Leaves room under the square for the hint and the buttons.
+              final side =
+                  (constraints.maxWidth - 32 < constraints.maxHeight - 160
+                          ? constraints.maxWidth - 32
+                          : constraints.maxHeight - 160)
+                      .clamp(100.0, 600.0);
               // The picture's shorter side fills the square, so it can be
               // moved along the longer one.
               final aspect = picture.width / picture.height;
@@ -104,13 +120,7 @@ class _CropCoverScreenState extends State<CropCoverScreen> {
 
               return Column(
                 children: [
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text(
-                      'Drag to move, pinch to zoom.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
+                  const SizedBox(height: 16),
                   Center(
                     child: SizedBox.square(
                       dimension: side,
@@ -140,6 +150,47 @@ class _CropCoverScreenState extends State<CropCoverScreen> {
                           // IgnorePointer lets drags reach the picture.
                           const IgnorePointer(
                             child: CustomPaint(painter: _GridPainter()),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      'Drag to move, pinch to zoom.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: context.colors.onSurfaceVariant),
+                    ),
+                  ),
+                  const Spacer(),
+                  SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: Row(
+                        children: [
+                          TextButton.icon(
+                            onPressed: _saving ? null : _reset,
+                            icon: const Icon(Icons.restart_alt_rounded),
+                            label: const Text('Reset'),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: _saving ? null : _done,
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size.fromHeight(48),
+                              ),
+                              child: _saving
+                                  ? const SizedBox.square(
+                                      dimension: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Text('Use cover'),
+                            ),
                           ),
                         ],
                       ),

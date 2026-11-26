@@ -6,6 +6,7 @@ import '../core/layout.dart';
 import '../core/theme.dart';
 import '../models/song.dart';
 import '../providers/player_provider.dart';
+import '../providers/theme_provider.dart';
 import '../screens/now_playing_screen.dart';
 import 'cover_art.dart';
 import 'glass.dart';
@@ -66,8 +67,9 @@ class _Player extends ConsumerWidget {
         ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
 
-    // A glass card floating above the navigation bar, with the progress
-    // along its bottom edge.
+    // A glass pill over the tab bar: cover, title, play with the song's
+    // progress as a thin ring round it, and next. Swipe for the previous
+    // song, pull up for Now Playing.
     return SafeArea(
       top: false,
       child: Padding(
@@ -76,9 +78,7 @@ class _Player extends ConsumerWidget {
             : const EdgeInsets.fromLTRB(8, 8, 8, 4),
         child: Glass(
           color: context.colors.glassRaised,
-          borderRadius: BorderRadius.circular(
-            compact ? Radii.pill : Radii.large,
-          ),
+          borderRadius: BorderRadius.circular(Radii.pill),
           outlined: true,
           child: Material(
             type: MaterialType.transparency,
@@ -98,20 +98,21 @@ class _Player extends ConsumerWidget {
                       Padding(
                         padding: compact
                             ? const EdgeInsets.fromLTRB(6, 4, 2, 4)
-                            : const EdgeInsets.fromLTRB(8, 8, 4, 8),
+                            : const EdgeInsets.fromLTRB(8, 7, 6, 7),
                         child: Row(
                           children: [
-                            Hero(
-                              tag: nowPlayingCoverTag,
-                              flightShuttleBuilder: coverFlightShuttle,
-                              child: CoverArt(
-                                coverPath: song.coverPath,
-                                title: song.title,
-                                artist: song.artist,
-                                size: compact ? 36 : 48,
-                                borderRadius: compact
-                                    ? Radii.pill
-                                    : Radii.small,
+                            _Disc(
+                              size: compact ? 36 : 42,
+                              child: Hero(
+                                tag: nowPlayingCoverTag,
+                                flightShuttleBuilder: coverFlightShuttle,
+                                child: CoverArt(
+                                  coverPath: song.coverPath,
+                                  title: song.title,
+                                  artist: song.artist,
+                                  size: compact ? 36 : 42,
+                                  borderRadius: Radii.pill,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -136,24 +137,34 @@ class _Player extends ConsumerWidget {
                                 ],
                               ),
                             ),
-                            if (!compact)
-                              IconButton(
-                                tooltip: 'Previous',
-                                icon: const Icon(Icons.skip_previous_rounded),
-                                onPressed: () {
-                                  HapticFeedback.selectionClick();
-                                  handler.skipToPrevious();
-                                },
-                              ),
-                            IconButton(
-                              tooltip: isPlaying ? 'Pause' : 'Play',
-                              iconSize: 32,
-                              icon: PlayPauseIcon(isPlaying: isPlaying),
-                              onPressed: () {
-                                // A light tap felt in the hand, as in other music apps.
-                                HapticFeedback.lightImpact();
-                                isPlaying ? handler.pause() : handler.play();
-                              },
+                            // The song's progress as a ring round play.
+                            Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                SizedBox.square(
+                                  dimension: 36,
+                                  child: CircularProgressIndicator(
+                                    value: progress,
+                                    strokeWidth: 2,
+                                    strokeCap: StrokeCap.round,
+                                    backgroundColor: context.colors.onSurface
+                                        .withValues(alpha: 0.12),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: isPlaying ? 'Pause' : 'Play',
+                                  iconSize: 24,
+                                  icon: PlayPauseIcon(isPlaying: isPlaying),
+                                  onPressed: () {
+                                    // A light tap felt in the hand, as in
+                                    // other music apps.
+                                    HapticFeedback.lightImpact();
+                                    isPlaying
+                                        ? handler.pause()
+                                        : handler.play();
+                                  },
+                                ),
+                              ],
                             ),
                             if (!compact)
                               IconButton(
@@ -167,14 +178,6 @@ class _Player extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      if (!compact)
-                        LinearProgressIndicator(
-                          value: progress,
-                          minHeight: 2,
-                          backgroundColor: context.colors.onSurface.withValues(
-                            alpha: 0.08,
-                          ),
-                        ),
                     ],
                   ),
                 ),
@@ -219,6 +222,55 @@ class _PullUpState extends State<_PullUp> {
       onVerticalDragEnd: (details) => _end(details.velocity.pixelsPerSecond.dy),
       onVerticalDragCancel: () => _end(0),
       child: widget.child,
+    );
+  }
+}
+
+/// The cover as a record: round, so it matches the pill around it, and
+/// turning slowly while the song plays when Look › Spin the cover is on
+/// (still when motion is reduced).
+class _Disc extends ConsumerStatefulWidget {
+  const _Disc({required this.size, required this.child});
+
+  final double size;
+  final Widget child;
+
+  @override
+  ConsumerState<_Disc> createState() => _DiscState();
+}
+
+class _DiscState extends ConsumerState<_Disc>
+    with SingleTickerProviderStateMixin {
+  // One turn in 12 s: noticeable, never busy.
+  late final _turn = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 12),
+  );
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final playing = ref.watch(
+      playerStateProvider.select((state) => state.value?.playing ?? false),
+    );
+    final spin =
+        ref.watch(appearanceProvider.select((look) => look.spinCover)) &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (playing && spin) {
+      if (!_turn.isAnimating) _turn.repeat();
+    } else if (_turn.isAnimating) {
+      _turn.stop();
+    }
+    // Switched off: back to upright rather than stopped at an angle.
+    if (!spin && _turn.value != 0) _turn.value = 0;
+    return SizedBox.square(
+      dimension: widget.size,
+      child: RotationTransition(turns: _turn, child: widget.child),
     );
   }
 }

@@ -220,8 +220,15 @@ final _keysSymbolsLast = <String, String>{};
 /// a line each so a word can't run from one into the next.
 final _searchKeys = Expando<String>();
 String _searchKey(Song song) => _searchKeys[song] ??= _foldAccents(
-  '${song.title}\n${song.version ?? ''}\n${song.artist}'.toLowerCase(),
+  '${song.title}\n${song.version ?? ''}\n${song.artist}\n${song.album ?? ''}'
+      .toLowerCase(),
 );
+
+/// Whether [text] contains [query], ignoring case and accents, the same way
+/// songs are searched.
+bool matchesSearch(String text, String query) =>
+    _foldAccents(text.toLowerCase())
+        .contains(_foldAccents(query.trim().toLowerCase()));
 
 /// Lowercase text without accents to compare; leading symbols are skipped
 /// unless they put the song in the # group.

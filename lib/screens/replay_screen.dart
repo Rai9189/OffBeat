@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/theme.dart';
+import '../models/song.dart';
 import '../providers/replay_provider.dart';
+import '../services/share_image.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/mesh_backdrop.dart';
 
@@ -168,97 +171,114 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen>
     );
   }
 
-  /// Small numbers first, the top song last, like a reveal.
+  /// The closing card, to share as a picture.
+  final _summary = GlobalKey();
+
+  /// A picture of your own music on every card, the top song last but one,
+  /// then a summary to share.
   List<Widget> _cards(BuildContext context, Replay replay) {
     final text = Theme.of(context).textTheme;
-    final muted = context.colors.onSurfaceVariant;
+    final colors = context.colors;
+    final muted = colors.onSurfaceVariant;
     final (topSong, topPlays) = replay.topSongs.first;
-    final hours = replay.time.inHours;
-    final minutes = replay.time.inMinutes % 60;
+    final time = _time(replay.time);
 
-    Widget lines(String above, String big, String below) => Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(above, textAlign: TextAlign.center, style: text.titleLarge),
-        const SizedBox(height: 16),
-        Text(
-          big,
-          textAlign: TextAlign.center,
-          style: text.displayMedium?.copyWith(color: context.colors.primary),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          below,
-          textAlign: TextAlign.center,
-          style: text.titleMedium?.copyWith(color: muted),
-        ),
-      ],
+    Widget title(String words) =>
+        Text(words, textAlign: TextAlign.center, style: text.titleLarge);
+    Widget big(String words) => Text(
+      words,
+      textAlign: TextAlign.center,
+      style: text.displayMedium?.copyWith(
+        color: colors.primary,
+        fontWeight: FontWeight.w800,
+      ),
     );
+    Widget quiet(String words) => Text(
+      words,
+      textAlign: TextAlign.center,
+      style: text.titleMedium?.copyWith(color: muted),
+    );
+    final facts = [
+      _plays(replay.plays),
+      _count(replay.songCount, 'song'),
+      if (replay.artistCount > 0) _count(replay.artistCount, 'artist'),
+      if (replay.days > 0) _count(replay.days, 'day'),
+    ].join(' · ');
 
     return [
-      lines(
-        'Your ${replay.label} Replay',
-        hours > 0 ? '${hours}h ${minutes}m' : '${minutes}m',
-        'of music, about ${_plays(replay.plays)}',
+      // Opener: the covers you played most, then the time.
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _Collage(songs: [for (final (song, _) in replay.topSongs) song]),
+          const SizedBox(height: 28),
+          title('Your ${replay.label} Replay'),
+          const SizedBox(height: 8),
+          big(time),
+          const SizedBox(height: 8),
+          quiet(facts),
+        ],
       ),
-      lines(
-        'You played',
-        '${replay.songCount}',
-        replay.songCount == 1 ? 'song' : 'different songs',
-      ),
+      // When you listen, once there are a few days to tell.
+      if (replay.days >= 3)
+        _Clock(byHour: replay.byHour, byWeekday: replay.byWeekday),
       if (replay.topArtist case (final artist, final plays))
-        lines('Your top artist', artist, _plays(plays)),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            title('Your top artist'),
+            const SizedBox(height: 24),
+            CoverArt(
+              coverPath: replay.topArtistCover,
+              title: artist,
+              size: 200,
+              borderRadius: 100,
+            ),
+            const SizedBox(height: 24),
+            Text(
+              artist,
+              textAlign: TextAlign.center,
+              style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            quiet(
+              '${_plays(plays)} · ${_count(replay.topArtistSongs, 'song')}',
+            ),
+          ],
+        ),
       if (replay.topSongs.length > 1)
         Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Your top songs', style: text.titleLarge),
+            title('Your top songs'),
             const SizedBox(height: 16),
             for (final (i, (song, plays)) in replay.topSongs.indexed)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 28,
-                      child: Text('${i + 1}', style: text.titleLarge),
-                    ),
-                    CoverArt(
-                      coverPath: song.coverPath,
-                      title: song.title,
-                      artist: song.artist,
-                      size: 48,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            song.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.titleMedium,
-                          ),
-                          Text(
-                            '${song.artist} · ${_plays(plays)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+              _SongRow(rank: i + 1, song: song, detail: _plays(plays)),
+          ],
+        ),
+      if (replay.newSongs.isNotEmpty)
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(child: title('New to you')),
+            const SizedBox(height: 4),
+            Center(
+              child: quiet(
+                '${_count(replay.newSongs.length, 'song')} you played '
+                'for the first time',
               ),
+            ),
+            const SizedBox(height: 16),
+            for (final song in replay.newSongs.take(4))
+              _SongRow(song: song, detail: song.artist),
           ],
         ),
       Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('Your song of ${replay.label}', style: text.titleLarge),
+          title('Your song of ${replay.label}'),
           const SizedBox(height: 24),
           CoverArt(
             coverPath: topSong.coverPath,
@@ -271,15 +291,371 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen>
           Text(
             topSong.title,
             textAlign: TextAlign.center,
-            style: text.headlineSmall,
+            style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
           ),
-          Text(
-            '${topSong.artist} · ${_plays(topPlays)}',
-            style: text.titleMedium?.copyWith(color: muted),
+          quiet('${topSong.artist} · ${_plays(topPlays)}'),
+        ],
+      ),
+      // The summary, one picture to share.
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          RepaintBoundary(
+            key: _summary,
+            child: _Summary(replay: replay, time: time, facts: facts),
+          ),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: () {
+              _timer.stop();
+              shareBoundaryImage(
+                _summary,
+                fileName: 'offbeat-replay.png',
+                text: 'My ${replay.label} on OffBeat',
+              );
+            },
+            icon: const Icon(Icons.ios_share_rounded),
+            label: const Text('Share'),
           ),
         ],
       ),
     ];
+  }
+}
+
+String _time(Duration time) {
+  final hours = time.inHours;
+  final minutes = time.inMinutes % 60;
+  return hours > 0 ? '${hours}h ${minutes}m' : '${minutes}m';
+}
+
+String _count(int n, String noun) => '$n ${n == 1 ? noun : '${noun}s'}';
+
+/// Up to four covers in a square, the ones played most.
+class _Collage extends StatelessWidget {
+  const _Collage({required this.songs});
+
+  final List<Song> songs;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = 220.0;
+    const gap = 6.0;
+    final shown = songs.take(4).toList();
+    if (shown.length < 4) {
+      return CoverArt(
+        coverPath: shown.first.coverPath,
+        title: shown.first.title,
+        artist: shown.first.artist,
+        size: size,
+        borderRadius: Radii.large,
+      );
+    }
+    const tile = (size - gap) / 2;
+    return SizedBox.square(
+      dimension: size,
+      child: Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final song in shown)
+            CoverArt(
+              coverPath: song.coverPath,
+              title: song.title,
+              artist: song.artist,
+              size: tile,
+              borderRadius: Radii.medium,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// When you listen: plays by hour of the day, and by weekday, the busiest
+/// in the accent; with a name for the habit.
+class _Clock extends StatelessWidget {
+  const _Clock({required this.byHour, required this.byWeekday});
+
+  final List<int> byHour;
+  final List<int> byWeekday;
+
+  static String _habit(int hour) => switch (hour) {
+    >= 22 || < 4 => 'A night listener',
+    >= 4 && < 10 => 'An early listener',
+    >= 10 && < 17 => 'A daytime listener',
+    _ => 'An evening listener',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final muted = context.colors.onSurfaceVariant;
+    var peak = 0;
+    for (var h = 1; h < 24; h++) {
+      if (byHour[h] > byHour[peak]) peak = h;
+    }
+    final hour = '${peak.toString().padLeft(2, '0')}:00';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          _habit(peak),
+          textAlign: TextAlign.center,
+          style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'You listen most around $hour',
+          textAlign: TextAlign.center,
+          style: text.titleMedium?.copyWith(color: muted),
+        ),
+        const SizedBox(height: 28),
+        _Bars(
+          values: byHour,
+          height: 120,
+          labels: const {0: '0', 6: '6', 12: '12', 18: '18'},
+        ),
+        const SizedBox(height: 32),
+        _Bars(
+          values: byWeekday,
+          height: 80,
+          labels: const {
+            0: 'M', 1: 'T', 2: 'W', 3: 'T', 4: 'F', 5: 'S', 6: 'S', //
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// A small bar chart: bars to the same scale, the highest in the accent,
+/// and labels under the bars that have one.
+class _Bars extends StatelessWidget {
+  const _Bars({
+    required this.values,
+    required this.height,
+    required this.labels,
+  });
+
+  final List<int> values;
+  final double height;
+  final Map<int, String> labels;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final most = values.fold(0, (a, b) => b > a ? b : a);
+    // Only the first busiest bar is lit, even when others tie with it.
+    final peak = most == 0 ? -1 : values.indexOf(most);
+    return Column(
+      children: [
+        SizedBox(
+          height: height,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final (i, value) in values.indexed)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                    child: Container(
+                      // A sliver even for none, so the row reads as a scale.
+                      height: most == 0
+                          ? 2
+                          : (value / most * height).clamp(2, height),
+                      decoration: BoxDecoration(
+                        color: i == peak
+                            ? colors.primary
+                            : colors.onSurface.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            for (var i = 0; i < values.length; i++)
+              Expanded(
+                child: Text(
+                  labels[i] ?? '',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.visible,
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: colors.onSurfaceVariant),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// A song in a ranked or plain list on a card.
+class _SongRow extends StatelessWidget {
+  const _SongRow({this.rank, required this.song, required this.detail});
+
+  final int? rank;
+  final Song song;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          if (rank != null)
+            SizedBox(width: 28, child: Text('$rank', style: text.titleLarge)),
+          CoverArt(
+            coverPath: song.coverPath,
+            title: song.title,
+            artist: song.artist,
+            size: 52,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  song.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleMedium,
+                ),
+                Text(
+                  detail,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: context.colors.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The last card: the month on one picture, in a flat panel so it reads
+/// on its own when shared.
+class _Summary extends StatelessWidget {
+  const _Summary({
+    required this.replay,
+    required this.time,
+    required this.facts,
+  });
+
+  final Replay replay;
+  final String time;
+  final String facts;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final colors = context.colors;
+    final (topSong, _) = replay.topSongs.first;
+    return MediaQuery.withNoTextScaling(
+      child: Container(
+        width: 320,
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          color: OffBeatColors.ink,
+          borderRadius: BorderRadius.circular(Radii.large),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${replay.label} Replay',
+                        style: text.titleMedium?.copyWith(
+                          color: OffBeatColors.textPrimary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        time,
+                        style: text.headlineMedium?.copyWith(
+                          color: colors.primary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                CoverArt(
+                  coverPath: topSong.coverPath,
+                  title: topSong.title,
+                  artist: topSong.artist,
+                  size: 64,
+                  borderRadius: Radii.medium,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              facts,
+              style: text.bodySmall?.copyWith(
+                color: OffBeatColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            for (final (i, (song, _)) in replay.topSongs.take(5).indexed)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Text(
+                  '${i + 1}  ${song.title} · ${song.artist}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodyMedium?.copyWith(
+                    color: OffBeatColors.textPrimary,
+                  ),
+                ),
+              ),
+            if (replay.topArtist case (final artist, _)) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Top artist  $artist',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodyMedium?.copyWith(
+                  color: OffBeatColors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                SvgPicture.asset('assets/logo/offbeat.svg', width: 18),
+                const SizedBox(width: 6),
+                Text(
+                  'OffBeat',
+                  style: text.labelMedium?.copyWith(
+                    color: OffBeatColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

@@ -6,6 +6,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../core/theme.dart';
 import '../widgets/dialogs.dart';
 import '../services/cover_search.dart';
+import '../widgets/toast.dart';
 
 /// Google Images inside the app (Android). Long-press a picture to use it
 /// as the cover; returns its bytes.
@@ -93,9 +94,8 @@ class _GoogleImagesScreenState extends State<GoogleImagesScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _downloading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Couldn't download this picture: $error")),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(toast("Couldn't download this picture: $error"));
     }
   }
 

@@ -14,7 +14,9 @@ import '../widgets/cover_art.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/glass.dart';
+import 'album_screen.dart';
 import 'playlist_detail_screen.dart';
+import '../widgets/toast.dart';
 
 class PlaylistsScreen extends ConsumerWidget {
   const PlaylistsScreen({super.key});
@@ -23,68 +25,74 @@ class PlaylistsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final playlists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
 
-    return Scaffold(
-      // The list scrolls under the glass top bar.
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        title: const Text('Playlists'),
-        backgroundColor: Colors.transparent,
-        flexibleSpace: const Glass(),
+    final transfer = IconButton(
+      tooltip: 'Export or import',
+      icon: const Icon(Icons.more_vert_rounded),
+      onPressed: () => showActionSheet(
+        context,
+        title: 'Playlists',
+        subtitle: 'Copy them between your phone and laptop',
         actions: [
-          PopupMenuButton<_TransferAction>(
-            tooltip: 'Export or import',
-            onSelected: (action) => switch (action) {
-              _TransferAction.export => exportPlaylists(context, ref),
-              _TransferAction.import => importPlaylists(context, ref),
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: _TransferAction.export,
-                enabled: playlists.isNotEmpty,
-                child: const Text('Export playlists'),
-              ),
-              const PopupMenuItem(
-                value: _TransferAction.import,
-                child: Text('Import playlists'),
-              ),
-            ],
+          (
+            icon: Icons.file_upload_outlined,
+            label: 'Export playlists',
+            onTap: playlists.isEmpty
+                ? null
+                : () => exportPlaylists(context, ref),
+            destructive: false,
+          ),
+          (
+            icon: Icons.file_download_outlined,
+            label: 'Import playlists',
+            onTap: () => importPlaylists(context, ref),
+            destructive: false,
           ),
         ],
       ),
-      body: playlists.isEmpty
-          ? EmptyState(
-              icon: Icons.queue_music_rounded,
-              title: 'No playlists yet',
-              hint: 'Create one, then tap ⋮ next to a song to add it.',
-              action: FilledButton.icon(
-                onPressed: () => createPlaylist(context, ref),
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('New playlist'),
+    );
+
+    return Scaffold(
+      body: CustomScrollView(
+        slivers: [
+          // The grid scrolls under the glass top bar.
+          SliverAppBar(
+            pinned: true,
+            title: const Text('Playlists'),
+            backgroundColor: Colors.transparent,
+            flexibleSpace: const Glass(),
+            actions: [transfer],
+          ),
+          if (playlists.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: EmptyState(
+                icon: Icons.queue_music_outlined,
+                title: 'No playlists yet',
+                hint: 'Create one, then tap ⋮ next to a song to add it.',
+                action: FilledButton.icon(
+                  onPressed: () => createPlaylist(context, ref),
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('New playlist'),
+                ),
               ),
             )
-          // The last row creates a playlist, so no button floats over the
-          // list and the mini player.
-          : ListView.builder(
+          else
+            // Covers like Albums; New playlist first, where it's found.
+            CoverGrid(
               itemCount: playlists.length + 1,
-              itemBuilder: (context, index) => index < playlists.length
-                  ? _PlaylistTile(playlist: playlists[index])
-                  : ListTile(
-                      leading: SizedBox.square(
-                        dimension: 52,
-                        child: Icon(
-                          Icons.add_rounded,
-                          color: context.colors.primary,
-                        ),
-                      ),
-                      title: const Text('New playlist'),
-                      onTap: () => createPlaylist(context, ref),
-                    ),
+              maxCardWidth: 180,
+              itemBuilder: (size, i) => i == 0
+                  ? _NewPlaylistCard(size: size)
+                  : _PlaylistCard(playlist: playlists[i - 1], size: size),
             ),
+          SliverToBoxAdapter(
+            child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
+          ),
+        ],
+      ),
     );
   }
 }
-
-enum _TransferAction { export, import }
 
 /// Saves all playlists to a JSON file, e.g. to copy them to the laptop.
 Future<void> exportPlaylists(BuildContext context, WidgetRef ref) async {
@@ -139,7 +147,7 @@ Future<void> importPlaylists(BuildContext context, WidgetRef ref) async {
 void _show(ScaffoldMessengerState messenger, String message) {
   messenger
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+    ..showSnackBar(toast(message));
 }
 
 /// Asks for a name and creates a playlist. Returns its id, or null.
@@ -153,40 +161,130 @@ Future<int?> createPlaylist(BuildContext context, WidgetRef ref) async {
   return ref.read(playlistRepositoryProvider).create(name);
 }
 
-enum _PlaylistAction { rename, delete }
-
-class _PlaylistTile extends ConsumerWidget {
-  const _PlaylistTile({required this.playlist});
+/// A playlist in the grid: its cover, name and song count. A long press
+/// (or right click) offers Rename and Delete.
+class _PlaylistCard extends ConsumerWidget {
+  const _PlaylistCard({required this.playlist, required this.size});
 
   final Playlist playlist;
+  final double size;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final count = playlist.songCount;
+    void actions() => showActionSheet(
+      context,
+      title: playlist.name,
+      subtitle: '$count ${count == 1 ? 'song' : 'songs'}',
+      actions: [
+        (
+          icon: Icons.edit_outlined,
+          label: 'Rename',
+          onTap: () => renamePlaylist(context, ref, playlist),
+          destructive: false,
+        ),
+        (
+          icon: Icons.delete_outline_rounded,
+          label: 'Delete playlist',
+          onTap: () => deletePlaylist(context, ref, playlist),
+          destructive: true,
+        ),
+      ],
+    );
 
-    return ListTile(
-      leading: CoverArt(
+    return _GridCard(
+      size: size,
+      cover: CoverArt(
         coverPath: playlist.coverPath,
         title: playlist.name,
-        size: 52,
+        size: size,
+        borderRadius: Radii.medium,
       ),
-      title: Text(playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        '$count ${count == 1 ? 'song' : 'songs'}',
-        style: TextStyle(color: context.colors.onSurfaceVariant),
-      ),
+      title: playlist.name,
+      subtitle: '$count ${count == 1 ? 'song' : 'songs'}',
       onTap: () =>
           Navigator.of(context).push(PlaylistDetailScreen.route(playlist.id)),
-      trailing: PopupMenuButton<_PlaylistAction>(
-        tooltip: 'More',
-        onSelected: (action) => switch (action) {
-          _PlaylistAction.rename => renamePlaylist(context, ref, playlist),
-          _PlaylistAction.delete => deletePlaylist(context, ref, playlist),
-        },
-        itemBuilder: (context) => const [
-          PopupMenuItem(value: _PlaylistAction.rename, child: Text('Rename')),
-          PopupMenuItem(value: _PlaylistAction.delete, child: Text('Delete')),
-        ],
+      onMore: actions,
+    );
+  }
+}
+
+class _NewPlaylistCard extends ConsumerWidget {
+  const _NewPlaylistCard({required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => _GridCard(
+    size: size,
+    cover: Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: context.colors.surfaceContainer,
+        borderRadius: BorderRadius.circular(Radii.medium),
+        border: Border.all(
+          color: context.colors.onSurface.withValues(alpha: 0.12),
+        ),
+      ),
+      child: Icon(Icons.add_rounded, size: 40, color: context.colors.primary),
+    ),
+    title: 'New playlist',
+    subtitle: null,
+    onTap: () => createPlaylist(context, ref),
+  );
+}
+
+/// A square picture with one or two lines under it, the same size as the
+/// album cards.
+class _GridCard extends StatelessWidget {
+  const _GridCard({
+    required this.size,
+    required this.cover,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.onMore,
+  });
+
+  final double size;
+  final Widget cover;
+  final String title;
+  final String? subtitle;
+  final VoidCallback onTap;
+  final VoidCallback? onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return GestureDetector(
+      onSecondaryTap: onMore,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Radii.medium),
+        onTap: onTap,
+        onLongPress: onMore,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            cover,
+            // Same spacing as the album cards, which size the grid's rows.
+            const SizedBox(height: 8),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.titleSmall,
+            ),
+            Text(
+              subtitle ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.bodySmall?.copyWith(
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

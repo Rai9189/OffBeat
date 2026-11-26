@@ -130,3 +130,82 @@ Batas yang tersisa (dari equalizer Samsung, bukan dari OffBeat):
 - [x] Change cover: sheet dengan Choose from gallery, Search online, Remove cover.
 - [x] Migrasi database v3 (dicek lewat adb): 183 lagu, 3 favorit, jumlah putar, dan
       playlist "Anjay" (4 lagu) utuh; scan ulang setelah migrasi selesai.
+
+## 2026-11-25 · UI/UX yang belum diperbarui (ingatkan)
+
+Belum diperbarui:
+- [ ] 1. Mode Light (Kertas): belum dicek sejak ganti ke Fosfor; aksen hijau dan sheet
+      kaca mungkin terlalu pucat di latar terang. (penting)
+- [ ] 2. Settings › Playback: isinya sama dengan sheet Sound, susunan lama.
+- [ ] 3. Sheet Sound / Equalizer: slider panjang berderet; usul fader vertikal + preset pill.
+- [ ] 4. Snackbar: bentuk bawaan, kotak terang; usul pill kaca gelap.
+- [ ] 5. Isi sheet Cari cover / Cari lirik: kotak cari dan tombol Google masih polos.
+- [ ] 6. Crop cover: tombol Done di atas, error hanya teks.
+- [ ] 7. Settings › Backup & restore dan About: belum direview.
+- [ ] 8. Music folders, Hidden folders & songs: daftar polos.
+- [ ] 9. Indikator loading (6 tempat): spinner bawaan.
+- [ ] 10. Pesan error (Crop, Edit tag, Cari): teks polos, belum pakai EmptyState.
+
+Sudah diperbarui tapi belum dicek tampilannya:
+- [ ] 11. Layout laptop/Windows: latar Look, grid Playlists, Replay baru.
+- [ ] 12. Widget layar utama Android: masih desain dasar.
+- [ ] 13. Notifikasi media Android: ikon dan warna sejak logo dan aksen baru.
+- [ ] 14. Now Playing landscape.
+- [ ] 15. Gambar kartu Share lirik di HP.
+
+Fitur kecil yang dilewati:
+- [ ] 16. Sorot kata yang dicari di hasil pencarian.
+- [ ] 17. Jumlah lagu ("Found 120 songs…") saat scan.
+- [ ] 18. Sleep timer "berhenti setelah lagu ini".
+- [ ] 19. Pencarian YouTube online (masih disembunyikan).
+
+Wajib dites di HP:
+- [ ] Equalizer sekarang selalu menyala (agar tidak bunyi "tek"). Catatan lama bilang EQ
+      Samsung membuat suara sedikit "mendem" saat menyala, juga di 0. Bandingkan suara
+      dengan EQ mati sebelum dan sesudah versi ini.
+- [ ] Delete dari menu ⋮, geser antar tab di Home (ada rak geser), crossfade, widget,
+      Share, pilih foto latar.
+
+## 2026-11-26 · Hasil review aplikasi (ingatkan, revisi nanti)
+
+Kesimpulan: fitur bertambah lebih cepat daripada yang sempat diamankan dan dites.
+Fokus berikutnya menstabilkan, bukan menambah fitur.
+
+Paling mendesak:
+- [ ] Sekitar 140 file (±7.500 baris) belum di-commit, dari banyak sesi. Commit per tema lalu
+      push sebelum fitur baru.
+- [ ] Daftar tes HP di NOTES.md masih terbuka: layar mati 30 menit, telepon masuk, headset
+      dicabut, tutup paksa, 500+ lagu, tanpa internet. Ditambah 19 butir UI, light mode, dan
+      cek EQ "mendem" di catatan 2026-11-25.
+
+Masalah desain:
+- [ ] Favorit, playlist, jumlah putar, koreksi romaji, dan lagu tersembunyi terikat pada
+      path file. Ganti nama/pindah file di luar OffBeat = datanya hilang. Koreksi romaji
+      sudah hilang saat .mp3 berubah jadi .m4a.
+- [ ] Backup hanya playlist. Favorit, riwayat, Replay, koreksi romaji, dan pengaturan tidak
+      ikut.
+- [ ] Tidak ada cek kesehatan library. File rusak/menyamar baru ketahuan kebetulan. File
+      cadangan XMusic (.wav berisi ZIP) ikut terdaftar sebagai lagu.
+
+Kode:
+- [ ] File besar: edit_song_screen (981 baris), home_screen (909), settings_screen (907),
+      lyrics_view (851).
+- [ ] Kode YouTube tertanam tapi dimatikan (onlineFeaturesReady = false): hapus atau biarkan.
+- [ ] Windows tertinggal: romaji kanji dan perbaikan .mp3 palsu hanya di Android, banyak fitur
+      belum dites di Windows. Putuskan Windows target sungguhan atau tidak.
+
+Fitur yang layak (urut): identitas lagu yang stabil, backup & restore lengkap, cek library,
+"Playing from …" di Now Playing. Belum disarankan: sinkronisasi HP ↔ laptop, equalizer
+sendiri, fitur online.
+
+Kebiasaan: fitur yang menyentuh file lagu dicek dari HP (cadangkan dulu, bandingkan hash
+audio) sebelum dianggap selesai.
+
+Belum dites di HP dari sesi 2026-11-26:
+- [ ] Edit 3 lagu .mp3 palsu sisanya (ONE OK ROCK, Super Sentai VS, In This Shirt) → jadi
+      .m4a, tag tidak dobel.
+- [ ] "Up" masih ada di library setelah scan ulang.
+- [ ] Fix romaji pilih per kata (剣 → tsurugi).
+- [ ] Mode lirik pindah lagu tanpa cover berkedip.
+- [ ] Tombol ♡ dan ✕ di panel media.
+- [ ] MachineGun Kiss bisa diputar setelah scan ulang.

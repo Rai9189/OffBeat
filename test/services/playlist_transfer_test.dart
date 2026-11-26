@@ -55,6 +55,31 @@ void main() {
     expect(paths, [r'C:\Music\renamed.mp3', r'C:\Music\a.mp3']);
   });
 
+  test('importing the same file twice merges instead of doubling', () async {
+    const songs = [
+      Song(path: '/m/a.mp3', title: 'A', artist: 'X'),
+      Song(path: '/m/b.mp3', title: 'B', artist: 'Y'),
+    ];
+    await SongRepository(laptopDb).sync(songs);
+    final playlists = PlaylistRepository(laptopDb);
+    // Already here with one of the two songs.
+    final id = await playlists.create('chill ');
+    await playlists.addSong(id, '/m/a.mp3');
+
+    const json =
+        '{"format": "offbeat-playlists", "version": 1, "playlists": ['
+        '{"name": "Chill", "songs": [{"file": "a.mp3"}, {"file": "b.mp3"}]}]}';
+    final transfer = PlaylistTransfer(playlists);
+    await transfer.importJson(json, songs);
+    final again = await transfer.importJson(json, songs);
+
+    expect(again.songs, 0);
+    final all = await playlists.watchAll().first;
+    expect(all.map((p) => p.id), [id]);
+    final paths = (await playlists.watchSongs(id).first).map((s) => s.path);
+    expect(paths, ['/m/a.mp3', '/m/b.mp3']);
+  });
+
   test('rejects files that are not OffBeat exports', () async {
     final transfer = PlaylistTransfer(PlaylistRepository(laptopDb));
 

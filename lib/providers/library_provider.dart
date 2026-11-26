@@ -14,6 +14,7 @@ import '../services/library_scanner.dart';
 import '../services/storage/settings_repository.dart';
 import 'database_provider.dart';
 import 'online_provider.dart';
+import 'player_provider.dart';
 
 /// Every song in the database, including songs in hidden folders.
 final allSongsProvider = StreamProvider<List<Song>>(
@@ -187,6 +188,22 @@ final isFavoriteProvider = Provider.family<bool, String>(
   ),
 );
 
+/// Keeps the media panel's heart in step with the playing song, and lets
+/// it mark the song. Watch it once (HomeScreen does).
+// ponytail: unlike the in-app heart, this doesn't keep an online song in
+// the library first (keepOnlineSongs needs a WidgetRef); add that when the
+// YouTube feature is switched on.
+final mediaFavoriteProvider = Provider<void>((ref) {
+  final handler = ref.watch(audioHandlerProvider);
+  final path = ref.watch(currentSongProvider).value?.path;
+  final favorite = path != null && ref.watch(isFavoriteProvider(path));
+  handler
+    ..favorite = favorite
+    ..onFavoriteTap = path == null
+        ? null
+        : () => ref.read(songRepositoryProvider).setFavorite(path, !favorite);
+});
+
 class LibraryState {
   const LibraryState({
     this.folders = const [],
@@ -348,7 +365,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
       state = state.copyWith(
         isScanning: false,
         message: switch (result) {
-          _ when scanned.isEmpty => 'No MP3 files found in these folders.',
+          _ when scanned.isEmpty => 'No music files found in these folders.',
           (added: 0, removed: 0) => quiet ? null : 'Library is up to date.',
           (:final added, :final removed) =>
             [

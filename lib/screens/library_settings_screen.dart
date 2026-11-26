@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../models/song.dart';
 import '../providers/library_provider.dart';
+import '../widgets/dialogs.dart';
 import 'settings_screen.dart';
 
 /// The folders OffBeat looks in, from Settings → Music folders.
@@ -18,6 +19,8 @@ class MusicFoldersScreen extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     final notifier = ref.read(libraryProvider.notifier);
     final busy = library.isScanning;
+    final sort = ref.watch(librarySortProvider);
+    final songFolders = ref.watch(songFoldersProvider);
 
     return Scaffold(
       appBar: settingsAppBar('Music folders', busy: busy),
@@ -28,27 +31,36 @@ class MusicFoldersScreen extends ConsumerWidget {
             children: [
               if (library.folders.isEmpty)
                 const ListTile(
-                  leading: Icon(Icons.folder_off_rounded),
+                  leading: Icon(Icons.folder_off_outlined),
                   title: Text('No folders yet'),
                 ),
               for (final folder in library.folders)
-                ListTile(
-                  leading: const Icon(Icons.folder_rounded),
-                  title: Text(
-                    folder,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: IconButton(
-                    tooltip: 'Remove folder',
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: busy
-                        ? null
-                        : () => notifier.removeFolder(folder),
+                Tooltip(
+                  message: folder,
+                  child: ListTile(
+                    leading: const Icon(Icons.folder_outlined),
+                    title: Text(
+                      p.basename(folder),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${storageName(folder)} · '
+                      '${_songsIn(folder, songFolders)} songs',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Remove folder',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: busy
+                          ? null
+                          : () => _confirmRemove(context, ref, folder),
+                    ),
                   ),
                 ),
               ListTile(
-                leading: const Icon(Icons.create_new_folder_rounded),
+                leading: const Icon(Icons.create_new_folder_outlined),
                 title: const Text('Add folder'),
                 enabled: !busy,
                 onTap: notifier.addFolder,
@@ -61,9 +73,26 @@ class MusicFoldersScreen extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.search_rounded),
                 title: const Text('Scan whole device'),
-                subtitle: const Text('Add every MP3 file in all folders'),
+                subtitle: const Text('Add every music file in all folders'),
                 enabled: !busy,
                 onTap: notifier.scanDefaultFolders,
+              ),
+            ],
+          ),
+          // Moved here from the Sort sheet, which stays short.
+          const SettingsSectionHeader('Sorting'),
+          SettingsGroup(
+            children: [
+              SwitchListTile(
+                title: const Text('Titles starting with a symbol go to #'),
+                subtitle: const Text(
+                  'Off: the symbol is skipped, so "Fight" sorts under F. '
+                  'Numbers and other scripts are always under #.',
+                ),
+                value: sort.symbolsLast,
+                onChanged: (value) => ref
+                    .read(librarySortProvider.notifier)
+                    .set(sort.copyWith(symbolsLast: value)),
               ),
             ],
           ),
@@ -71,6 +100,66 @@ class MusicFoldersScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+}
+
+/// Song folders at or under [folder].
+Iterable<String> _foldersUnder(String folder, Map<String, int> songFolders) =>
+    songFolders.keys.where((f) => f == folder || p.isWithin(folder, f));
+
+int _songsIn(String folder, Map<String, int> songFolders) => _foldersUnder(
+  folder,
+  songFolders,
+).fold(0, (sum, f) => sum + songFolders[f]!);
+
+/// "Internal storage" or "SD card" on Android, else the parent folder.
+String storageName(String folder) {
+  if (folder.startsWith('/storage/emulated/')) return 'Internal storage';
+  if (folder.startsWith('/storage/')) return 'SD card';
+  return p.dirname(folder);
+}
+
+/// Removing a folder drops its songs from playlists and favorites too
+/// (the database cascades), and adding it back doesn't restore them. So
+/// say so, and offer hiding, which keeps them.
+Future<void> _confirmRemove(
+  BuildContext context,
+  WidgetRef ref,
+  String folder,
+) async {
+  final songFolders = ref.read(songFoldersProvider);
+  final count = _songsIn(folder, songFolders);
+  final choice = await showDialog<String>(
+    context: context,
+    builder: (context) => GlassAlert(
+      title: 'Remove "${p.basename(folder)}"?',
+      content: Text(
+        'Its $count ${count == 1 ? 'song leaves' : 'songs leave'} your '
+        'library, your playlists and Favorites. The files stay on the '
+        'device.\n\nTo keep them in playlists, hide the folder instead.',
+      ),
+      actions: [
+        GlassAlertAction(
+          'Hide instead',
+          bold: true,
+          onTap: () => Navigator.of(context).pop('hide'),
+        ),
+        GlassAlertAction(
+          'Remove',
+          destructive: true,
+          onTap: () => Navigator.of(context).pop('remove'),
+        ),
+        GlassAlertAction('Cancel', onTap: () => Navigator.of(context).pop()),
+      ],
+    ),
+  );
+  switch (choice) {
+    case 'hide':
+      await ref
+          .read(hiddenFoldersProvider.notifier)
+          .hide(_foldersUnder(folder, songFolders));
+    case 'remove':
+      await ref.read(libraryProvider.notifier).removeFolder(folder);
   }
 }
 
@@ -113,7 +202,30 @@ class HiddenScreen extends ConsumerWidget {
                 ),
             ],
           ),
-          const SettingsSectionHeader('Hidden songs'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(32, 8, 32, 0),
+            child: Text(
+              'Switched on: shown in your library.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          Padding(
+            // The header pads itself; this only keeps Show all off the edge.
+            padding: const EdgeInsets.only(right: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                const Expanded(child: SettingsSectionHeader('Hidden songs')),
+                if (hiddenSongs.length > 1)
+                  TextButton(
+                    onPressed: () => ref
+                        .read(hiddenSongsProvider.notifier)
+                        .show(hiddenSongs.map((s) => s.path)),
+                    child: const Text('Show all'),
+                  ),
+              ],
+            ),
+          ),
           SettingsGroup(
             children: [
               if (hiddenSongs.isEmpty)
@@ -122,16 +234,15 @@ class HiddenScreen extends ConsumerWidget {
                 ),
               for (final song in hiddenSongs)
                 ListTile(
-                  leading: const Icon(Icons.music_off_rounded),
+                  leading: const Icon(Icons.music_off_outlined),
                   title: Text(
                     song.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: Text(song.artist, maxLines: 1),
-                  trailing: IconButton(
-                    tooltip: 'Show ${song.title}',
-                    icon: const Icon(Icons.visibility_rounded),
+                  trailing: TextButton(
+                    child: Text('Show', semanticsLabel: 'Show ${song.title}'),
                     onPressed: () => ref
                         .read(hiddenSongsProvider.notifier)
                         .show([song.path]),
@@ -146,7 +257,7 @@ class HiddenScreen extends ConsumerWidget {
   }
 }
 
-/// One folder that holds songs; the eye button hides its songs from the
+/// One folder that holds songs; the switch hides its songs from the
 /// library (the files stay on the device).
 class _SongFolderTile extends StatelessWidget {
   const _SongFolderTile({
@@ -164,23 +275,19 @@ class _SongFolderTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = p.basename(folder);
-    return Opacity(
-      opacity: hidden ? 0.5 : 1,
+    return Tooltip(
+      message: folder,
       child: ListTile(
-        leading: Icon(hidden ? Icons.folder_off_rounded : Icons.folder_rounded),
+        leading: Icon(
+          hidden ? Icons.folder_off_outlined : Icons.folder_outlined,
+        ),
         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(
-          '$count ${count == 1 ? 'song' : 'songs'} · $folder',
+          '$count ${count == 1 ? 'song' : 'songs'} · ${storageName(folder)}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        trailing: IconButton(
-          tooltip: hidden ? 'Show $name' : 'Hide $name',
-          icon: Icon(
-            hidden ? Icons.visibility_off_rounded : Icons.visibility_rounded,
-          ),
-          onPressed: onToggle,
-        ),
+        trailing: Switch(value: !hidden, onChanged: (_) => onToggle()),
       ),
     );
   }

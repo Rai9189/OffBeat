@@ -3,13 +3,31 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../core/layout.dart';
 import '../core/theme.dart';
+import '../core/utils/song_filter.dart';
 import '../models/song.dart';
 import '../providers/player_provider.dart';
 import 'glass.dart';
 import 'letter_scroller.dart';
 import 'song_actions.dart';
 import 'song_tile.dart';
+import 'toast.dart';
+
+/// Whether a song list is selecting songs. The phone's tab bar steps aside
+/// meanwhile, so the selection's action bar can take its place.
+final selectingSongsProvider = NotifierProvider<SelectingSongs, bool>(
+  SelectingSongs.new,
+);
+
+class SelectingSongs extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool selecting) {
+    if (ref.mounted) state = selecting;
+  }
+}
 
 /// A scrollable list of songs under a top bar, with Shuffle and Play
 /// buttons on top.
@@ -28,9 +46,35 @@ class SongList extends ConsumerStatefulWidget {
     this.scanning = false,
     this.onRefresh,
     this.letterOf,
+    this.controller,
+    this.showPlayAll = true,
+    this.numbered = false,
+    this.sort,
+    this.onSort,
+    this.appBarActions = const [],
   });
 
+  /// Buttons in the top bar, right of the title.
+  final List<Widget> appBarActions;
+
+  /// How the list is ordered, for the laptop table's column headers.
+  final SortOptions? sort;
+
+  /// Called with a column's order when its header is clicked; without it
+  /// the headers are plain labels.
+  final ValueChanged<SongSort>? onSort;
+
   final List<Song> songs;
+
+  /// The list's scroll, when the page around it needs to follow it.
+  final ScrollController? controller;
+
+  /// The count with Play and Shuffle above the songs; off when the header
+  /// has its own buttons (album, artist pages).
+  final bool showPlayAll;
+
+  /// Track numbers instead of covers (an album, where they'd all match).
+  final bool numbered;
 
   /// Shown in the middle when [songs] is empty, e.g. an [EmptyState].
   final Widget? empty;
@@ -73,14 +117,26 @@ class _SongListState extends ConsumerState<SongList> {
 
   bool get _selecting => _selectMode || _selected.isNotEmpty;
 
-  final _scroll = ScrollController();
+  late final _scroll = widget.controller ?? ScrollController();
+
+  // ponytail: one flag for all lists; a page opened over a selecting tab
+  // resets it. Count lists if that ever shows.
+  late final _selectingFlag = ref.read(selectingSongsProvider.notifier);
+
+  /// Tells the tab bar after the frame, as providers can't change while
+  /// widgets build.
+  void _announce() {
+    final selecting = _selecting;
+    Future.microtask(() => _selectingFlag.set(selecting));
+  }
 
   /// The rows' sliver, to find where a row is for the letter strip.
   final _rowsKey = GlobalKey();
 
   @override
   void dispose() {
-    _scroll.dispose();
+    if (_selecting) Future.microtask(() => _selectingFlag.set(false));
+    if (widget.controller == null) _scroll.dispose();
     super.dispose();
   }
 
@@ -124,16 +180,34 @@ class _SongListState extends ConsumerState<SongList> {
   static double _topBarHeight(BuildContext context) =>
       MediaQuery.paddingOf(context).top + kToolbarHeight;
 
-  void _toggle(Song song) => setState(() {
-    _selected = _selected.contains(song.path)
-        ? ({..._selected}..remove(song.path))
-        : {..._selected, song.path};
-  });
+  void _toggle(Song song) {
+    setState(() {
+      _selected = _selected.contains(song.path)
+          ? ({..._selected}..remove(song.path))
+          : {..._selected, song.path};
+    });
+    _announce();
+  }
 
-  void _clearSelection() => setState(() {
-    _selected = {};
-    _selectMode = false;
-  });
+  void _startSelecting() {
+    setState(() => _selectMode = true);
+    _announce();
+  }
+
+  void _clearSelection() {
+    setState(() {
+      _selected = {};
+      _selectMode = false;
+    });
+    _announce();
+  }
+
+  void _selectAll(bool all) {
+    setState(() {
+      _selectMode = true;
+      _selected = all ? {for (final song in widget.songs) song.path} : {};
+    });
+  }
 
   @override
   void didUpdateWidget(SongList oldWidget) {
@@ -142,6 +216,7 @@ class _SongListState extends ConsumerState<SongList> {
     final paths = {for (final song in widget.songs) song.path};
     if (_selected.any((path) => !paths.contains(path))) {
       _selected = _selected.intersection(paths);
+      _announce();
     }
   }
 
@@ -151,6 +226,8 @@ class _SongListState extends ConsumerState<SongList> {
     final currentSong = ref.watch(currentSongProvider).value;
     final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
 
+    // A wide window lists songs as a table, like desktop music apps.
+    final table = context.isWideLayout;
     Widget list = CustomScrollView(
       controller: _scroll,
       slivers: [
@@ -159,6 +236,7 @@ class _SongListState extends ConsumerState<SongList> {
           SliverAppBar(
             pinned: true,
             title: Text(widget.title!),
+            actions: widget.appBarActions,
             backgroundColor: Colors.transparent,
             flexibleSpace: const Glass(),
           ),
@@ -180,17 +258,17 @@ class _SongListState extends ConsumerState<SongList> {
                     child: child,
                   ),
                 ),
-                child: _SelectionBar(
-                  selected: [
-                    for (final song in songs)
-                      if (_selected.contains(song.path)) song,
-                  ],
+                child: _SelectionHeader(
+                  count: _selected.length,
+                  allSelected:
+                      songs.isNotEmpty && _selected.length == songs.length,
                   onDone: _clearSelection,
+                  onSelectAll: _selectAll,
                 ),
               ),
             ),
           )
-        else if (songs.isNotEmpty)
+        else if (songs.isNotEmpty && widget.showPlayAll)
           SliverToBoxAdapter(
             child: PlayAllBar(
               songs: songs,
@@ -201,10 +279,14 @@ class _SongListState extends ConsumerState<SongList> {
                 IconButton(
                   tooltip: 'Select songs',
                   icon: const Icon(Icons.checklist_rounded),
-                  onPressed: () => setState(() => _selectMode = true),
+                  onPressed: _startSelecting,
                 ),
               ],
             ),
+          ),
+        if (table && songs.isNotEmpty)
+          SliverToBoxAdapter(
+            child: _TableHeader(sort: widget.sort, onSort: widget.onSort),
           ),
         if (songs.isEmpty && widget.empty != null)
           SliverFillRemaining(hasScrollBody: false, child: widget.empty)
@@ -215,6 +297,8 @@ class _SongListState extends ConsumerState<SongList> {
             key: _rowsKey,
             prototypeItem: songs.isEmpty
                 ? const SizedBox.shrink()
+                : table
+                ? SongTableRow(song: songs.first)
                 : SongTile(song: songs.first),
             delegate: SliverChildBuilderDelegate(childCount: songs.length, (
               context,
@@ -222,35 +306,52 @@ class _SongListState extends ConsumerState<SongList> {
             ) {
               final song = songs[index];
               final selected = _selected.contains(song.path);
+              final trailing = _selecting
+                  ? (table ? SelectCheck(checked: selected) : null)
+                  : SongMoreButton(song: song);
               return Material(
                 color: selected
                     ? context.colors.primary.withValues(alpha: 0.15)
                     : Colors.transparent,
                 child: SongRightClick(
                   song: song,
-                  child: SongTile(
-                    song: song,
-                    isCurrent: song == currentSong,
-                    isPlaying: isPlaying,
-                    onTap: _selecting
-                        ? () => _toggle(song)
-                        : () => playSongs(context, ref, songs, index),
-                    onLongPress: () => _toggle(song),
-                    trailing: _selecting
-                        ? Checkbox(
-                            value: selected,
-                            onChanged: (_) => _toggle(song),
-                          )
-                        : SongMoreButton(song: song),
-                  ),
+                  child: table
+                      ? SongTableRow(
+                          song: song,
+                          index: index,
+                          isCurrent: song == currentSong,
+                          isPlaying: isPlaying,
+                          onTap: _selecting
+                              ? () => _toggle(song)
+                              : () => playSongs(context, ref, songs, index),
+                          onLongPress: () => _toggle(song),
+                          trailing: trailing,
+                        )
+                      : SongTile(
+                          song: song,
+                          number: widget.numbered ? index + 1 : null,
+                          isCurrent: song == currentSong,
+                          isPlaying: isPlaying,
+                          onTap: _selecting
+                              ? () => _toggle(song)
+                              : () => playSongs(context, ref, songs, index),
+                          onLongPress: () => _toggle(song),
+                          checked: _selecting ? selected : null,
+                          trailing: trailing,
+                        ),
                 ),
               );
             }),
           ),
         if (widget.footer case final footer?) SliverToBoxAdapter(child: footer),
-        // Room to scroll the last song out from under the floating player.
+        // Room to scroll the last song out from under the floating player,
+        // or the action bar while selecting.
         SliverToBoxAdapter(
-          child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
+          child: SizedBox(
+            height:
+                MediaQuery.paddingOf(context).bottom +
+                (_selecting ? _SelectionActions.height + 16 : 0),
+          ),
         ),
       ],
     );
@@ -271,7 +372,28 @@ class _SongListState extends ConsumerState<SongList> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _clearSelection();
       },
-      child: list,
+      child: Stack(
+        children: [
+          list,
+          // Where the tab bar was, in thumb reach, with labels.
+          if (_selecting)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 8,
+              child: SafeArea(
+                top: false,
+                child: _SelectionActions(
+                  selected: [
+                    for (final song in songs)
+                      if (_selected.contains(song.path)) song,
+                  ],
+                  onDone: _clearSelection,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -362,51 +484,112 @@ class PlayAllBar extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    backgroundColor: context.colors.surfaceContainerHigh,
-                    foregroundColor: context.colors.onSurface,
-                  ),
-                  onPressed: () =>
-                      ref.read(audioHandlerProvider).shuffleAll(songs),
-                  icon: const Icon(Icons.shuffle_rounded),
-                  label: const Text('Shuffle'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              // The main action, so it gets the accent.
-              Expanded(
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                  onPressed: () =>
-                      ref.read(audioHandlerProvider).playAll(songs),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: const Text('Play'),
-                ),
-              ),
-            ],
-          ),
+          PlayShuffleButtons(songs: songs),
         ],
       ),
     );
   }
 }
 
-/// Replaces [PlayAllBar] while songs are selected.
-class _SelectionBar extends ConsumerWidget {
-  const _SelectionBar({required this.selected, required this.onDone});
+/// Play and Shuffle as two quiet pills of the same size, the accent only on
+/// their icon and label, and never wider than they need to be.
+class PlayShuffleButtons extends ConsumerWidget {
+  const PlayShuffleButtons({super.key, required this.songs});
+
+  final List<Song> songs;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    Widget pill(IconData icon, String label, VoidCallback onPressed) =>
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 180),
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
+                backgroundColor: context.colors.surfaceContainerHigh,
+                foregroundColor: context.colors.primary,
+              ),
+              onPressed: songs.isEmpty ? null : onPressed,
+              icon: Icon(icon),
+              label: Text(label),
+            ),
+          ),
+        );
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        pill(
+          Icons.play_arrow_rounded,
+          'Play',
+          () => ref.read(audioHandlerProvider).playAll(songs),
+        ),
+        const SizedBox(width: 12),
+        pill(
+          Icons.shuffle_rounded,
+          'Shuffle',
+          () => ref.read(audioHandlerProvider).shuffleAll(songs),
+        ),
+      ],
+    );
+  }
+}
+
+/// Replaces [PlayAllBar] while songs are selected: Cancel, the count, and
+/// Select all.
+class _SelectionHeader extends StatelessWidget {
+  const _SelectionHeader({
+    required this.count,
+    required this.allSelected,
+    required this.onDone,
+    required this.onSelectAll,
+  });
+
+  final int count;
+  final bool allSelected;
+  final VoidCallback onDone;
+  final ValueChanged<bool> onSelectAll;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 4),
+    child: Row(
+      children: [
+        IconButton(
+          tooltip: 'Cancel',
+          icon: const Icon(Icons.close_rounded),
+          onPressed: onDone,
+        ),
+        Expanded(
+          child: Text(
+            '$count selected',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        TextButton(
+          onPressed: () => onSelectAll(!allSelected),
+          child: Text(allSelected ? 'Select none' : 'Select all'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The actions for the selected songs, as a glass bar along the bottom
+/// with icons and labels; Delete in red at the end.
+class _SelectionActions extends ConsumerWidget {
+  const _SelectionActions({required this.selected, required this.onDone});
 
   final List<Song> selected;
   final VoidCallback onDone;
 
+  static const height = 64.0;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
     // Runs an action on the selected songs, then stops selecting. Waits for
     // it, so the bar (and its context) stays while the action asks
     // something, e.g. the delete confirmation.
@@ -419,49 +602,78 @@ class _SelectionBar extends ConsumerWidget {
             if (context.mounted) onDone();
           };
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: 'Cancel',
-            icon: const Icon(Icons.close_rounded),
-            onPressed: onDone,
+    Widget action(
+      IconData icon,
+      String label,
+      VoidCallback? onTap, {
+      Color? color,
+    }) {
+      final shown = onTap == null
+          ? colors.onSurface.withValues(alpha: 0.38)
+          : color ?? colors.onSurface;
+      return Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Radii.medium),
+          onTap: onTap,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 22, color: shown),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textScaler: MediaQuery.textScalerOf(context)
+                    .clamp(maxScaleFactor: 1.3),
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: shown, fontWeight: FontWeight.w700),
+              ),
+            ],
           ),
-          Expanded(
-            child: Text(
-              '${selected.length} selected',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+        ),
+      );
+    }
+
+    return Glass(
+      color: colors.glassRaised,
+      borderRadius: BorderRadius.circular(Radii.large),
+      outlined: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: SizedBox(
+          height: height,
+          child: Row(
+            children: [
+              action(
+                Icons.playlist_play_outlined,
+                'Play next',
+                run((songs) => playNext(context, ref, songs)),
+              ),
+              action(
+                Icons.playlist_add_outlined,
+                'Queue',
+                run((songs) => addToQueue(context, ref, songs)),
+              ),
+              action(
+                Icons.library_add_outlined,
+                'Playlist',
+                run((songs) => showAddToPlaylist(context, ref, songs)),
+              ),
+              action(
+                Icons.visibility_off_outlined,
+                'Hide',
+                run((songs) => hideSongs(context, ref, songs)),
+              ),
+              action(
+                Icons.delete_outline_rounded,
+                'Delete',
+                run((songs) => deleteSongs(context, ref, songs)),
+                color: colors.error,
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: 'Play next',
-            icon: const Icon(Icons.queue_play_next_rounded),
-            onPressed: run((songs) => playNext(context, ref, songs)),
-          ),
-          IconButton(
-            tooltip: 'Add to queue',
-            icon: const Icon(Icons.add_to_queue_rounded),
-            onPressed: run((songs) => addToQueue(context, ref, songs)),
-          ),
-          IconButton(
-            tooltip: 'Add to playlist',
-            icon: const Icon(Icons.playlist_add_rounded),
-            onPressed: run((songs) => showAddToPlaylist(context, ref, songs)),
-          ),
-          IconButton(
-            tooltip: 'Hide',
-            icon: const Icon(Icons.visibility_off_rounded),
-            onPressed: run((songs) => hideSongs(context, ref, songs)),
-          ),
-          IconButton(
-            tooltip: 'Delete from device',
-            icon: const Icon(Icons.delete_outline_rounded),
-            onPressed: run((songs) => deleteSongs(context, ref, songs)),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -481,9 +693,7 @@ Future<void> playSongs(
   } on PlayerException {
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text("Can't play ${songs[index].title}")),
-      );
+      ..showSnackBar(toast("Can't play ${songs[index].title}"));
   }
 }
 
@@ -501,4 +711,76 @@ class SongRightClick extends ConsumerWidget {
         showSongActions(context, ref, song, at: details.globalPosition),
     child: child,
   );
+}
+
+/// The column titles above the laptop table; a click orders the list by
+/// that column, a second click reverses it.
+class _TableHeader extends StatelessWidget {
+  const _TableHeader({required this.sort, required this.onSort});
+
+  final SortOptions? sort;
+  final ValueChanged<SongSort>? onSort;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = context.colors.onSurfaceVariant;
+    Widget column(
+      String label,
+      SongSort? by, {
+      TextAlign align = TextAlign.left,
+    }) {
+      final sorted = by != null && sort?.by == by;
+      final text = Text(
+        sorted ? '$label ${sort!.reversed ? '▼' : '▲'}' : label,
+        textAlign: align,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: sorted ? context.colors.onSurface : muted),
+      );
+      final onSort = this.onSort;
+      return by == null || onSort == null
+          ? text
+          : InkWell(
+              borderRadius: BorderRadius.circular(Radii.small),
+              onTap: () => onSort(by),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: text,
+              ),
+            );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: context.colors.surfaceContainer),
+        ),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: SongTableColumns.number,
+            child: column('#', null, align: TextAlign.right),
+          ),
+          // Under the cover and the gaps beside it.
+          const SizedBox(width: 16 + 40 + 12),
+          Expanded(flex: 5, child: column('Title', SongSort.title)),
+          const SizedBox(width: 16),
+          Expanded(flex: 3, child: column('Album', SongSort.album)),
+          SizedBox(
+            width: SongTableColumns.plays,
+            child: column('Plays', SongSort.playCount, align: TextAlign.right),
+          ),
+          SizedBox(
+            width: SongTableColumns.time,
+            child: column('Time', SongSort.duration, align: TextAlign.right),
+          ),
+          // Under the heart and the ⋮ button.
+          const SizedBox(width: SongTableColumns.heart + 48),
+        ],
+      ),
+    );
+  }
 }

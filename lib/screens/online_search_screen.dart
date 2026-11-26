@@ -76,12 +76,12 @@ class _OnlineSearchScreenState extends ConsumerState<OnlineSearchScreen> {
       ),
       body: switch (results) {
         _ when _query.trim().isEmpty => const EmptyState(
-          icon: Icons.public_rounded,
+          icon: Icons.public_outlined,
           title: 'Search YouTube',
           hint: 'Find a song you don\'t have yet and play it right away.',
         ),
         AsyncError() => EmptyState(
-          icon: Icons.cloud_off_rounded,
+          icon: Icons.cloud_off_outlined,
           title: "Can't reach YouTube",
           hint: 'Check your internet connection. Your own songs still play.',
           action: FilledButton.icon(

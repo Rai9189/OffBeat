@@ -66,6 +66,9 @@ class _LetterScrollerState extends State<LetterScroller> {
     widget.onLetter(letter);
   }
 
+  /// The room below the strip, see [build].
+  double _bottom = 0;
+
   void _release() {
     setState(() => _touched = null);
     _hideSoon();
@@ -77,6 +80,10 @@ class _LetterScrollerState extends State<LetterScroller> {
     final fade = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 200);
+    // Stays where it is when the tab bar folds while scrolling: the room
+    // kept below is the most the bar ever took, not what it takes now.
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    if (bottom > _bottom) _bottom = bottom;
 
     return Stack(
       children: [
@@ -95,7 +102,7 @@ class _LetterScrollerState extends State<LetterScroller> {
         Positioned(
           top: widget.top + 8,
           // Above the floating mini player and tab bar.
-          bottom: MediaQuery.paddingOf(context).bottom + 16,
+          bottom: _bottom + 16,
           right: 0,
           // Wider than the strip looks, so it's easy to hit with a thumb.
           width: 28,

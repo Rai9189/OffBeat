@@ -30,7 +30,8 @@ class PlayerControls extends ConsumerWidget {
         if (showModes) const _ShuffleButton(),
         IconButton(
           tooltip: 'Previous',
-          iconSize: dense ? 28 : 36,
+          iconSize: dense ? 28 : 44,
+          color: context.colors.onSurface,
           icon: const Icon(Icons.skip_previous_rounded),
           onPressed: () {
             HapticFeedback.selectionClick();
@@ -39,25 +40,39 @@ class PlayerControls extends ConsumerWidget {
         ),
         if (!showModes) const SizedBox(width: 16),
         _PressScale(
-          child: IconButton.filled(
-            tooltip: isPlaying ? 'Pause' : 'Play',
-            iconSize: dense ? 28 : 40,
-            style: IconButton.styleFrom(
-              backgroundColor: context.colors.primary,
-              foregroundColor: context.colors.onPrimary,
-            ),
-            icon: PlayPauseIcon(isPlaying: isPlaying),
-            onPressed: () {
-              // A light tap felt in the hand, as in other music apps.
-              HapticFeedback.lightImpact();
-              isPlaying ? handler.pause() : handler.play();
-            },
-          ),
+          // Now Playing: a big glyph on its own, as in Apple Music; the
+          // laptop's player bar keeps a filled button among its others.
+          child: dense
+              ? IconButton.filled(
+                  tooltip: isPlaying ? 'Pause' : 'Play',
+                  iconSize: 28,
+                  style: IconButton.styleFrom(
+                    backgroundColor: context.colors.primary,
+                    foregroundColor: context.colors.onPrimary,
+                  ),
+                  icon: PlayPauseIcon(isPlaying: isPlaying),
+                  onPressed: () {
+                    // A light tap felt in the hand, as in other music apps.
+                    HapticFeedback.lightImpact();
+                    isPlaying ? handler.pause() : handler.play();
+                  },
+                )
+              : IconButton(
+                  tooltip: isPlaying ? 'Pause' : 'Play',
+                  iconSize: 64,
+                  color: context.colors.onSurface,
+                  icon: PlayPauseIcon(isPlaying: isPlaying),
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    isPlaying ? handler.pause() : handler.play();
+                  },
+                ),
         ),
         if (!showModes) const SizedBox(width: 16),
         IconButton(
           tooltip: 'Next',
-          iconSize: dense ? 28 : 36,
+          iconSize: dense ? 28 : 44,
+          color: context.colors.onSurface,
           icon: const Icon(Icons.skip_next_rounded),
           onPressed: () {
             HapticFeedback.selectionClick();
@@ -132,12 +147,10 @@ class _ShuffleButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final enabled = ref.watch(shuffleProvider).value ?? false;
-    return IconButton(
+    return _ModeButton(
       tooltip: enabled ? 'Shuffle on' : 'Shuffle off',
-      isSelected: enabled,
-      icon: const Icon(Icons.shuffle_rounded),
-      color: enabled ? context.colors.primary : context.colors.onSurfaceVariant,
-      style: _modeStyle(context, on: enabled),
+      icon: Icons.shuffle_rounded,
+      on: enabled,
       onPressed: ref.read(audioHandlerProvider).toggleShuffle,
     );
   }
@@ -155,21 +168,57 @@ class _RepeatButton extends ConsumerWidget {
       PlayerRepeatMode.one => (Icons.repeat_one_rounded, 'Repeat one'),
     };
     final on = mode != PlayerRepeatMode.off;
-    return IconButton(
+    return _ModeButton(
       tooltip: tooltip,
-      isSelected: on,
-      icon: Icon(icon),
-      color: on ? context.colors.primary : context.colors.onSurfaceVariant,
-      style: _modeStyle(context, on: on),
+      icon: icon,
+      on: on,
       onPressed: ref.read(audioHandlerProvider).cycleRepeatMode,
     );
   }
 }
 
-/// A tinted circle behind shuffle and repeat while they are on, so their
-/// state doesn't depend on telling two colors apart.
-ButtonStyle? _modeStyle(BuildContext context, {required bool on}) => on
-    ? IconButton.styleFrom(
-        backgroundColor: context.colors.primary.withValues(alpha: 0.16),
-      )
-    : null;
+/// Shuffle or repeat: dim while off; in the accent with a small dot under
+/// it while on, so the state doesn't depend on telling two colors apart.
+class _ModeButton extends StatelessWidget {
+  const _ModeButton({
+    required this.tooltip,
+    required this.icon,
+    required this.on,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final bool on;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: tooltip,
+          isSelected: on,
+          icon: Icon(icon),
+          iconSize: 22,
+          color: on ? colors.primary : colors.onSurface.withValues(alpha: 0.55),
+          onPressed: onPressed,
+        ),
+        AnimatedOpacity(
+          opacity: on ? 1 : 0,
+          duration: context.motion(const Duration(milliseconds: 200)),
+          child: Container(
+            width: 4,
+            height: 4,
+            decoration: BoxDecoration(
+              color: colors.primary,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

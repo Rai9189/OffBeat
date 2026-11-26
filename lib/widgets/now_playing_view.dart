@@ -45,16 +45,24 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
 
     final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
     final textTheme = Theme.of(context).textTheme;
-    final lyrics = ref.watch(lyricsProvider(song.path)).value ?? Lyrics.none;
+    final lyricsState = ref.watch(lyricsProvider(song.path));
+    final lyrics = lyricsState.value ?? Lyrics.none;
+    // Still being read (a song jumped to): the lyrics side stays, empty for
+    // a moment, rather than flashing the cover. The cover is for songs with
+    // no lyrics.
+    final loading = lyricsState.isLoading && !lyricsState.hasValue;
 
     // Cover and lyrics fade into each other.
     final art = AnimatedSwitcher(
       duration: context.motion(const Duration(milliseconds: 250)),
-      child: _showLyrics && !lyrics.isEmpty
+      child: _showLyrics && loading
+          ? const SizedBox.expand(key: ValueKey('lyrics-loading'))
+          : _showLyrics && !lyrics.isEmpty
           ? LyricsView(
               // A new view when the song or its lyrics change.
               key: ValueKey((song.path, lyrics.text)),
               lyrics: lyrics,
+              songPath: song.path,
             )
           : Center(
               key: const ValueKey('cover'),
@@ -106,7 +114,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  [?song.version, song.artist, ?song.album].join(' · '),
+                  song.details,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: textTheme.bodyLarge?.copyWith(
@@ -146,18 +154,18 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
         ),
         IconButton(
           tooltip: 'Queue',
-          icon: const Icon(Icons.queue_music_rounded),
+          icon: const Icon(Icons.queue_music_outlined),
           onPressed: () => showQueue(context),
         ),
       ],
     );
     final controls = [
       info,
-      const SizedBox(height: 16),
+      const SizedBox(height: 20),
       PlayingSeekBar(fallback: song.duration),
-      const SizedBox(height: 8),
+      const SizedBox(height: 4),
       const PlayerControls(showModes: true),
-      const SizedBox(height: 8),
+      const SizedBox(height: 12),
       buttons,
     ];
 

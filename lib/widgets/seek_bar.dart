@@ -44,28 +44,38 @@ class _SeekBarState extends State<SeekBar> {
     final remaining = widget.duration - Duration(milliseconds: value.round());
 
     // Thin while playing, thicker under the finger.
-    final slider = TweenAnimationBuilder<double>(
-      tween: Tween(end: _dragValue == null ? 0 : 1),
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 150),
-      curve: Curves.easeOut,
-      builder: (context, t, child) => SliderTheme(
-        data: SliderTheme.of(context).copyWith(
-          trackHeight: 4 + 6 * t,
-          thumbShape: RoundSliderThumbShape(enabledThumbRadius: 6 + 4 * t),
+    // With no overlay and no knob at rest, the slider is only as tall as
+    // its 4 px track; the box keeps a finger-sized area to tap and drag.
+    final slider = SizedBox(
+      height: 32,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: _dragValue == null ? 0 : 1),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        builder: (context, t, child) => SliderTheme(
+          // Ivory and thin at rest, no knob; a knob appears under the finger.
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 4 + 4 * t,
+            thumbShape: RoundSliderThumbShape(enabledThumbRadius: 7 * t),
+            overlayShape: SliderComponentShape.noOverlay,
+            activeTrackColor: context.colors.onSurface,
+            inactiveTrackColor: context.colors.onSurface.withValues(alpha: 0.2),
+            thumbColor: context.colors.onSurface,
+          ),
+          child: child!,
         ),
-        child: child!,
-      ),
-      child: Slider(
-        value: value,
-        max: max > 0 ? max : 1,
-        onChangeStart: (v) => setState(() => _dragValue = v),
-        onChanged: max > 0 ? (v) => setState(() => _dragValue = v) : null,
-        onChangeEnd: (v) {
-          widget.onSeek(Duration(milliseconds: v.round()));
-          setState(() => _dragValue = null);
-        },
+        child: Slider(
+          value: value,
+          max: max > 0 ? max : 1,
+          onChangeStart: (v) => setState(() => _dragValue = v),
+          onChanged: max > 0 ? (v) => setState(() => _dragValue = v) : null,
+          onChangeEnd: (v) {
+            widget.onSeek(Duration(milliseconds: v.round()));
+            setState(() => _dragValue = null);
+          },
+        ),
       ),
     );
     final elapsed = Text(
@@ -96,12 +106,10 @@ class _SeekBarState extends State<SeekBar> {
       mainAxisSize: MainAxisSize.min,
       children: [
         slider,
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [elapsed, end],
-          ),
+        // The times sit just under the bar; the bar's box adds the room.
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [elapsed, end],
         ),
       ],
     );

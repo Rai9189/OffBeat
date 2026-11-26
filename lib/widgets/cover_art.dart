@@ -178,10 +178,10 @@ class _Sleeve extends StatelessWidget {
                   : 0.09),
         ),
         child: Column(
-          crossAxisAlignment: round
+          crossAxisAlignment: round || small
               ? CrossAxisAlignment.center
               : CrossAxisAlignment.start,
-          mainAxisAlignment: round
+          mainAxisAlignment: round || small
               ? MainAxisAlignment.center
               : MainAxisAlignment.spaceBetween,
           children: [
@@ -202,28 +202,27 @@ class _Sleeve extends StatelessWidget {
               )
             else
               const SizedBox.shrink(),
-            if (round)
-              // Initials, like a contact picture: the full name is right
-              // under the circle, and long names never break inside it.
+            if (round || small)
+              // Initials, like a contact picture: the full title is right
+              // beside or under it, and a cut-off word reads as a mistake.
               Text(
                 _initials(title),
+                maxLines: 1,
                 style: TextStyle(
                   color: OffBeatColors.sleeveText,
-                  fontSize: side * 0.3,
+                  fontSize: side * (round ? 0.3 : 0.32),
                   fontWeight: FontWeight.w800,
                   letterSpacing: -side * 0.005,
                 ),
               )
             else
               Text(
-                small ? title.split(RegExp(r'\s+')).first : title,
-                textAlign: round ? TextAlign.center : TextAlign.start,
-                maxLines: small ? 1 : 3,
-                overflow: small ? TextOverflow.clip : TextOverflow.ellipsis,
-                softWrap: !small,
+                title,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: OffBeatColors.sleeveText,
-                  fontSize: side * (small ? 0.22 : 0.13),
+                  fontSize: side * 0.13,
                   fontWeight: FontWeight.w800,
                   height: 1.08,
                   letterSpacing: -side * 0.001,
@@ -236,15 +235,19 @@ class _Sleeve extends StatelessWidget {
   }
 }
 
-/// "ONE OK ROCK" → "OO", "Olly Murs" → "OM", "Katie_edits" → "K".
-String _initials(String name) {
-  final words = name
+/// "ONE OK ROCK" → "OO", "Olly Murs" → "OM", '"did i tell u"' → "DI".
+/// The first letter or digit of each word, so quotes and brackets in titles
+/// are skipped.
+String initialsOf(String name) {
+  final first = RegExp(r'[\p{L}\p{N}]', unicode: true);
+  final letters = name
       .split(RegExp(r'[\s_\-]+'))
-      .where((word) => word.isNotEmpty)
-      .toList();
-  return words
+      .map((word) => first.firstMatch(word)?[0])
+      .whereType<String>()
       .take(2)
-      .map((word) => word.characters.first)
       .join()
       .toUpperCase();
+  return letters.isEmpty ? '♪' : letters;
 }
+
+String _initials(String name) => initialsOf(name);

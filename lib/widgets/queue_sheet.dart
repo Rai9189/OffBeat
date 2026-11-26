@@ -5,14 +5,14 @@ import '../core/theme.dart';
 import '../providers/player_provider.dart';
 import '../services/audio_handler.dart';
 import 'song_tile.dart';
+import 'glass.dart';
 import 'dialogs.dart';
+import 'toast.dart';
 
 /// Shows the queue: tap a song to jump to it, drag to reorder, swipe to
 /// remove.
-Future<void> showQueue(BuildContext context) => showModalBottomSheet<void>(
+Future<void> showQueue(BuildContext context) => showGlassSheet<void>(
   context: context,
-  showDragHandle: true,
-  isScrollControlled: true,
   builder: (_) => SizedBox(
     height: MediaQuery.sizeOf(context).height * 0.75,
     // Its own messenger, so the Undo snackbar shows inside the sheet
@@ -123,13 +123,11 @@ class _QueueViewState extends ConsumerState<QueueView> {
                   ScaffoldMessenger.of(context)
                     ..hideCurrentSnackBar()
                     ..showSnackBar(
-                      SnackBar(
-                        content: Text('Removed "${entry.song.title}"'),
-                        action: SnackBarAction(
-                          label: 'Undo',
-                          onPressed: () =>
-                              handler.insertIntoQueue(index, entry.song),
-                        ),
+                      toast(
+                        'Removed "${entry.song.title}"',
+                        actionLabel: 'Undo',
+                        onAction: () =>
+                            handler.insertIntoQueue(index, entry.song),
                       ),
                     );
                 },

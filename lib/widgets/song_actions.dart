@@ -21,6 +21,7 @@ import 'cover_art.dart';
 import 'glass.dart';
 import 'song_tile.dart';
 import 'dialogs.dart';
+import 'toast.dart';
 
 /// Actions for one song, opened with its ⋮ button. Phones get a glass sheet
 /// from the bottom, within thumb reach; the laptop layout a glass panel
@@ -42,27 +43,20 @@ Future<void> showSongActions(
     // Its own Material inside the glass, so rows show their tap and hover.
     return Material(
       type: MaterialType.transparency,
-      child: _SongMenu(song: song, close: close, actionsContext: context),
+      child: _SongMenu(
+        song: song,
+        close: close,
+        actionsContext: context,
+        actionsRef: ref,
+      ),
     );
   }
 
   if (!context.isWideLayout) {
-    return showModalBottomSheet<void>(
+    return showGlassSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => Glass(
-        color: sheetContext.colors.glassRaised,
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(Radii.large),
-        ),
-        child: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.only(top: 8),
-            child: menu(sheetContext),
-          ),
-        ),
-      ),
+      builder: (sheetContext) =>
+          SingleChildScrollView(child: menu(sheetContext)),
     );
   }
 
@@ -138,6 +132,7 @@ class _SongMenu extends ConsumerWidget {
     required this.song,
     required this.close,
     required this.actionsContext,
+    required this.actionsRef,
   });
 
   final Song song;
@@ -145,6 +140,10 @@ class _SongMenu extends ConsumerWidget {
 
   /// Where the actions run from: it stays when the menu closes.
   final BuildContext actionsContext;
+
+  /// The ref of the same place. The menu's own one goes with the menu, so
+  /// an action run after it closed (delete, hide) couldn't use it.
+  final WidgetRef actionsRef;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -158,6 +157,7 @@ class _SongMenu extends ConsumerWidget {
       ),
     );
     final outer = actionsContext;
+    final outerRef = actionsRef;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -169,9 +169,9 @@ class _SongMenu extends ConsumerWidget {
             artist: song.artist,
             size: 48,
           ),
-          title: SongTitle(song: song),
+          title: SongTitle(song: song, maxLines: 2),
           subtitle: Text(
-            [song.artist, ?song.album].join(' · '),
+            song.details,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: context.colors.onSurfaceVariant),
@@ -201,28 +201,28 @@ class _SongMenu extends ConsumerWidget {
           child: Row(
             children: [
               _Tile(
-                icon: Icons.queue_play_next_rounded,
+                icon: Icons.playlist_play_outlined,
                 label: 'Play next',
-                onTap: close(() => playNext(outer, ref, [song])),
+                onTap: close(() => playNext(outer, outerRef, [song])),
               ),
               const SizedBox(width: 8),
               _Tile(
-                icon: Icons.add_to_queue_rounded,
+                icon: Icons.playlist_add_outlined,
                 label: 'Add to queue',
-                onTap: close(() => addToQueue(outer, ref, [song])),
+                onTap: close(() => addToQueue(outer, outerRef, [song])),
               ),
               const SizedBox(width: 8),
               _Tile(
-                icon: Icons.playlist_add_rounded,
+                icon: Icons.library_add_outlined,
                 label: 'Playlist',
-                onTap: close(() => showAddToPlaylist(outer, ref, [song])),
+                onTap: close(() => showAddToPlaylist(outer, outerRef, [song])),
               ),
             ],
           ),
         ),
         if (song.album case final album? when album.trim().isNotEmpty)
           _Row(
-            icon: Icons.album_rounded,
+            icon: Icons.album_outlined,
             label: 'Go to album',
             onTap: close(
               () => Navigator.of(outer).push(AlbumScreen.route(album.trim())),
@@ -230,7 +230,7 @@ class _SongMenu extends ConsumerWidget {
           ),
         if (song.artist != Song.unknownArtist)
           _Row(
-            icon: Icons.person_rounded,
+            icon: Icons.person_outlined,
             label: 'Go to artist',
             onTap: close(
               () => Navigator.of(outer).push(ArtistScreen.route(song.artist)),
@@ -239,7 +239,7 @@ class _SongMenu extends ConsumerWidget {
         // Online songs have no file to edit or cut.
         if (!song.isOnline)
           _Row(
-            icon: Icons.edit_rounded,
+            icon: Icons.edit_outlined,
             label: 'Edit tags & details',
             onTap: close(
               () => Navigator.of(outer).push(EditSongScreen.route(song)),
@@ -247,7 +247,7 @@ class _SongMenu extends ConsumerWidget {
           ),
         if (Platform.isAndroid && !song.isOnline)
           _Row(
-            icon: Icons.notifications_active_rounded,
+            icon: Icons.notifications_active_outlined,
             label: 'Set as ringtone',
             onTap: close(
               () => Navigator.of(outer).push(RingtoneScreen.route(song)),
@@ -262,13 +262,13 @@ class _SongMenu extends ConsumerWidget {
         ),
         _Row(
           icon: isHidden
-              ? Icons.visibility_rounded
-              : Icons.visibility_off_rounded,
+              ? Icons.visibility_outlined
+              : Icons.visibility_off_outlined,
           label: isHidden ? 'Show in library' : 'Hide song',
           onTap: close(
             () => isHidden
-                ? ref.read(hiddenSongsProvider.notifier).show([song.path])
-                : hideSongs(outer, ref, [song]),
+                ? outerRef.read(hiddenSongsProvider.notifier).show([song.path])
+                : hideSongs(outer, outerRef, [song]),
           ),
         ),
         if (!song.isOnline)
@@ -276,7 +276,7 @@ class _SongMenu extends ConsumerWidget {
             icon: Icons.delete_outline_rounded,
             label: 'Delete from device',
             color: context.colors.error,
-            onTap: close(() => deleteSongs(outer, ref, [song])),
+            onTap: close(() => deleteSongs(outer, outerRef, [song])),
           )
         else if (isSaved)
           _Row(
@@ -284,9 +284,11 @@ class _SongMenu extends ConsumerWidget {
             label: 'Remove from library',
             color: context.colors.error,
             onTap: close(
-              () => ref.read(songRepositoryProvider).delete([song.path]),
+              () => outerRef.read(songRepositoryProvider).delete([song.path]),
             ),
           ),
+        // Same bottom room as the other action sheets.
+        const SizedBox(height: 8),
       ],
     );
   }
@@ -346,8 +348,8 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Height and icon size come from the theme, like every other list.
     return ListTile(
-      dense: true,
       iconColor: color,
       textColor: color,
       leading: Icon(icon),
@@ -390,22 +392,20 @@ Future<void> hideSongs(BuildContext context, WidgetRef ref, List<Song> songs) {
   return hidden.hide(paths);
 }
 
-/// Asks, then deletes the files of [songs] from the device.
+/// Asks in a sheet that lists the songs, then deletes their files from the
+/// device, or only hides them when the user picks that instead.
 Future<void> deleteSongs(
   BuildContext context,
   WidgetRef ref,
   List<Song> songs,
 ) async {
-  final one = songs.length == 1;
-  final confirmed = await showConfirmDialog(
-    context,
-    title: one ? 'Delete song?' : 'Delete ${songs.length} songs?',
-    message: one
-        ? '"${songs.single.title}" will be deleted from your device. '
-              "This can't be undone."
-        : "The files will be deleted from your device. This can't be undone.",
+  final choice = await showGlassSheet<_DeleteChoice>(
+    context: context,
+    builder: (sheetContext) => _DeleteSheet(songs: songs),
   );
-  if (!confirmed || !context.mounted) return;
+  if (!context.mounted) return;
+  if (choice == _DeleteChoice.hide) return hideSongs(context, ref, songs);
+  if (choice != _DeleteChoice.delete) return;
 
   final messenger = ScaffoldMessenger.of(context);
   String message;
@@ -419,21 +419,123 @@ Future<void> deleteSongs(
   }
   messenger
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+    ..showSnackBar(toast(message));
 }
 
 String _songCount(int count) => '$count ${count == 1 ? 'song' : 'songs'}';
+
+enum _DeleteChoice { delete, hide }
+
+/// Names the songs about to go (three, then "+5 more"), with a red Delete
+/// and the safer "Hide from library instead", in thumb reach.
+class _DeleteSheet extends StatelessWidget {
+  const _DeleteSheet({required this.songs});
+
+  final List<Song> songs;
+
+  static const _shown = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final textTheme = Theme.of(context).textTheme;
+    final count = _songCount(songs.length);
+    void pick(_DeleteChoice? choice) => Navigator.of(context).pop(choice);
+    final big = FilledButton.styleFrom(minimumSize: const Size.fromHeight(48));
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Delete $count from this ${Platform.isAndroid ? 'phone' : 'computer'}?',
+            style: textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          for (final song in songs.take(_shown))
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  CoverArt(
+                    coverPath: song.coverPath,
+                    title: song.title,
+                    artist: song.artist,
+                    size: 40,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          song.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleSmall,
+                        ),
+                        Text(
+                          song.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (songs.length > _shown)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '+${songs.length - _shown} more',
+                style: textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          Text(
+            "The files are removed from your storage. This can't be "
+            'undone.',
+            style: textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            style: big.copyWith(
+              backgroundColor: WidgetStatePropertyAll(colors.error),
+              foregroundColor: WidgetStatePropertyAll(colors.onError),
+            ),
+            onPressed: () => pick(_DeleteChoice.delete),
+            child: Text('Delete $count'),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.tonal(
+            style: big,
+            onPressed: () => pick(_DeleteChoice.hide),
+            child: const Text('Hide from library instead'),
+          ),
+          const SizedBox(height: 4),
+          TextButton(onPressed: () => pick(null), child: const Text('Cancel')),
+        ],
+      ),
+    );
+  }
+}
 
 void _showMessage(BuildContext context, String text, {VoidCallback? undo}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
-      SnackBar(
-        content: Text(text),
-        action: undo == null
-            ? null
-            : SnackBarAction(label: 'Undo', onPressed: undo),
-      ),
+      toast(text, actionLabel: undo == null ? null : 'Undo', onAction: undo),
     );
 }
 
@@ -446,10 +548,8 @@ Future<void> showAddToPlaylist(
   final messenger = ScaffoldMessenger.of(context);
   const newPlaylist = -1;
 
-  final chosenId = await showModalBottomSheet<int>(
+  final chosenId = await showGlassSheet<int>(
     context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
     builder: (sheetContext) => Consumer(
       builder: (context, ref, _) {
         final playlists =
@@ -513,12 +613,10 @@ Future<void> showAddToPlaylist(
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
-      SnackBar(
-        content: Text(switch (added) {
-          0 => 'Already in this playlist',
-          _ when songs.length == 1 => 'Added to playlist',
-          _ => 'Added ${_songCount(added)} to playlist',
-        }),
-      ),
+      toast(switch (added) {
+        0 => 'Already in this playlist',
+        _ when songs.length == 1 => 'Added to playlist',
+        _ => 'Added ${_songCount(added)} to playlist',
+      }),
     );
 }

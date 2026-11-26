@@ -4,16 +4,19 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import 'empty_state.dart';
+import 'glass.dart';
+import 'loading.dart';
+import 'sheet_search.dart';
 import '../screens/google_images_screen.dart';
 import '../services/audio_permission.dart';
 import '../services/cover_search.dart';
+import 'toast.dart';
 
 /// Searches covers online and returns the picked image, or null.
 Future<Uint8List?> showCoverSearch(BuildContext context, String query) =>
-    showModalBottomSheet<Uint8List>(
+    showGlassSheet<Uint8List>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
       builder: (_) => SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.85,
         child: _CoverSearch(initialQuery: query),
@@ -52,9 +55,8 @@ class _CoverSearchState extends State<_CoverSearch> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _downloading = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Couldn't download the cover: $error")),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(toast("Couldn't download the cover: $error"));
     }
   }
 
@@ -75,75 +77,90 @@ class _CoverSearchState extends State<_CoverSearch> {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: TextField(
-            controller: _query,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _search(),
-            decoration: InputDecoration(
-              hintText: 'Artist and title',
-              suffixIcon: IconButton(
-                tooltip: 'Search',
-                icon: const Icon(Icons.search_rounded),
-                onPressed: _search,
-              ),
-            ),
-          ),
-        ),
+        SheetSearchField(controller: _query, onSearch: _search),
         Expanded(
           child: FutureBuilder(
             future: _results,
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
+                return const _CoverSkeleton();
               }
               if (snapshot.hasError) {
-                return _Message(
-                  "Couldn't search. Check your internet connection.\n"
-                  '${snapshot.error}',
+                return EmptyState(
+                  icon: Icons.wifi_off_outlined,
+                  title: "Couldn't search",
+                  hint: 'Check your internet connection.',
+                  action: FilledButton.tonal(
+                    onPressed: _search,
+                    child: const Text('Try again'),
+                  ),
                 );
               }
               final covers = snapshot.data!;
               if (covers.isEmpty) {
-                return const _Message(
-                  'No covers found. Try other words or Google Images.',
+                return const EmptyState(
+                  icon: Icons.image_not_supported_outlined,
+                  title: 'No covers found',
+                  hint: 'Try other words, or look on Google Images.',
                 );
               }
               return GridView.builder(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                   maxCrossAxisExtent: 160,
-                  mainAxisSpacing: 8,
+                  mainAxisSpacing: 12,
                   crossAxisSpacing: 8,
+                  // Room for two lines of artist and album under the cover.
+                  childAspectRatio: 0.72,
                 ),
                 itemCount: covers.length,
                 itemBuilder: (context, index) {
                   final cover = covers[index];
-                  return Tooltip(
-                    message: cover.label,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(Radii.small),
-                      onTap: _downloading == null ? () => _pick(cover) : null,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(Radii.small),
-                            child: Image.network(
-                              cover.thumbnail,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => ColoredBox(
-                                color: context.colors.surfaceContainer,
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(Radii.small),
+                    onTap: _downloading == null ? () => _pick(cover) : null,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AspectRatio(
+                          aspectRatio: 1,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                  Radii.small,
+                                ),
+                                child: Image.network(
+                                  cover.thumbnail,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => ColoredBox(
+                                    color: context.colors.surfaceContainer,
+                                  ),
+                                ),
                               ),
+                              if (_downloading == cover.full)
+                                const Center(
+                                  child: CircularProgressIndicator(),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Expanded(
+                          child: Text(
+                            cover.label,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: context.colors.onSurfaceVariant,
                             ),
                           ),
-                          if (_downloading == cover.full)
-                            const Center(child: CircularProgressIndicator()),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   );
                 },
@@ -151,32 +168,34 @@ class _CoverSearchState extends State<_CoverSearch> {
             },
           ),
         ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: OutlinedButton.icon(
-              onPressed: _openGoogle,
-              icon: const Icon(Icons.travel_explore_rounded),
-              label: const Text('Not here? Search Google Images'),
-            ),
-          ),
-        ),
+        GooglePill(label: 'Google Images', onPressed: _openGoogle),
       ],
     );
   }
 }
 
-class _Message extends StatelessWidget {
-  const _Message(this.text);
-
-  final String text;
+/// Grey covers with a label line where the results will appear.
+class _CoverSkeleton extends StatelessWidget {
+  const _CoverSkeleton();
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Text(text, textAlign: TextAlign.center),
+  Widget build(BuildContext context) => GridView.builder(
+    physics: const NeverScrollableScrollPhysics(),
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: 160,
+      mainAxisSpacing: 12,
+      crossAxisSpacing: 8,
+      childAspectRatio: 0.72,
+    ),
+    itemCount: 12,
+    itemBuilder: (_, _) => const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AspectRatio(aspectRatio: 1, child: Skeleton(radius: Radii.small)),
+        SizedBox(height: 6),
+        FractionallySizedBox(widthFactor: 0.7, child: Skeleton(height: 10)),
+      ],
     ),
   );
 }

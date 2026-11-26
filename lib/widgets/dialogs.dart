@@ -10,6 +10,7 @@ Future<String?> showNameDialog(
   required String title,
   String initialName = '',
   String confirmLabel = 'Save',
+  String hint = 'Name',
 }) async {
   final name = await showDialog<String>(
     context: context,
@@ -17,6 +18,7 @@ Future<String?> showNameDialog(
       title: title,
       initialName: initialName,
       confirmLabel: confirmLabel,
+      hint: hint,
     ),
   );
   final trimmed = name?.trim();
@@ -31,11 +33,13 @@ class _NameDialog extends StatefulWidget {
     required this.title,
     required this.initialName,
     required this.confirmLabel,
+    required this.hint,
   });
 
   final String title;
   final String initialName;
   final String confirmLabel;
+  final String hint;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
@@ -58,7 +62,7 @@ class _NameDialogState extends State<_NameDialog> {
         controller: _controller,
         autofocus: true,
         textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(hintText: 'Name'),
+        decoration: InputDecoration(hintText: widget.hint),
         onSubmitted: (value) => Navigator.of(context).pop(value),
       ),
       actions: [
@@ -267,3 +271,46 @@ class GlassAlert extends StatelessWidget {
     );
   }
 }
+
+/// One row of [showActionSheet].
+typedef SheetAction = ({
+  IconData icon,
+  String label,
+  VoidCallback? onTap,
+  bool destructive,
+});
+
+/// A glass sheet of actions, like a song's ⋮ menu: the sheet closes, then
+/// the tapped action runs. Destructive ones (delete) are red.
+Future<void> showActionSheet(
+  BuildContext context, {
+  required String title,
+  String? subtitle,
+  required List<SheetAction> actions,
+}) => showGlassSheet<void>(
+  context: context,
+  builder: (sheetContext) {
+    final colors = Theme.of(sheetContext).colorScheme;
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SheetTitle(title, subtitle: subtitle),
+          for (final action in actions)
+            ListTile(
+              leading: Icon(action.icon),
+              iconColor: action.destructive ? colors.error : null,
+              textColor: action.destructive ? colors.error : null,
+              title: Text(action.label),
+              enabled: action.onTap != null,
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                action.onTap!();
+              },
+            ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  },
+);

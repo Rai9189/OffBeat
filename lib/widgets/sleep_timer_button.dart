@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../providers/sleep_timer_provider.dart';
 import 'dialogs.dart';
+import 'glass.dart';
 
 /// Moon button that sets or cancels the sleep timer.
 class SleepTimerButton extends ConsumerWidget {
@@ -20,7 +21,7 @@ class SleepTimerButton extends ConsumerWidget {
       tooltip: active
           ? 'Sleep timer: stops at ${_clock(context, endsAt)}'
           : 'Sleep timer',
-      icon: Icon(active ? Icons.bedtime_rounded : Icons.bedtime_outlined),
+      icon: Icon(active ? Icons.bedtime_outlined : Icons.bedtime_outlined),
       color: active ? context.colors.primary : null,
       onPressed: () => _showOptions(context, ref, endsAt),
     );
@@ -32,12 +33,17 @@ class SleepTimerButton extends ConsumerWidget {
     DateTime? endsAt,
   ) {
     final timer = ref.read(sleepTimerProvider.notifier);
-    return showModalBottomSheet<void>(
+    return showGlassSheet<void>(
       context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
+      builder: (sheetContext) {
+        void pick(VoidCallback action) {
+          action();
+          Navigator.of(sheetContext).pop();
+        }
+
+        return Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SheetTitle(
               'Sleep timer',
@@ -45,27 +51,58 @@ class SleepTimerButton extends ConsumerWidget {
                   ? 'Pause the music after…'
                   : 'Music stops at ${_clock(context, endsAt)}',
             ),
-            for (final minutes in options)
-              ListTile(
-                leading: const Icon(Icons.timer_rounded),
-                title: Text('$minutes minutes'),
-                onTap: () {
-                  timer.start(Duration(minutes: minutes));
-                  Navigator.of(sheetContext).pop();
-                },
+            // One row of pills, a tap away; the numbers line up.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Row(
+                children: [
+                  for (final (i, minutes) in options.indexed) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52),
+                          padding: EdgeInsets.zero,
+                        ),
+                        onPressed: () =>
+                            pick(() => timer.start(Duration(minutes: minutes))),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '$minutes',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            const Text('min', style: TextStyle(fontSize: 11)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
+            ),
             if (endsAt != null)
-              ListTile(
-                leading: const Icon(Icons.timer_off_rounded),
-                title: const Text('Turn off'),
-                onTap: () {
-                  timer.cancel();
-                  Navigator.of(sheetContext).pop();
-                },
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: context.colors.error,
+                    minimumSize: const Size.fromHeight(44),
+                  ),
+                  onPressed: () => pick(timer.cancel),
+                  icon: const Icon(Icons.timer_off_outlined),
+                  label: const Text('Turn off'),
+                ),
               ),
+            const SizedBox(height: 8),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 

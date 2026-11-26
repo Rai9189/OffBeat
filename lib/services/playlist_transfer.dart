@@ -41,7 +41,9 @@ class PlaylistTransfer {
         .convert({'format': format, 'version': version, 'playlists': data});
   }
 
-  /// Creates the playlists from [json], using songs from [library].
+  /// Creates the playlists from [json], using songs from [library]. A
+  /// playlist whose name is already here gets the missing songs added
+  /// instead, so importing the same file twice doesn't double anything.
   /// Throws [FormatException] when the file is not an OffBeat export.
   Future<ImportResult> importJson(String json, List<Song> library) async {
     final Object? decoded;
@@ -61,12 +63,20 @@ class PlaylistTransfer {
       for (final song in library) _tagKey(song.title, song.artist): song,
     };
 
+    final existing = <String, int>{
+      for (final playlist in await _repo.watchAll().first)
+        playlist.name.trim().toLowerCase(): playlist.id,
+    };
+
     var playlistCount = 0;
     var songCount = 0;
     var missing = 0;
     for (final entry in (decoded['playlists'] as List? ?? const [])) {
       if (entry is! Map || entry['name'] is! String) continue;
-      final id = await _repo.create(entry['name'] as String);
+      final name = entry['name'] as String;
+      final id = existing[name.trim().toLowerCase()] ??= await _repo.create(
+        name,
+      );
       playlistCount++;
 
       for (final item in (entry['songs'] as List? ?? const [])) {
