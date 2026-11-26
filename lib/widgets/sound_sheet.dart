@@ -4,17 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/theme.dart';
 import '../providers/player_provider.dart';
 import '../providers/sound_provider.dart';
 import '../services/sound_effects.dart';
 import 'dialogs.dart';
+import 'glass.dart';
+import 'loading.dart';
+import 'toast.dart';
 
 /// Speed, pitch, equalizer and bass boost. Everything applies to every
 /// song and is remembered.
-Future<void> showSoundSheet(BuildContext context) => showModalBottomSheet(
+Future<void> showSoundSheet(BuildContext context) => showGlassSheet(
   context: context,
-  showDragHandle: true,
-  isScrollControlled: true,
   builder: (_) => const SafeArea(child: _SoundSheet()),
 );
 
@@ -47,11 +49,10 @@ class SoundSettings extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const _SpeedAndPitch(),
-        const Divider(height: 32),
         const _Fade(),
         // The equalizer (and bass boost with it) exists on Android only.
         if (Platform.isAndroid) ...[
-          const Divider(height: 32),
+          const Divider(height: 24),
           switch (info) {
             AsyncData(value: final eq?) => _Equalizer(eq: eq),
             AsyncError(:final error) => Text(
@@ -60,7 +61,7 @@ class SoundSettings extends ConsumerWidget {
             AsyncData() => const Text(
               'Play a song to change the equalizer and bass.',
             ),
-            _ => const Center(child: CircularProgressIndicator()),
+            _ => const SizedBox(height: 48, child: DelayedSpinner()),
           },
         ],
       ],
@@ -68,68 +69,49 @@ class SoundSettings extends ConsumerWidget {
   }
 }
 
-/// A section title with the current value and a Reset button.
-class _Header extends StatelessWidget {
-  const _Header(this.label, {this.value, this.onReset, this.trailing});
+/// One line: label, slider, value. A changed value is a button that puts
+/// it back.
+class _SliderRow extends StatelessWidget {
+  const _SliderRow({
+    required this.label,
+    required this.value,
+    required this.slider,
+    this.onReset,
+  });
 
   final String label;
-  final String? value;
+  final String value;
+  final Widget slider;
+
+  /// Null while the value is the default.
   final VoidCallback? onReset;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      Expanded(
-        child: Text(label, style: Theme.of(context).textTheme.titleMedium),
+      SizedBox(width: 72, child: Text(label)),
+      Expanded(child: slider),
+      SizedBox(
+        width: 80,
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: onReset == null
+              ? Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Text(value),
+                )
+              : TextButton.icon(
+                  onPressed: onReset,
+                  icon: const Icon(Icons.undo_rounded, size: 16),
+                  label: Text(value),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                ),
+        ),
       ),
-      if (value != null) Text(value!),
-      if (trailing != null)
-        trailing!
-      else
-        TextButton(onPressed: onReset, child: const Text('Reset')),
     ],
   );
-}
-
-/// Fade in and out between songs, 1-5 seconds. Remembered
-/// (playback_memory_provider.dart).
-class _Fade extends ConsumerWidget {
-  const _Fade();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final handler = ref.watch(audioHandlerProvider);
-    final fade = ref.watch(fadeProvider).value ?? Duration.zero;
-    final on = fade > Duration.zero;
-    final seconds = fade.inSeconds.clamp(1, 5);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _Header(
-          'Fade between songs',
-          value: on ? '$seconds s' : null,
-          trailing: Switch(
-            value: on,
-            onChanged: (enabled) => handler.setFade(
-              enabled ? const Duration(seconds: 2) : Duration.zero,
-            ),
-          ),
-        ),
-        if (on)
-          Slider(
-            value: seconds.toDouble(),
-            min: 1,
-            max: 5,
-            divisions: 4,
-            label: '$seconds s',
-            onChanged: (value) =>
-                handler.setFade(Duration(seconds: value.round())),
-          ),
-      ],
-    );
-  }
 }
 
 /// Speed and pitch sliders. They apply to every song and are remembered
@@ -144,42 +126,82 @@ class _SpeedAndPitch extends ConsumerWidget {
     final pitch = (ref.watch(pitchProvider).value ?? 0).roundToDouble();
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Header(
-          'Speed',
+        _SliderRow(
+          label: 'Speed',
           value: '${speed.toStringAsFixed(2)}×',
           onReset: speed == 1 ? null : () => handler.setSpeed(1),
+          slider: Slider(
+            value: speed.clamp(0.5, 2),
+            min: 0.5,
+            max: 2,
+            divisions: 30,
+            label: '${speed.toStringAsFixed(2)}×',
+            onChanged: handler.setSpeed,
+          ),
         ),
-        Slider(
-          value: speed.clamp(0.5, 2),
-          min: 0.5,
-          max: 2,
-          divisions: 30,
-          label: '${speed.toStringAsFixed(2)}×',
-          onChanged: handler.setSpeed,
-        ),
-        _Header(
-          'Pitch',
+        _SliderRow(
+          label: 'Pitch',
           value: pitch == 0
               ? 'Normal'
               : '${pitch > 0 ? '+' : ''}${pitch.round()}',
           onReset: pitch == 0 ? null : () => handler.setPitch(0),
-        ),
-        Slider(
-          value: pitch.clamp(-6, 6),
-          min: -6,
-          max: 6,
-          divisions: 12,
-          label: '${pitch.round()}',
-          onChanged: handler.setPitch,
+          slider: Slider(
+            value: pitch.clamp(-6, 6),
+            min: -6,
+            max: 6,
+            divisions: 12,
+            label: '${pitch.round()}',
+            onChanged: handler.setPitch,
+          ),
         ),
       ],
     );
   }
 }
 
-/// Bass boost and the equalizer.
+/// Crossfade: the next song fades in over the end of this one, 1-10 s. Remembered
+/// (playback_memory_provider.dart).
+class _Fade extends ConsumerWidget {
+  const _Fade();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final handler = ref.watch(audioHandlerProvider);
+    final fade = ref.watch(fadeProvider).value ?? Duration.zero;
+    final on = fade > Duration.zero;
+    final seconds = fade.inSeconds.clamp(1, 10);
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            const Expanded(child: Text('Crossfade')),
+            if (on) Text('$seconds s'),
+            Switch(
+              value: on,
+              onChanged: (enabled) => handler.setFade(
+                enabled ? const Duration(seconds: 2) : Duration.zero,
+              ),
+            ),
+          ],
+        ),
+        if (on)
+          Slider(
+            value: seconds.toDouble(),
+            min: 1,
+            max: 10,
+            divisions: 9,
+            label: '$seconds s',
+            onChanged: (value) =>
+                handler.setFade(Duration(seconds: value.round())),
+          ),
+      ],
+    );
+  }
+}
+
+/// The equalizer as mixer faders, its presets, and bass boost.
 class _Equalizer extends ConsumerWidget {
   const _Equalizer({required this.eq});
 
@@ -189,17 +211,16 @@ class _Equalizer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sound = ref.watch(soundSettingsProvider);
     final notifier = ref.read(soundSettingsProvider.notifier);
+    final changed = sound.bass != 0 || sound.bands.any((b) => b != 0);
 
     // Shows why a change failed instead of failing quietly.
     void run(Future<void> Function() change) =>
         change().catchError((Object error) {
           if (!context.mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                "Couldn't change the sound: "
-                '${error is PlatformException ? error.message : error}',
-              ),
+            toast(
+              "Couldn't change the sound: "
+              '${error is PlatformException ? error.message : error}',
             ),
           );
         });
@@ -207,72 +228,184 @@ class _Equalizer extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Header(
-          'Bass boost',
-          value: sound.bass == 0 ? 'Off' : '${sound.bass ~/ 10} %',
-          onReset: sound.bass == 0
-              ? null
-              : () => run(() => notifier.setBass(0)),
-        ),
-        Slider(
-          value: sound.bass.toDouble(),
-          max: 1000,
-          divisions: 20,
-          onChanged: (v) => run(() => notifier.setBass(v.round())),
-        ),
-        const SizedBox(height: 16),
-        _Header(
-          'Equalizer',
-          trailing: Switch(
-            value: sound.equalizer,
-            onChanged: (on) => run(() => notifier.setEqualizer(on)),
-          ),
-        ),
-        Wrap(
-          spacing: 8,
+        Row(
           children: [
-            for (final (i, name) in eq.presets.indexed)
-              ChoiceChip(
-                label: Text(name),
-                selected: sound.preset == i,
-                onSelected: sound.equalizer
-                    ? (_) => run(() => notifier.usePreset(i))
-                    : null,
+            Expanded(
+              child: Text(
+                'Equalizer',
+                style: Theme.of(context).textTheme.titleMedium,
               ),
+            ),
+            Switch(
+              value: sound.equalizer,
+              onChanged: (on) => run(() => notifier.setEqualizer(on)),
+            ),
           ],
         ),
-        for (final (band, hz) in eq.frequencies.indexed)
-          if (band < sound.bands.length)
-            Row(
-              children: [
-                SizedBox(width: 64, child: Text(_frequency(hz))),
-                Expanded(
-                  child: Slider(
-                    value: sound.bands[band]
-                        .clamp(eq.minLevel, eq.maxLevel)
-                        .toDouble(),
-                    min: eq.minLevel.toDouble(),
-                    max: eq.maxLevel.toDouble(),
-                    onChanged: sound.equalizer
-                        ? (v) => run(() => notifier.setBand(band, v.round()))
+        SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              for (final (i, name) in eq.presets.indexed)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(name),
+                    selected: sound.preset == i,
+                    onSelected: sound.equalizer
+                        ? (_) => run(() => notifier.usePreset(i))
                         : null,
                   ),
                 ),
-                SizedBox(
-                  width: 48,
-                  child: Text(
-                    '${sound.bands[band] > 0 ? '+' : ''}'
-                    '${(sound.bands[band] / 100).round()} dB',
-                    textAlign: TextAlign.end,
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            for (final (band, hz) in eq.frequencies.indexed)
+              if (band < sound.bands.length)
+                Expanded(
+                  child: _Fader(
+                    level: sound.bands[band].clamp(eq.minLevel, eq.maxLevel),
+                    min: eq.minLevel,
+                    max: eq.maxLevel,
+                    label: _frequency(hz),
+                    onChanged: sound.equalizer
+                        ? (v) => run(() => notifier.setBand(band, v))
+                        : null,
                   ),
                 ),
-              ],
-            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _SliderRow(
+          label: 'Bass',
+          value: sound.bass == 0 ? 'Off' : '${sound.bass ~/ 10} %',
+          slider: Slider(
+            value: sound.bass.toDouble(),
+            max: 1000,
+            divisions: 20,
+            onChanged: (v) => run(() => notifier.setBass(v.round())),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: changed ? () => run(notifier.reset) : null,
+            child: const Text('Reset all'),
+          ),
+        ),
       ],
     );
   }
 
   static String _frequency(int hz) => hz >= 1000
-      ? '${(hz / 1000).toStringAsFixed(hz % 1000 == 0 ? 0 : 1)} kHz'
-      : '$hz Hz';
+      ? '${(hz / 1000).toStringAsFixed(hz % 1000 == 0 ? 0 : 1)}k'
+      : '$hz';
+}
+
+/// A vertical mixer fader for one band, in millibels. Drag or tap to set.
+/// It claims vertical drags first, so moving it doesn't scroll the sheet.
+class _Fader extends StatelessWidget {
+  const _Fader({
+    required this.level,
+    required this.min,
+    required this.max,
+    required this.label,
+    required this.onChanged,
+  });
+
+  final int level, min, max;
+  final String label;
+  final ValueChanged<int>? onChanged;
+
+  static const _height = 160.0;
+  static const _knobWidth = 28.0, _knobHeight = 14.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final enabled = onChanged != null;
+    final db = (level / 100).round();
+    // 0 at the bottom, 1 at the top.
+    final t = (level - min) / (max - min);
+    final zero = (0 - min) / (max - min);
+    const travel = _height - _knobHeight;
+
+    void setFrom(double dy) {
+      final at = 1 - ((dy - _knobHeight / 2) / travel).clamp(0.0, 1.0);
+      // Whole dB steps: half-dB jitter isn't audible and spams the effect.
+      final next = ((min + at * (max - min)) / 100).round() * 100;
+      if (next != level) onChanged!(next.clamp(min, max));
+    }
+
+    return Semantics(
+      label: '$label Hz',
+      value: '$db dB',
+      slider: true,
+      child: Column(
+        children: [
+          Text(
+            '${db > 0 ? '+' : ''}$db',
+            style: TextStyle(
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: enabled ? null : colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 6),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: enabled ? (d) => setFrom(d.localPosition.dy) : null,
+            onVerticalDragUpdate: enabled
+                ? (d) => setFrom(d.localPosition.dy)
+                : null,
+            child: SizedBox(
+              height: _height,
+              width: 48,
+              child: Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  // Track, with a tick at 0 dB.
+                  Positioned(
+                    top: _knobHeight / 2,
+                    bottom: _knobHeight / 2,
+                    child: Container(
+                      width: 4,
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: _knobHeight / 2 + (1 - zero) * travel - 1,
+                    child: Container(
+                      width: 16,
+                      height: 2,
+                      color: colors.outline,
+                    ),
+                  ),
+                  Positioned(
+                    top: (1 - t) * travel,
+                    child: Container(
+                      width: _knobWidth,
+                      height: _knobHeight,
+                      decoration: BoxDecoration(
+                        color: enabled ? colors.primary : colors.outline,
+                        borderRadius: BorderRadius.circular(Radii.small / 2),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(label, style: Theme.of(context).textTheme.labelSmall),
+        ],
+      ),
+    );
+  }
 }

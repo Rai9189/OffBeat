@@ -22,13 +22,25 @@ final _playingSongProvider = StreamProvider<Song?>(
 /// The song that is playing (or paused), with its tags as saved in the
 /// library, so an edit shows at once. The player's own copy of a song
 /// doesn't change.
-final currentSongProvider = Provider<AsyncValue<Song?>>(
-  (ref) => ref.watch(_playingSongProvider).whenData((song) {
+final currentSongProvider = NotifierProvider<_CurrentSong, AsyncValue<Song?>>(
+  _CurrentSong.new,
+);
+
+class _CurrentSong extends Notifier<AsyncValue<Song?>> {
+  @override
+  AsyncValue<Song?> build() => ref.watch(_playingSongProvider).whenData((song) {
     if (song == null) return null;
     final library = ref.watch(allSongsProvider).value ?? const <Song>[];
     return library.where((s) => s.path == song.path).firstOrNull ?? song;
-  }),
-);
+  });
+
+  // Songs are equal by path, so Riverpod's usual == check took an edited
+  // song (new cover or title) for the same one and the player bar kept
+  // the old look until something else rebuilt it.
+  @override
+  bool updateShouldNotify(AsyncValue<Song?> previous, AsyncValue<Song?> next) =>
+      !identical(previous, next);
+}
 
 final speedProvider = StreamProvider<double>(
   (ref) => ref.watch(audioHandlerProvider).speedStream,
@@ -72,6 +84,18 @@ final repeatModeProvider = StreamProvider<PlayerRepeatMode>(
 final lyricsProvider = FutureProvider.family<Lyrics, String>(
   (ref, songPath) => loadLyrics(songPath),
 );
+
+/// Reads the next song's lyrics ahead, so the lyrics go straight from one
+/// song's lines to the next instead of showing the cover while they load.
+/// Watch it once (HomeScreen does).
+final lyricsAheadProvider = Provider<void>((ref) {
+  final queue = ref.watch(queueProvider).value;
+  final index = queue?.index;
+  if (queue == null || index == null || index + 1 >= queue.entries.length) {
+    return;
+  }
+  ref.read(lyricsProvider(queue.entries[index + 1].song.path));
+});
 
 /// The queue in play order and the index of the current song.
 final queueProvider = StreamProvider<({List<QueueEntry> entries, int? index})>(

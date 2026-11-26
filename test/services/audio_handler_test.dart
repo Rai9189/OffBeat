@@ -80,4 +80,24 @@ void main() {
     expect(semitonesToPitch(-12), closeTo(0.5, 1e-9));
     expect(pitchToSemitones(semitonesToPitch(3)), closeTo(3, 1e-9));
   });
+
+  test('the crossfade starts one fade before the end of long songs', () {
+    const fade = Duration(seconds: 3);
+    const song = Duration(minutes: 3);
+    bool at(Duration position, [Duration length = song]) =>
+        startsCrossfade(position, length, fade);
+    expect(at(const Duration(minutes: 2, seconds: 56)), isFalse);
+    expect(at(const Duration(minutes: 2, seconds: 57)), isTrue);
+    // Off, unknown length, or too short to fade both ways.
+    expect(
+      startsCrossfade(
+        const Duration(minutes: 2, seconds: 58),
+        song,
+        Duration.zero,
+      ),
+      isFalse,
+    );
+    expect(startsCrossfade(const Duration(seconds: 58), null, fade), isFalse);
+    expect(at(const Duration(seconds: 4), const Duration(seconds: 5)), isFalse);
+  });
 }

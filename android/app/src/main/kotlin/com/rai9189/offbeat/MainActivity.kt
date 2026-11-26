@@ -22,12 +22,32 @@ import java.io.IOException
 class MainActivity : AudioServiceActivity() {
     private var channel: MethodChannel? = null
     private var soundChannel: MethodChannel? = null
+    private var japaneseChannel: MethodChannel? = null
+    private var remuxChannel: MethodChannel? = null
     private var pendingResult: MethodChannel.Result? = null
     private var pendingWriteResult: MethodChannel.Result? = null
     private var pendingWriteSettings: (() -> Unit)? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // The home screen widget, from lib/services/home_widget.dart. Uses the
+        // app's context, as the engine (and the music) can outlive this screen.
+        val app = applicationContext
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WIDGET_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "update") {
+                    PlayerWidget.update(
+                        app,
+                        call.argument<String>("title"),
+                        call.argument<String>("artist"),
+                        call.argument<String>("cover"),
+                        call.argument<Boolean>("playing") ?: false,
+                    )
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
         // Used by lib/services/audio_permission.dart.
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).apply {
             setMethodCallHandler { call, result ->
@@ -64,6 +84,12 @@ class MainActivity : AudioServiceActivity() {
         // Used by lib/services/sound_effects.dart.
         soundChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SOUND_CHANNEL)
             .apply { setMethodCallHandler(SoundEffects::handle) }
+        // Used by lib/services/romanizer.dart.
+        japaneseChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, JAPANESE_CHANNEL)
+            .apply { setMethodCallHandler(Japanese::handle) }
+        // Used by lib/providers/song_editor_provider.dart.
+        remuxChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, REMUX_CHANNEL)
+            .apply { setMethodCallHandler(Remux::handle) }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -71,6 +97,10 @@ class MainActivity : AudioServiceActivity() {
         channel = null
         soundChannel?.setMethodCallHandler(null)
         soundChannel = null
+        japaneseChannel?.setMethodCallHandler(null)
+        japaneseChannel = null
+        remuxChannel?.setMethodCallHandler(null)
+        remuxChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -98,7 +128,8 @@ class MainActivity : AudioServiceActivity() {
                 @Suppress("DEPRECATION")
                 val column = MediaStore.Audio.Media.DATA
                 val paths = ArrayList<String>()
-                contentResolver.query(uri, arrayOf(column), "$column LIKE ?", arrayOf("%.mp3"), null)
+                // Every audio file; Dart keeps the kinds it plays (MP3, FLAC, ...).
+                contentResolver.query(uri, arrayOf(column), null, null, null)
                     ?.use { cursor ->
                         val index = cursor.getColumnIndexOrThrow(column)
                         while (cursor.moveToNext()) cursor.getString(index)?.let(paths::add)
@@ -334,6 +365,9 @@ class MainActivity : AudioServiceActivity() {
     private companion object {
         const val CHANNEL = "offbeat/permissions"
         const val SOUND_CHANNEL = "offbeat/sound"
+        const val JAPANESE_CHANNEL = "offbeat/japanese"
+        const val REMUX_CHANNEL = "offbeat/remux"
+        const val WIDGET_CHANNEL = "offbeat/widget"
         const val REQUEST_AUDIO = 4201
         const val REQUEST_WRITE = 4202
         const val REQUEST_WRITE_SETTINGS = 4203

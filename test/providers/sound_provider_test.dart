@@ -84,4 +84,10 @@ void main() {
       'setEqualizer {enabled: true}',
     ]);
   });
+
+  test('big band jumps are eased in steps, slider moves are not', () {
+    expect(rampSteps([0, 0], [100, -200]), 1);
+    expect(rampSteps([0, 0], [600, 0]), 6);
+    expect(rampSteps([600, 300], [0, 300]), 6);
+  });
 }

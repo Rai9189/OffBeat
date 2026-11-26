@@ -54,8 +54,20 @@ android {
         }
     }
 
+    // Kuromoji's two jars both carry these text files; the app needs neither.
+    packaging {
+        resources {
+            excludes += setOf("META-INF/CONTRIBUTORS.md", "META-INF/LICENSE.md", "META-INF/NOTICE.md")
+        }
+    }
+
     buildTypes {
         release {
+            // Kuromoji finds its dictionary by class name; keep it whole.
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
@@ -73,4 +85,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Japanese readings (kanji to kana) for romanized lyrics, offline.
+    implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
 }

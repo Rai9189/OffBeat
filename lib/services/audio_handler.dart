@@ -27,10 +27,27 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     );
     _player.playingStream.listen((_) => _broadcastState());
     _player.loopModeStream.listen((_) => _broadcastState());
-    _player.sequenceStream.listen(
-      (sources) => queue.add([for (final s in sources) _toMediaItem(_song(s))]),
-    );
+    _player.sequenceStream.listen((_) => _broadcastQueue());
+    _player.sequenceStateStream.listen(_sequenceStates.add);
+    // A renamed song that was playing gets its new file once it isn't.
+    _player.currentIndexStream.listen((_) => _swapRenamed());
   }
+
+  /// Songs edited while queued, by their queue entry. What the screens show
+  /// changes; the playing file isn't reloaded, so the music doesn't stop.
+  final _edits = Expando<Song>();
+
+  /// The player's sequence state, sent again after an edit so the screens
+  /// show the new tags.
+  final _sequenceStates = StreamController<SequenceState>.broadcast();
+
+  Stream<SequenceState> get _sequenceStateStream async* {
+    yield _player.sequenceState;
+    yield* _sequenceStates.stream;
+  }
+
+  void _broadcastQueue() =>
+      queue.add([for (final s in _player.sequence) _toMediaItem(_song(s))]);
 
   /// When a file can't be played, skip to the next one (up to 3 in a row)
   /// instead of stopping.
@@ -59,7 +76,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// The queue and the index of the current song in it. Each entry has an
   /// id of its own, because the same song can be queued twice.
   Stream<({List<QueueEntry> entries, int? index})> get queueStream =>
-      _player.sequenceStateStream.map(
+      _sequenceStateStream.map(
         (state) => (
           entries: [for (final s in state.sequence) (song: _song(s), id: s)],
           index: state.sequence.isEmpty ? null : state.currentIndex,
@@ -94,7 +111,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       _player.loopModeStream.map(_toRepeatMode);
 
   /// The song that is playing (or paused) right now.
-  Stream<Song?> get currentSongStream => _player.sequenceStateStream
+  Stream<Song?> get currentSongStream => _sequenceStateStream
       .map((state) {
         final source = state.currentSource;
         return source == null ? null : _song(source);
@@ -209,17 +226,36 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// or file name were edited. The current song reloads where it was.
   Future<void> replaceSong(String oldPath, Song song) async {
     _unshuffled = withReplaced(_unshuffled, oldPath, song);
-    final queued = songs;
-    if (!queued.any((s) => s.path == oldPath)) return;
-    // ponytail: reloads the whole queue (a short gap in playback); fine for
-    // the rare edit of a queued song.
-    await _player.setAudioSources(
-      [for (final s in withReplaced(queued, oldPath, song)) _source(s)],
-      initialIndex: _player.currentIndex,
-      initialPosition: _player.position,
-    );
+    final sequence = _player.sequence;
+    if (!sequence.any((s) => _song(s).path == oldPath)) return;
+    // Nothing is reloaded, so playback goes on without a gap: the entries
+    // show the new tags, and a renamed file is swapped in by _swapRenamed
+    // when it isn't playing. Tags are written to a new file renamed over
+    // the old one, so the playing one stays readable.
+    for (final source in sequence) {
+      if (_song(source).path == oldPath) _edits[source] = song;
+    }
+    await _swapRenamed();
+    _sequenceStates.add(_player.sequenceState);
+    _broadcastQueue();
     final current = currentSong;
     if (current != null) mediaItem.add(_toMediaItem(current));
+  }
+
+  /// Gives queued entries of renamed songs their new file, except the one
+  /// playing, which keeps its open file until the player moves on.
+  Future<void> _swapRenamed() async {
+    final sequence = _player.sequence;
+    for (var i = 0; i < sequence.length; i++) {
+      final edited = _edits[sequence[i]];
+      if (edited == null ||
+          i == _player.currentIndex ||
+          edited.path == (sequence[i].tag as Song).path) {
+        continue;
+      }
+      await _player.removeAudioSourceAt(i);
+      await _player.insertAudioSource(i, _source(edited));
+    }
   }
 
   /// Removes every song after the current one.
@@ -239,16 +275,47 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> pause() async {
+    // A song still fading out stops with the rest.
+    await _endTail();
+    await _player.pause();
+  }
 
   @override
   Future<void> stop() async {
+    await _endTail();
     await _player.stop();
     await super.stop();
   }
 
   @override
   Future<void> seek(Duration position) => _player.seek(position);
+
+  /// Whether the playing song is a favorite, for the media panel's heart.
+  bool _favorite = false;
+  set favorite(bool value) {
+    if (value == _favorite) return;
+    _favorite = value;
+    _broadcastState();
+  }
+
+  /// Runs when the media panel's heart is tapped.
+  void Function()? onFavoriteTap;
+
+  /// The media panel's heart and close buttons.
+  @override
+  Future<dynamic> customAction(
+    String name, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    switch (name) {
+      case 'favorite':
+        onFavoriteTap?.call();
+      case 'stop':
+        // Idle takes the media panel away.
+        await stop();
+    }
+  }
 
   /// Goes to the next song. On the last song (with repeat off) nothing
   /// happens; with repeat all, it wraps around to the first song.
@@ -335,8 +402,69 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         )
         .listen((position) {
           if (_jumping) return;
-          _player.setVolume(fadeVolume(position, _player.duration, _fade));
+          final duration = _player.duration;
+          if (startsCrossfade(position, duration, _fade) &&
+              _tail == null &&
+              _player.playing &&
+              _player.hasNext &&
+              _player.loopMode != LoopMode.one) {
+            _crossfade();
+            return;
+          }
+          _player.setVolume(fadeVolume(position, duration, _fade));
         });
+  }
+
+  /// The song that is ending, still playing and fading out while the next
+  /// one fades in on [_player].
+  AudioPlayer? _tail;
+
+  /// Hands the ending song to a second player at the same spot, so it can
+  /// fade out there while [_player] moves on and fades the next song in.
+  Future<void> _crossfade() async {
+    final index = _player.currentIndex;
+    if (index == null) return;
+    final ending = _song(_player.sequence[index]);
+    // Its own player, which mustn't take the audio focus from the main one.
+    final tail = _tail = AudioPlayer(handleAudioSessionActivation: false);
+    try {
+      await tail.setAudioSource(_source(ending));
+      await tail.setVolume(_player.volume);
+      await tail.seek(_player.position);
+      if (_tail != tail || !_player.playing) {
+        await _endTail(tail);
+        return;
+      }
+      tail.play();
+      // The next song starts silent and fades in with its position.
+      await _player.setVolume(0);
+      await _player.seekToNext();
+    } catch (_) {
+      // Can't overlap (e.g. the file went away): the plain fade carries on.
+      await _endTail(tail);
+      return;
+    }
+    final fade = _fade;
+    tail.positionStream.listen((position) {
+      final duration = tail.duration;
+      final left = duration == null ? Duration.zero : duration - position;
+      final volume = fade == Duration.zero
+          ? 0.0
+          : (left.inMilliseconds / fade.inMilliseconds).clamp(0.0, 1.0);
+      if (volume <= 0.01 || tail.processingState == ProcessingState.completed) {
+        _endTail(tail);
+      } else {
+        tail.setVolume(volume);
+      }
+    });
+  }
+
+  /// Stops and frees the fading-out player.
+  Future<void> _endTail([AudioPlayer? which]) async {
+    final tail = which ?? _tail;
+    if (tail == null) return;
+    if (_tail == tail) _tail = null;
+    await tail.dispose();
   }
 
   Future<void> setPlayerRepeatMode(PlayerRepeatMode mode) =>
@@ -348,6 +476,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> dispose() async {
     await _shuffleChanges.close();
     await _fadeSubscription?.cancel();
+    await _endTail();
     await _fadeChanges.close();
     await _player.dispose();
   }
@@ -410,17 +539,31 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
     playbackState.add(
       playbackState.value.copyWith(
+        // Android 13+ puts the first custom button left of the others and
+        // the second one right of them.
         controls: [
+          MediaControl.custom(
+            androidIcon: _favorite
+                ? 'drawable/ic_media_favorite'
+                : 'drawable/ic_media_favorite_border',
+            label: _favorite ? 'Remove from favorites' : 'Add to favorites',
+            name: 'favorite',
+          ),
           MediaControl.skipToPrevious,
           if (playing) MediaControl.pause else MediaControl.play,
           MediaControl.skipToNext,
+          MediaControl.custom(
+            androidIcon: 'drawable/ic_media_close',
+            label: 'Stop',
+            name: 'stop',
+          ),
         ],
         systemActions: const {
           MediaAction.seek,
           MediaAction.seekForward,
           MediaAction.seekBackward,
         },
-        androidCompactActionIndices: const [0, 1, 2],
+        androidCompactActionIndices: const [1, 2, 3],
         processingState: switch (_player.processingState) {
           ProcessingState.idle => AudioProcessingState.idle,
           ProcessingState.loading => AudioProcessingState.loading,
@@ -458,7 +601,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       ? YouTubeAudioSource(song.videoId!, tag: song)
       : AudioSource.file(song.path, tag: song);
 
-  static Song _song(IndexedAudioSource source) => source.tag as Song;
+  Song _song(IndexedAudioSource source) => _edits[source] ?? source.tag as Song;
 
   /// What the notification and lock screen show for [song].
   static MediaItem _toMediaItem(Song song) => MediaItem(
@@ -503,6 +646,15 @@ double fadeVolume(Duration position, Duration? duration, Duration fade) {
       : (duration - position).inMilliseconds / fadeMs;
   return min(fadeIn, fadeOut).clamp(0.0, 1.0);
 }
+
+/// Whether the next song should start fading in at [position]: [fade]
+/// before the end, in songs long enough to fade in and out.
+bool startsCrossfade(Duration position, Duration? duration, Duration fade) =>
+    fade > Duration.zero &&
+    duration != null &&
+    duration > fade * 2 &&
+    duration - position <= fade &&
+    position > fade;
 
 /// Whether pressing Previous at [position] restarts the current song.
 bool restartsOnPrevious(Duration position) =>

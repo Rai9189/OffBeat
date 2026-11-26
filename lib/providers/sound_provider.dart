@@ -135,7 +135,11 @@ class SoundNotifier extends Notifier<SoundSettings> {
     for (final (band, level) in effectiveBands(state, eq).indexed) {
       await setBandLevel(band, level > eq.minLevel ? level - 1 : level + 1);
     }
+    _applied = null;
     await _apply(eq);
+    // Always on: "off" is flat bands, which sound the same, because
+    // switching the effect itself clicks.
+    await setEqualizerEnabled(true);
   }
 
   Future<void> setEqualizer(bool enabled) =>
@@ -153,26 +157,61 @@ class SoundNotifier extends Notifier<SoundSettings> {
 
   Future<void> setBass(int strength) => _change(state.copyWith(bass: strength));
 
+  /// Flat bands and no bass boost.
+  Future<void> reset() => _change(
+    state.copyWith(
+      bands: List.filled(state.bands.length, 0),
+      bass: 0,
+      preset: () => null,
+    ),
+  );
+
   EqualizerInfo? get _equalizer => ref.read(soundEffectsProvider).value;
 
   /// Shows [next] at once, puts it on the player, then saves it.
   Future<void> _change(SoundSettings next) async {
-    final switching = _isOn(next) != _isOn(state);
     state = next;
-    // Only switch it off and on again when that changes: it clicks.
-    if (_equalizer case final eq?) await _apply(eq, switching: switching);
+    if (_equalizer case final eq?) await _apply(eq);
     await ref
         .read(settingsRepositoryProvider)
         .setSoundEffects(jsonEncode(next.toJson()));
   }
 
-  Future<void> _apply(EqualizerInfo eq, {bool switching = true}) async {
-    for (final (band, level) in effectiveBands(state, eq).indexed) {
-      await setBandLevel(band, level);
+  /// The band levels last put on the equalizer.
+  List<int>? _applied;
+
+  /// Puts the current settings on [eq]. A big jump (switching on or off, a
+  /// preset) is eased in over about 100 ms: a sudden one clicks.
+  Future<void> _apply(EqualizerInfo eq) async {
+    final target = effectiveBands(state, eq);
+    // Unknown (a new session, after the nudge in applyAll): set every band.
+    final known = _applied;
+    final from = known != null && known.length == target.length ? known : null;
+    _applied = target;
+    final steps = from == null ? 1 : rampSteps(from, target);
+    for (var step = 1; step <= steps; step++) {
+      for (final (band, level) in target.indexed) {
+        final start = from?[band];
+        if (start == level) continue;
+        await setBandLevel(
+          band,
+          start == null ? level : start + (level - start) * step ~/ steps,
+        );
+      }
+      if (step < steps) await Future<void>.delayed(_rampStep);
     }
-    if (switching) await setEqualizerEnabled(_isOn(state));
   }
 
-  /// Bass boost needs the equalizer on, even with the Equalizer switch off.
-  static bool _isOn(SoundSettings sound) => sound.equalizer || sound.bass > 0;
+  static const _rampStep = Duration(milliseconds: 16);
+}
+
+/// How many steps to move the bands from [from] to [to] in: one for small
+/// changes (dragging a slider), up to six for a jump of 3 dB or more.
+int rampSteps(List<int> from, List<int> to) {
+  var biggest = 0;
+  for (var i = 0; i < from.length; i++) {
+    final change = (to[i] - from[i]).abs();
+    if (change > biggest) biggest = change;
+  }
+  return biggest < 300 ? 1 : 6;
 }
