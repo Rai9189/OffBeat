@@ -36,7 +36,9 @@ void main() {
 
   test('falls back to the lyrics inside the song file', () async {
     final song = p.join(dir.path, 'tagged.mp3');
-    File(song).writeAsBytesSync(List.filled(500, 0));
+    // A bare MPEG frame header, so the tag writer sees a real MP3.
+    File(song)
+        .writeAsBytesSync([0xFF, 0xFB, 0x90, 0x64, ...List.filled(496, 0)]);
     writeTags(song, const SongTags(lyrics: 'Plain words'));
 
     final lyrics = await loadLyrics(song);

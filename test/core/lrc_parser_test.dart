@@ -2,6 +2,38 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/core/utils/lrc_parser.dart';
 
 void main() {
+  group('addTranslation', () {
+    test(
+      'pairs plain lyrics verse by verse and flags the verse that is off',
+      () {
+        const lyrics = 'A1\nA2\n\nB1\nB2';
+        expect(translationFit(lyrics, 'a1\na2\n\nb1'), [
+          (label: 'A1', lines: 2, translated: 2),
+          (label: 'B1', lines: 2, translated: 1),
+        ]);
+        expect(
+          addTranslation(lyrics, 'a1\na2\n\nb1\nb2'),
+          'A1\na1\nA2\na2\n\nB1\nb1\nB2\nb2',
+        );
+      },
+    );
+
+    test('gives synced lines their translation at the same time', () {
+      const lyrics =
+          '[ti:Song]\n[00:01.00]A1\n[00:01.00]old\n[00:02.00]\n'
+          '[00:03.00]A2';
+      expect(translationFit(lyrics, 'a1\n\na2'), [
+        (label: 'A1', lines: 2, translated: 2),
+      ]);
+      final lines = parseLrc(addTranslation(lyrics, 'a1\n\na2'));
+      expect(lines.map((l) => (l.text, l.translation)), [
+        ('A1', 'a1'),
+        ('', null),
+        ('A2', 'a2'),
+      ]);
+    });
+  });
+
   group('parseLrc', () {
     test('reads time tags and text, skipping info tags', () {
       final lines = parseLrc('''
@@ -55,5 +87,33 @@ void main() {
     expect(currentLyricIndex(lines, const Duration(seconds: 5)), 0);
     expect(currentLyricIndex(lines, const Duration(seconds: 15)), 1);
     expect(currentLyricIndex(lines, const Duration(minutes: 3)), 2);
+  });
+
+  test('a second line at the same time is the translation', () {
+    final lines = parseLrc(
+      '[00:12.00]夢の中で\n[00:12.00]di dalam mimpi\n[00:15.00]空を\n',
+    );
+    expect(lines, const [
+      LyricLine(Duration(seconds: 12), '夢の中で', translation: 'di dalam mimpi'),
+      LyricLine(Duration(seconds: 15), '空を'),
+    ]);
+  });
+
+  test('shiftLrc moves every time tag, never below zero', () {
+    expect(
+      shiftLrc('[00:00.30]a\n[01:02.50]b', const Duration(milliseconds: -500)),
+      '[00:00.00]a\n[01:02.00]b',
+    );
+    expect(
+      lrcTime(const Duration(minutes: 1, milliseconds: 2340)),
+      '[01:02.34]',
+    );
+  });
+
+  test('stripLrc keeps the words and drops info tags', () {
+    expect(stripLrc('[ar:Someone]\n[00:01.00]Hello\nPlain'), [
+      'Hello',
+      'Plain',
+    ]);
   });
 }

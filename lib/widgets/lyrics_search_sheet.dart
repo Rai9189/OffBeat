@@ -3,6 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import 'empty_state.dart';
+import 'glass.dart';
+import 'loading.dart';
+import 'sheet_search.dart';
 import '../core/utils/format_duration.dart';
 import '../screens/google_lyrics_screen.dart';
 import '../services/audio_permission.dart';
@@ -13,10 +17,8 @@ Future<String?> showLyricsSearch(
   BuildContext context,
   String query, {
   Duration? songDuration,
-}) => showModalBottomSheet<String>(
+}) => showGlassSheet<String>(
   context: context,
-  showDragHandle: true,
-  isScrollControlled: true,
   builder: (_) => SizedBox(
     height: MediaQuery.sizeOf(context).height * 0.85,
     child: _LyricsSearch(initialQuery: query, songDuration: songDuration),
@@ -72,39 +74,34 @@ class _LyricsSearchState extends State<_LyricsSearch> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: TextField(
-            controller: _query,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _search(),
-            decoration: InputDecoration(
-              hintText: 'Artist and title',
-              suffixIcon: IconButton(
-                tooltip: 'Search',
-                icon: const Icon(Icons.search_rounded),
-                onPressed: _search,
-              ),
-            ),
-          ),
-        ),
+        SheetSearchField(controller: _query, onSearch: _search),
         Expanded(
           child: FutureBuilder(
             future: _results,
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
+                return const _LyricsSkeleton();
               }
               if (snapshot.hasError) {
-                return _Message(
-                  "Couldn't search. Check your internet connection.\n"
-                  '${snapshot.error}',
+                // LRCLIB answers 503 now and then when it is busy.
+                return EmptyState(
+                  icon: Icons.wifi_off_outlined,
+                  title: "Couldn't search",
+                  hint:
+                      'Check your internet connection, or try again '
+                      'in a moment.',
+                  action: FilledButton.tonal(
+                    onPressed: _search,
+                    child: const Text('Try again'),
+                  ),
                 );
               }
               final results = snapshot.data!;
               if (results.isEmpty) {
-                return const _Message(
-                  'No lyrics found. Try other words or Google.',
+                return const EmptyState(
+                  icon: Icons.lyrics_outlined,
+                  title: 'No lyrics found',
+                  hint: 'Try other words, or look on Google.',
                 );
               }
               return ListView.builder(
@@ -128,12 +125,16 @@ class _LyricsSearchState extends State<_LyricsSearch> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: Wrap(
-                      spacing: 4,
+                    trailing: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
+                        _Badge(
+                          result.synced ? 'Synced' : 'Plain',
+                          strong: result.synced,
+                        ),
                         if (_sameLength(result.duration))
-                          const _Badge('Same length'),
-                        _Badge(result.synced ? 'Synced' : 'Plain'),
+                          const _Badge('Same length', check: true),
                       ],
                     ),
                     onTap: () => Navigator.of(context).pop(result.lyrics),
@@ -143,48 +144,81 @@ class _LyricsSearchState extends State<_LyricsSearch> {
             },
           ),
         ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: OutlinedButton.icon(
-              onPressed: _openGoogle,
-              icon: const Icon(Icons.travel_explore_rounded),
-              label: const Text('Not here? Search Google'),
-            ),
+        GooglePill(label: 'Google', onPressed: _openGoogle),
+      ],
+    );
+  }
+}
+
+/// "Synced" in the accent with a dot, "Same length" with a tick, "Plain"
+/// quiet: the best match stands out.
+class _Badge extends StatelessWidget {
+  const _Badge(this.text, {this.strong = false, this.check = false});
+
+  final String text;
+  final bool strong, check;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final color = strong || check ? colors.primary : colors.onSurfaceVariant;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (strong)
+          Container(
+            width: 6,
+            height: 6,
+            margin: const EdgeInsets.only(right: 4),
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
+        if (check)
+          Padding(
+            padding: const EdgeInsets.only(right: 2),
+            child: Icon(Icons.check_rounded, size: 14, color: color),
+          ),
+        Text(
+          text,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color),
         ),
       ],
     );
   }
 }
 
-class _Badge extends StatelessWidget {
-  const _Badge(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-    decoration: BoxDecoration(
-      color: context.colors.surfaceContainer,
-      borderRadius: BorderRadius.circular(Radii.small),
-    ),
-    child: Text(text, style: Theme.of(context).textTheme.labelSmall),
-  );
-}
-
-class _Message extends StatelessWidget {
-  const _Message(this.text);
-
-  final String text;
+/// Grey title and detail lines where the results will appear.
+class _LyricsSkeleton extends StatelessWidget {
+  const _LyricsSkeleton();
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Text(text, textAlign: TextAlign.center),
+  Widget build(BuildContext context) => ListView.builder(
+    physics: const NeverScrollableScrollPhysics(),
+    itemCount: 8,
+    itemBuilder: (_, index) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Uneven widths, so it reads as text, not a table.
+                FractionallySizedBox(
+                  widthFactor: const [0.6, 0.45, 0.7, 0.5][index % 4],
+                  child: const Skeleton(height: 14),
+                ),
+                const SizedBox(height: 6),
+                FractionallySizedBox(
+                  widthFactor: const [0.8, 0.65, 0.55, 0.75][index % 4],
+                  child: const Skeleton(height: 10),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          const Skeleton(width: 44, height: 10),
+        ],
+      ),
     ),
   );
 }

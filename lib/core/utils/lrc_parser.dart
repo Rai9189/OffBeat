@@ -1,20 +1,29 @@
+import 'dart:convert';
+import 'dart:math';
+
 /// One line of synced lyrics.
 class LyricLine {
-  const LyricLine(this.time, this.text);
+  const LyricLine(this.time, this.text, {this.translation});
 
   /// When the line starts.
   final Duration time;
   final String text;
 
+  /// The line in another language, shown smaller under it.
+  final String? translation;
+
   @override
   bool operator ==(Object other) =>
-      other is LyricLine && other.time == time && other.text == text;
+      other is LyricLine &&
+      other.time == time &&
+      other.text == text &&
+      other.translation == translation;
 
   @override
-  int get hashCode => Object.hash(time, text);
+  int get hashCode => Object.hash(time, text, translation);
 
   @override
-  String toString() => 'LyricLine($time, $text)';
+  String toString() => 'LyricLine($time, $text, $translation)';
 }
 
 final _timeTag = RegExp(r'\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]');
@@ -28,10 +37,14 @@ final _offsetTag = RegExp(
 /// - A line may have several time tags (`[00:10.00][01:10.00]Chorus`).
 /// - Info tags such as `[ar:Artist]` are ignored.
 /// - `[offset:+500]` shifts every line (milliseconds; positive = earlier).
+/// - A second line with the same time as an earlier one is that line's
+///   translation, as many lyric sites write them.
 ///
 /// Returns the lines sorted by time; empty when the file has no time tags.
 List<LyricLine> parseLrc(String content) {
   final lines = <LyricLine>[];
+  // Where each time's line is, to attach a translation to it.
+  final at = <Duration, int>{};
   var offset = Duration.zero;
 
   for (final raw in content.split(RegExp(r'\r?\n'))) {
@@ -54,7 +67,16 @@ List<LyricLine> parseLrc(String content) {
 
     final text = rest.trim();
     for (final time in tags) {
-      lines.add(LyricLine(time, text));
+      final first = at[time];
+      if (first != null &&
+          lines[first].translation == null &&
+          lines[first].text.isNotEmpty &&
+          text.isNotEmpty) {
+        lines[first] = LyricLine(time, lines[first].text, translation: text);
+      } else {
+        at.putIfAbsent(time, () => lines.length);
+        lines.add(LyricLine(time, text));
+      }
     }
   }
 
@@ -65,6 +87,7 @@ List<LyricLine> parseLrc(String content) {
       LyricLine(
         line.time - offset < Duration.zero ? Duration.zero : line.time - offset,
         line.text,
+        translation: line.translation,
       ),
   ];
 }
@@ -88,4 +111,131 @@ int currentLyricIndex(List<LyricLine> lines, Duration position) {
     index = i;
   }
   return index;
+}
+
+/// `[01:23.45]` for [time], as LRC files write it.
+String lrcTime(Duration time) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final hundredths = time.inMilliseconds % 1000 ~/ 10;
+  return '[${two(time.inMinutes)}:${two(time.inSeconds % 60)}.${two(hundredths)}]';
+}
+
+/// [content] with every time tag moved by [by] (negative = earlier, never
+/// before zero). Lines without a time tag stay as they are.
+String shiftLrc(String content, Duration by) =>
+    content.replaceAllMapped(_timeTag, (match) {
+      final time = _toDuration(match) + by;
+      return lrcTime(time < Duration.zero ? Duration.zero : time);
+    });
+
+/// Lyrics without their time tags, one line per row; info tags dropped.
+List<String> stripLrc(String content) => [
+  for (final raw in const LineSplitter().convert(content))
+    if (!_infoTag.hasMatch(raw.trim())) raw.replaceAll(_timeTag, '').trim(),
+];
+
+final _infoTag = RegExp(r'^\[[a-zA-Z#]+:.*\]$');
+
+/// The non-empty lines of [text], in verses split by blank lines.
+List<List<String>> lyricVerses(String text) {
+  final verses = <List<String>>[[]];
+  for (final raw in const LineSplitter().convert(text)) {
+    final line = raw.trim();
+    if (line.isNotEmpty) {
+      verses.last.add(line);
+    } else if (verses.last.isNotEmpty) {
+      verses.add([]);
+    }
+  }
+  if (verses.last.isEmpty) verses.removeLast();
+  return verses;
+}
+
+/// A timed LRC row: its time tags and its words.
+final _timedRow = RegExp(r'^((?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+)(.*)$');
+
+/// Calls [line] for each synced row a translation goes with (time tags,
+/// words) and [other] for every other row. A row repeating an earlier time
+/// is already a translation; it goes to [old].
+void _eachLrcRow(
+  String lyrics, {
+  required void Function(String raw, String tags, String words) line,
+  void Function(String raw)? other,
+  void Function(String raw)? old,
+}) {
+  final seen = <String>{};
+  for (final raw in const LineSplitter().convert(lyrics)) {
+    final match = _timedRow.firstMatch(raw.trim());
+    final words = match?[2]!.trim() ?? '';
+    if (match == null || words.isEmpty) {
+      other?.call(raw);
+    } else if (seen.add(match[1]!)) {
+      line(raw, match[1]!, words);
+    } else {
+      old?.call(raw);
+    }
+  }
+}
+
+/// The lyric lines a translation pairs with, verse by verse. Synced lyrics
+/// are one verse: LRC doesn't mark where verses end.
+List<List<String>> _toTranslate(String lyrics) {
+  if (parseLrc(lyrics).isEmpty) return lyricVerses(lyrics);
+  final lines = <String>[];
+  _eachLrcRow(lyrics, line: (_, _, words) => lines.add(words));
+  return [lines];
+}
+
+List<List<String>> _translationVerses(String lyrics, String translation) {
+  final verses = lyricVerses(translation);
+  return parseLrc(lyrics).isEmpty ? verses : [verses.expand((v) => v).toList()];
+}
+
+/// How [translation] lines up with [lyrics], verse by verse: the verse's
+/// first line and how many lines each side has. Extra translation verses
+/// come last, with an empty label.
+List<({String label, int lines, int translated})> translationFit(
+  String lyrics,
+  String translation,
+) {
+  final ours = _toTranslate(lyrics);
+  final theirs = _translationVerses(lyrics, translation);
+  return [
+    for (var i = 0; i < max(ours.length, theirs.length); i++)
+      (
+        label: i < ours.length && ours[i].isNotEmpty ? ours[i].first : '',
+        lines: i < ours.length ? ours[i].length : 0,
+        translated: i < theirs.length ? theirs[i].length : 0,
+      ),
+  ];
+}
+
+/// [lyrics] with each line followed by its line of [translation]. Plain
+/// lyrics come out alternating, verse by verse; synced ones get each
+/// translation at its line's time, replacing any translation they had.
+/// Only for a [translation] whose [translationFit] matches everywhere.
+String addTranslation(String lyrics, String translation) {
+  final theirs = _translationVerses(lyrics, translation);
+  if (parseLrc(lyrics).isEmpty) {
+    final ours = lyricVerses(lyrics);
+    return [
+      for (var v = 0; v < ours.length; v++)
+        [
+          for (var i = 0; i < ours[v].length; i++) ...[
+            ours[v][i],
+            theirs[v][i],
+          ],
+        ].join('\n'),
+    ].join('\n\n');
+  }
+  final out = <String>[];
+  var next = 0;
+  _eachLrcRow(
+    lyrics,
+    line: (raw, tags, _) => out
+      ..add(raw)
+      ..add('$tags${theirs.single[next++]}'),
+    other: out.add,
+  );
+  return out.join('\n');
 }

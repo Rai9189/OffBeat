@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../widgets/toast.dart';
+
 /// Google search inside the app (Android): select and copy the lyrics, then
 /// "Use copied lyrics" returns the copied text.
 class GoogleLyricsScreen extends StatefulWidget {
@@ -33,9 +35,7 @@ class _GoogleLyricsScreenState extends State<GoogleLyricsScreen> {
     if (!mounted) return;
     if (text == null || text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Nothing copied yet. Select the lyrics and tap Copy.'),
-        ),
+        toast('Nothing copied yet. Select the lyrics and tap Copy.'),
       );
       return;
     }
@@ -73,7 +73,7 @@ class _GoogleLyricsScreenState extends State<GoogleLyricsScreen> {
                 width: double.infinity,
                 child: FilledButton.icon(
                   onPressed: _useCopied,
-                  icon: const Icon(Icons.content_paste_rounded),
+                  icon: const Icon(Icons.content_paste_outlined),
                   label: const Text('Use copied lyrics'),
                 ),
               ),

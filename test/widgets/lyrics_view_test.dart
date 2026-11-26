@@ -1,0 +1,111 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:offbeat/providers/database_provider.dart';
+import 'package:offbeat/providers/player_provider.dart';
+import 'package:offbeat/services/lyrics_loader.dart';
+import 'package:offbeat/services/storage/database.dart';
+import 'package:offbeat/widgets/lyrics_view.dart';
+
+Future<AppDatabase> pumpLyrics(
+  WidgetTester tester,
+  String lrc, {
+  String? songPath,
+}) async {
+  final db = AppDatabase(NativeDatabase.memory());
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        positionProvider.overrideWith((ref) => Stream.value(Duration.zero)),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          body: LyricsView(lyrics: Lyrics(lrc), songPath: songPath),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return db;
+}
+
+/// Taps the [label] button above the lyrics.
+Future<void> choose(WidgetTester tester, String label) async {
+  await tester.tap(find.text(label));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('Japanese lyrics switch to romaji, then both', (tester) async {
+    final db = await pumpLyrics(tester, '[00:00.00]ありがとう\n[00:05.00]さようなら');
+    expect(find.text('ありがとう'), findsOneWidget);
+
+    await choose(tester, 'A');
+    expect(find.text('arigatou'), findsOneWidget);
+    expect(find.text('ありがとう'), findsNothing);
+
+    await choose(tester, 'あA');
+    expect(find.text('ありがとう'), findsOneWidget);
+    expect(find.text('arigatou'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+  });
+
+  testWidgets('no script button for lyrics already in Latin letters', (
+    tester,
+  ) async {
+    final db = await pumpLyrics(tester, '[00:00.00]Hello\n[00:05.00]Goodbye');
+    expect(find.text('あ'), findsNothing);
+    expect(find.text('文A'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+  });
+
+  testWidgets('a translation shows under its line until 文A hides it', (
+    tester,
+  ) async {
+    final db = await pumpLyrics(
+      tester,
+      '[00:00.00]Hello\n[00:00.00]Halo\n[00:05.00]Goodbye',
+    );
+    expect(find.text('Hello'), findsOneWidget);
+    expect(find.text('Halo'), findsOneWidget);
+
+    await choose(tester, '文A');
+    expect(find.text('Halo'), findsNothing);
+    expect(find.text('Hello'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+  });
+
+  testWidgets('a kanji fixed by hand reads that way in the romaji', (
+    tester,
+  ) async {
+    final db = await pumpLyrics(
+      tester,
+      '[00:00.00]剣だ\n[00:05.00]さようなら',
+      songPath: '/music/song.mp3',
+    );
+
+    await tester.longPress(find.text('剣だ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fix romaji'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, '剣'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'tsurugi');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    // Saving turns romaji on, so the fix shows.
+    expect(find.textContaining('tsurugi'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+  });
+}
