@@ -7,6 +7,7 @@ import '../core/layout.dart';
 import '../core/theme.dart';
 import '../core/utils/song_filter.dart';
 import '../models/song.dart';
+import '../providers/database_provider.dart';
 import '../providers/player_provider.dart';
 import 'glass.dart';
 import 'letter_scroller.dart';
@@ -52,7 +53,12 @@ class SongList extends ConsumerStatefulWidget {
     this.sort,
     this.onSort,
     this.appBarActions = const [],
+    this.from,
   });
+
+  /// Where songs played from this list come from, for Now Playing; the
+  /// [title] when not given.
+  final String? from;
 
   /// Buttons in the top bar, right of the title.
   final List<Widget> appBarActions;
@@ -228,6 +234,10 @@ class _SongListState extends ConsumerState<SongList> {
 
     // A wide window lists songs as a table, like desktop music apps.
     final table = context.isWideLayout;
+    // An empty column reads like a broken one: Plays shows once played.
+    final showPlays = songs.any((song) => song.playCount > 0);
+    // Downloads often have no album: the column shows once a third have one.
+    final showAlbum = showAlbumColumn(songs);
     Widget list = CustomScrollView(
       controller: _scroll,
       slivers: [
@@ -272,6 +282,7 @@ class _SongListState extends ConsumerState<SongList> {
           SliverToBoxAdapter(
             child: PlayAllBar(
               songs: songs,
+              from: widget.from ?? widget.title,
               title: widget.countLabel,
               scanning: widget.scanning,
               actions: [
@@ -286,7 +297,12 @@ class _SongListState extends ConsumerState<SongList> {
           ),
         if (table && songs.isNotEmpty)
           SliverToBoxAdapter(
-            child: _TableHeader(sort: widget.sort, onSort: widget.onSort),
+            child: SongTableHeader(
+              sort: widget.sort,
+              onSort: widget.onSort,
+              showPlays: showPlays,
+              showAlbum: showAlbum,
+            ),
           ),
         if (songs.isEmpty && widget.empty != null)
           SliverFillRemaining(hasScrollBody: false, child: widget.empty)
@@ -298,7 +314,11 @@ class _SongListState extends ConsumerState<SongList> {
             prototypeItem: songs.isEmpty
                 ? const SizedBox.shrink()
                 : table
-                ? SongTableRow(song: songs.first)
+                ? SongTableRow(
+                    song: songs.first,
+                    showPlays: showPlays,
+                    showAlbum: showAlbum,
+                  )
                 : SongTile(song: songs.first),
             delegate: SliverChildBuilderDelegate(childCount: songs.length, (
               context,
@@ -323,9 +343,21 @@ class _SongListState extends ConsumerState<SongList> {
                           isPlaying: isPlaying,
                           onTap: _selecting
                               ? () => _toggle(song)
-                              : () => playSongs(context, ref, songs, index),
+                              : () => playSongs(
+                                  context,
+                                  ref,
+                                  songs,
+                                  index,
+                                  from: widget.from ?? widget.title,
+                                ),
                           onLongPress: () => _toggle(song),
                           trailing: trailing,
+                          showPlays: showPlays,
+                          showAlbum: showAlbum,
+                          trailingOnHover: !_selecting,
+                          onFavorite: () => ref
+                              .read(songRepositoryProvider)
+                              .setFavorite(song.path, !song.isFavorite),
                         )
                       : SongTile(
                           song: song,
@@ -334,7 +366,13 @@ class _SongListState extends ConsumerState<SongList> {
                           isPlaying: isPlaying,
                           onTap: _selecting
                               ? () => _toggle(song)
-                              : () => playSongs(context, ref, songs, index),
+                              : () => playSongs(
+                                  context,
+                                  ref,
+                                  songs,
+                                  index,
+                                  from: widget.from ?? widget.title,
+                                ),
                           onLongPress: () => _toggle(song),
                           checked: _selecting ? selected : null,
                           trailing: trailing,
@@ -421,9 +459,13 @@ class PlayAllBar extends ConsumerWidget {
     this.title,
     this.scanning = false,
     this.actions = const [],
+    this.from,
   });
 
   final List<Song> songs;
+
+  /// Where these songs come from, for Now Playing.
+  final String? from;
 
   /// The song count; "128 songs" by default.
   final String? title;
@@ -438,6 +480,9 @@ class PlayAllBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final count =
         title ?? '${songs.length} ${songs.length == 1 ? 'song' : 'songs'}';
+    // Laptop: the buttons lead the row, left of the count, instead of
+    // floating centered above the table.
+    final wide = context.isWideLayout;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -449,6 +494,17 @@ class PlayAllBar extends ConsumerWidget {
               children: [
                 // Takes all the room left of the buttons, so they stay at
                 // the right edge.
+                if (wide) ...[
+                  SizedBox(
+                    width: 320,
+                    child: PlayShuffleButtons(
+                      songs: songs,
+                      from: from,
+                      alignStart: true,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                ],
                 Expanded(
                   child: Row(
                     children: [
@@ -483,8 +539,10 @@ class PlayAllBar extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 4),
-          PlayShuffleButtons(songs: songs),
+          if (!wide) ...[
+            const SizedBox(height: 4),
+            PlayShuffleButtons(songs: songs, from: from),
+          ],
         ],
       ),
     );
@@ -494,42 +552,72 @@ class PlayAllBar extends ConsumerWidget {
 /// Play and Shuffle as two quiet pills of the same size, the accent only on
 /// their icon and label, and never wider than they need to be.
 class PlayShuffleButtons extends ConsumerWidget {
-  const PlayShuffleButtons({super.key, required this.songs});
+  const PlayShuffleButtons({
+    super.key,
+    required this.songs,
+    this.from,
+    this.alignStart = false,
+  });
 
   final List<Song> songs;
 
+  /// Lined up on the left (laptop headers and bars) instead of centered.
+  final bool alignStart;
+
+  /// Where these songs come from, for Now Playing.
+  final String? from;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    Widget pill(IconData icon, String label, VoidCallback onPressed) =>
-        Flexible(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 180),
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(44),
-                backgroundColor: context.colors.surfaceContainerHigh,
-                foregroundColor: context.colors.primary,
+    // Play in the accent and Shuffle outlined: both stand out on any page
+    // color, including a cover-colored header.
+    Widget pill(
+      IconData icon,
+      String label,
+      VoidCallback onPressed, {
+      bool main = false,
+    }) => Flexible(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 180),
+        child: main
+            ? FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(44),
+                  backgroundColor: context.colors.primary,
+                  foregroundColor: context.colors.onPrimary,
+                ),
+                onPressed: songs.isEmpty ? null : onPressed,
+                icon: Icon(icon),
+                label: Text(label),
+              )
+            : OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(44),
+                  foregroundColor: context.colors.onSurface,
+                  side: BorderSide(
+                    color: context.colors.onSurface.withValues(alpha: 0.35),
+                  ),
+                ),
+                onPressed: songs.isEmpty ? null : onPressed,
+                icon: Icon(icon),
+                label: Text(label),
               ),
-              onPressed: songs.isEmpty ? null : onPressed,
-              icon: Icon(icon),
-              label: Text(label),
-            ),
-          ),
-        );
+      ),
+    );
     return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisAlignment: alignStart
+          ? MainAxisAlignment.start
+          : MainAxisAlignment.center,
       children: [
-        pill(
-          Icons.play_arrow_rounded,
-          'Play',
-          () => ref.read(audioHandlerProvider).playAll(songs),
-        ),
+        pill(Icons.play_arrow_rounded, 'Play', () {
+          ref.read(playingFromProvider.notifier).set(from);
+          ref.read(audioHandlerProvider).playAll(songs);
+        }, main: true),
         const SizedBox(width: 12),
-        pill(
-          Icons.shuffle_rounded,
-          'Shuffle',
-          () => ref.read(audioHandlerProvider).shuffleAll(songs),
-        ),
+        pill(Icons.shuffle_rounded, 'Shuffle', () {
+          ref.read(playingFromProvider.notifier).set(from);
+          ref.read(audioHandlerProvider).shuffleAll(songs);
+        }),
       ],
     );
   }
@@ -679,15 +767,23 @@ class _SelectionActions extends ConsumerWidget {
   }
 }
 
+/// Whether a table of [songs] should have an Album column: when at least
+/// a third of them have an album.
+bool showAlbumColumn(List<Song> songs) =>
+    songs.where((s) => s.album?.trim().isNotEmpty ?? false).length * 3 >=
+    songs.length;
+
 /// Plays [songs] as the queue from [index]; shows a snackbar when the file
 /// can't be played.
 Future<void> playSongs(
   BuildContext context,
   WidgetRef ref,
   List<Song> songs,
-  int index,
-) async {
+  int index, {
+  String? from,
+}) async {
   final messenger = ScaffoldMessenger.of(context);
+  ref.read(playingFromProvider.notifier).set(from);
   try {
     await ref.read(audioHandlerProvider).playQueue(songs, index);
   } on PlayerException {
@@ -715,11 +811,25 @@ class SongRightClick extends ConsumerWidget {
 
 /// The column titles above the laptop table; a click orders the list by
 /// that column, a second click reverses it.
-class _TableHeader extends StatelessWidget {
-  const _TableHeader({required this.sort, required this.onSort});
+/// The laptop table's column names; a click on one sorts by it.
+class SongTableHeader extends StatelessWidget {
+  const SongTableHeader({
+    super.key,
+    required this.sort,
+    required this.onSort,
+    this.showPlays = true,
+    this.showAlbum = true,
+    this.trailingWidth = 48,
+  });
 
   final SortOptions? sort;
   final ValueChanged<SongSort>? onSort;
+  final bool showPlays;
+  final bool showAlbum;
+
+  /// Room the rows keep after the heart: the ⋮ button (and a drag handle
+  /// in a playlist).
+  final double trailingWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -727,32 +837,46 @@ class _TableHeader extends StatelessWidget {
     Widget column(
       String label,
       SongSort? by, {
-      TextAlign align = TextAlign.left,
+      // Names sit in the middle of their columns, over the values.
+      TextAlign align = TextAlign.center,
     }) {
       final sorted = by != null && sort?.by == by;
+      // Small capitals, spaced: quieter than the songs under them.
       final text = Text(
-        sorted ? '$label ${sort!.reversed ? '▼' : '▲'}' : label,
+        sorted
+            ? '${label.toUpperCase()} ${sort!.reversed ? '▼' : '▲'}'
+            : label.toUpperCase(),
         textAlign: align,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.labelMedium
-            ?.copyWith(color: sorted ? context.colors.onSurface : muted),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: sorted ? context.colors.primary : muted,
+          letterSpacing: 1.1,
+          fontWeight: FontWeight.w700,
+        ),
       );
       final onSort = this.onSort;
       return by == null || onSort == null
           ? text
-          : InkWell(
-              borderRadius: BorderRadius.circular(Radii.small),
-              onTap: () => onSort(by),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: text,
+          // Says what a click does: these headers sort the list.
+          : Tooltip(
+              message: sorted
+                  ? 'Reverse the order'
+                  : 'Sort by ${by.label.toLowerCase()}',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(Radii.small),
+                onTap: () => onSort(by),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: text,
+                ),
               ),
             );
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
+      // Lined up with the rows' rounded bands (8 + 8 on each side).
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(color: context.colors.surfaceContainer),
@@ -760,25 +884,32 @@ class _TableHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          SizedBox(
-            width: SongTableColumns.number,
-            child: column('#', null, align: TextAlign.right),
-          ),
+          SizedBox(width: SongTableColumns.number, child: column('#', null)),
           // Under the cover and the gaps beside it.
           const SizedBox(width: 16 + 40 + 12),
           Expanded(flex: 5, child: column('Title', SongSort.title)),
           const SizedBox(width: 16),
-          Expanded(flex: 3, child: column('Album', SongSort.album)),
+          Expanded(flex: 3, child: column('Artist', SongSort.artist)),
+          if (showAlbum) ...[
+            const SizedBox(width: 16),
+            Expanded(flex: 3, child: column('Album', SongSort.album)),
+          ],
+          const SizedBox(width: 16),
           SizedBox(
-            width: SongTableColumns.plays,
-            child: column('Plays', SongSort.playCount, align: TextAlign.right),
+            width: SongTableColumns.added,
+            child: column('Added', SongSort.added),
           ),
+          if (showPlays)
+            SizedBox(
+              width: SongTableColumns.plays,
+              child: column('Plays', SongSort.playCount),
+            ),
           SizedBox(
             width: SongTableColumns.time,
-            child: column('Time', SongSort.duration, align: TextAlign.right),
+            child: column('Time', SongSort.duration),
           ),
           // Under the heart and the ⋮ button.
-          const SizedBox(width: SongTableColumns.heart + 48),
+          SizedBox(width: SongTableColumns.heart + trailingWidth),
         ],
       ),
     );

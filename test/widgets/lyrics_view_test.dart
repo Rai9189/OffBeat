@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/providers/database_provider.dart';
@@ -38,6 +39,16 @@ Future<void> choose(WidgetTester tester, String label) async {
 }
 
 void main() {
+  // No reading dictionary in tests (Kuromoji on Android, Windows' analyzer
+  // on Windows): kana-only lines still get their romaji.
+  setUp(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('offbeat/japanese'),
+          (_) async => null,
+        ),
+  );
+
   testWidgets('Japanese lyrics switch to romaji, then both', (tester) async {
     final db = await pumpLyrics(tester, '[00:00.00]ありがとう\n[00:05.00]さようなら');
     expect(find.text('ありがとう'), findsOneWidget);

@@ -689,28 +689,65 @@ class ReplayCard extends ConsumerWidget {
                 moving: false,
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Replay', style: text.labelLarge),
-                  Text(replay.label, style: text.titleLarge),
-                  const SizedBox(height: 8),
-                  Text(
-                    hours > 0 ? '${hours}h ${minutes}m' : '${minutes}m',
-                    style: text.headlineSmall?.copyWith(
-                      color: context.colors.primary,
-                    ),
+            // Wide cards (a laptop) show the month's top songs beside the
+            // numbers, and who topped it, so the card isn't a lone figure.
+            LayoutBuilder(
+              builder: (context, box) {
+                final roomy = box.maxWidth > 420;
+                final covers = [
+                  for (final (song, _) in replay.topSongs.take(3)) song,
+                ];
+                return Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Replay', style: text.labelLarge),
+                            Text(replay.label, style: text.titleLarge),
+                            const SizedBox(height: 8),
+                            Text(
+                              hours > 0
+                                  ? '${hours}h ${minutes}m'
+                                  : '${minutes}m',
+                              style: text.headlineSmall?.copyWith(
+                                color: context.colors.primary,
+                              ),
+                            ),
+                            Text(
+                              [
+                                '${replay.songCount} songs',
+                                if (roomy && replay.topArtist != null)
+                                  'Top: ${replay.topArtist!.$1}',
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.bodyMedium?.copyWith(
+                                color: context.colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (roomy)
+                        for (final (i, song) in covers.indexed)
+                          Padding(
+                            padding: EdgeInsets.only(left: i == 0 ? 12 : 8),
+                            child: CoverArt(
+                              coverPath: song.coverPath,
+                              title: song.title,
+                              artist: song.artist,
+                              size: 96,
+                              borderRadius: Radii.medium,
+                            ),
+                          ),
+                    ],
                   ),
-                  Text(
-                    '${replay.songCount} songs',
-                    style: text.bodyMedium?.copyWith(
-                      color: context.colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           ],
         ),

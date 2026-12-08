@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../models/playlist.dart';
 import '../providers/database_provider.dart';
+import '../providers/restore_provider.dart';
 import '../providers/playlist_provider.dart';
 import '../services/playlist_transfer.dart';
 import '../widgets/cover_art.dart';
@@ -95,54 +96,60 @@ class PlaylistsScreen extends ConsumerWidget {
 }
 
 /// Saves all playlists to a JSON file, e.g. to copy them to the laptop.
-Future<void> exportPlaylists(BuildContext context, WidgetRef ref) async {
+/// With [everything], also favorites, plays, hidden songs, romaji fixes
+/// and settings: a full backup.
+Future<void> exportPlaylists(
+  BuildContext context,
+  WidgetRef ref, {
+  bool everything = false,
+}) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
-    final json = await PlaylistTransfer(ref.read(playlistRepositoryProvider))
-        .exportJson();
+    final json = await PlaylistTransfer(ref.read(databaseProvider))
+        .exportJson(everything: everything);
+    final today = DateTime.now().toIso8601String().substring(0, 10);
     final saved = await FilePicker.saveFile(
-      dialogTitle: 'Export playlists',
-      fileName: 'offbeat-playlists.json',
+      dialogTitle: everything ? 'Back up everything' : 'Export playlists',
+      fileName: everything
+          ? 'offbeat-backup-$today.json'
+          : 'offbeat-playlists.json',
       bytes: Uint8List.fromList(utf8.encode(json)),
       mimeType: 'application/json',
       type: FileType.custom,
       allowedExtensions: const ['json'],
     );
-    if (saved != null) _show(messenger, 'Playlists exported');
+    if (saved != null) {
+      _show(messenger, everything ? 'Backup saved' : 'Playlists exported');
+    }
   } catch (error) {
     _show(messenger, 'Export failed: $error');
   }
 }
 
-/// Reads a playlist file made by "Export playlists" on another device.
+/// Reads a backup or playlist file made by OffBeat, here or elsewhere.
+/// Only adds: nothing already here is removed.
 Future<void> importPlaylists(BuildContext context, WidgetRef ref) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     final files = await FilePicker.pickFiles(
-      dialogTitle: 'Import playlists',
+      dialogTitle: 'Restore from file',
       type: FileType.custom,
       allowedExtensions: const ['json'],
     );
     if (files.isEmpty) return;
 
     final json = await files.first.xFile.readAsString();
-    final library = await ref.read(songRepositoryProvider).getAll();
-    final result = await PlaylistTransfer(ref.read(playlistRepositoryProvider))
-        .importJson(json, library);
-
-    _show(
-      messenger,
-      'Imported ${result.playlists} '
-      '${result.playlists == 1 ? 'playlist' : 'playlists'} '
-      '(${result.songs} songs'
-      '${result.missing > 0 ? ', ${result.missing} not found on this device' : ''})',
-    );
+    _show(messenger, restoreMessage(await restoreJson(ref, json)));
   } on FormatException catch (error) {
     _show(messenger, error.message);
   } catch (error) {
-    _show(messenger, 'Import failed: $error');
+    _show(messenger, 'Restore failed: $error');
   }
 }
+
+/// Merges a backup, playlist file or synced data into this device.
+Future<ImportResult> restoreJson(WidgetRef ref, String json) =>
+    ref.read(restorerProvider)(json);
 
 void _show(ScaffoldMessengerState messenger, String message) {
   messenger

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/services/romanizer.dart';
 
@@ -38,5 +39,27 @@ void main() {
     expect(applyFixes('未来へ', {'来': 'ku', '未来': 'mirai'}, true), 'みらいへ');
     expect(isKanji('剣'), isTrue);
     expect(isKanji('つ'), isFalse);
+  });
+
+  testWidgets('without a dictionary, lines the phone read use its readings', (
+    tester,
+  ) async {
+    // A computer with no Japanese dictionary.
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('offbeat/japanese'),
+      (_) async => null,
+    );
+    final ReadingStore store = (
+      get: (lines) async => {
+        '剣を握る': ['剣', 'ツルギ', 'を', 'オ', '握る', 'ニギル'],
+      },
+      put: (_) async {},
+    );
+
+    final roman = await romanize(['剣を握る', '空へ'], store: store);
+
+    expect(roman.first, 'tsurugi o nigiru');
+    // A line the phone never read: its kana still read, kanji stay.
+    expect(roman.last, contains('空'));
   });
 }

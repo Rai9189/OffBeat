@@ -34,6 +34,7 @@ class AlbumScreen extends ConsumerWidget {
       body: (scroll) => SongList(
         controller: scroll,
         songs: album.songs,
+        from: album.name,
         showPlayAll: false,
         numbered: true,
         header: CollectionHeader(
@@ -83,6 +84,7 @@ class ArtistScreen extends ConsumerWidget {
       body: (scroll) => SongList(
         controller: scroll,
         songs: artist.songs,
+        from: artist.name,
         showPlayAll: false,
         header: Column(
           children: [

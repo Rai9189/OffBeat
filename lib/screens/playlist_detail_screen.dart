@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/layout.dart';
 import '../core/theme.dart';
 import '../models/song.dart';
 import '../providers/database_provider.dart';
@@ -45,6 +46,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
       if (next.hasValue) setState(() => _songs = next.value);
     });
     final songs = _songs ?? ref.watch(playlistSongsProvider(_id)).value ?? [];
+    final wide = context.isWideLayout;
+    final showPlays = songs.any((song) => song.playCount > 0);
+    final showAlbum = showAlbumColumn(songs);
     final currentSong = ref.watch(currentSongProvider).value;
     final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
 
@@ -90,7 +94,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
           ),
       ],
       bottom: MiniPlayer(
-        onTap: () => Navigator.of(context).push(NowPlayingScreen.route()),
+        onTap: () =>
+            Navigator.of(context)
+                .push(NowPlayingScreen.route(wide: context.isWideLayout)),
       ),
       body: (scroll) => songs.isEmpty
           ? ListView(
@@ -115,12 +121,41 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                 bottom: MediaQuery.paddingOf(context).bottom + 16,
               ),
               buildDefaultDragHandles: false,
-              header: header,
+              // On a laptop the songs are a table, like the Library's.
+              header: wide
+                  ? Column(
+                      children: [
+                        header,
+                        SongTableHeader(
+                          sort: null,
+                          onSort: null,
+                          showPlays: showPlays,
+                          showAlbum: showAlbum,
+                          trailingWidth: 96,
+                        ),
+                      ],
+                    )
+                  : header,
               itemCount: songs.length,
               onReorderItem: (oldIndex, newIndex) =>
                   _move(songs, oldIndex, newIndex),
               itemBuilder: (context, index) {
                 final song = songs[index];
+                void play() =>
+                    playSongs(context, ref, songs, index, from: playlist?.name);
+                final actions = Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SongMoreButton(song: song),
+                    ReorderableDragStartListener(
+                      index: index,
+                      child: const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Icon(Icons.drag_handle_rounded),
+                      ),
+                    ),
+                  ],
+                );
                 return Dismissible(
                   key: ValueKey(song.path),
                   direction: DismissDirection.endToStart,
@@ -133,25 +168,28 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                   onDismissed: (_) => _remove(songs, song),
                   child: SongRightClick(
                     song: song,
-                    child: SongTile(
-                      song: song,
-                      isCurrent: song == currentSong,
-                      isPlaying: isPlaying,
-                      onTap: () => playSongs(context, ref, songs, index),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SongMoreButton(song: song),
-                          ReorderableDragStartListener(
+                    child: wide
+                        ? SongTableRow(
+                            song: song,
                             index: index,
-                            child: const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: Icon(Icons.drag_handle_rounded),
-                            ),
+                            isCurrent: song == currentSong,
+                            isPlaying: isPlaying,
+                            showPlays: showPlays,
+                            showAlbum: showAlbum,
+                            onTap: play,
+                            onFavorite: () => ref
+                                .read(songRepositoryProvider)
+                                .setFavorite(song.path, !song.isFavorite),
+                            trailing: actions,
+                            trailingWidth: 96,
+                          )
+                        : SongTile(
+                            song: song,
+                            isCurrent: song == currentSong,
+                            isPlaying: isPlaying,
+                            onTap: play,
+                            trailing: actions,
                           ),
-                        ],
-                      ),
-                    ),
                   ),
                 );
               },

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart';
+
 import '../../models/repeat_mode.dart';
 import 'database.dart';
 
@@ -27,7 +29,6 @@ class SettingsRepository {
   static const _soundEffects = 'soundEffects';
   static const _librarySort = 'librarySort';
   static const _reduceBlur = 'reduceBlur';
-  static const _online = 'online';
   static const _lyricsScript = 'lyricsScript';
   static const _romajiFixes = 'romajiFixes:';
 
@@ -161,10 +162,49 @@ class SettingsRepository {
   Future<void> setRomajiFixes(String songPath, Map<String, String> fixes) =>
       _set('$_romajiFixes$songPath', jsonEncode(fixes));
 
-  /// Whether online features (YouTube) are on. Off unless switched on.
-  Future<bool> getOnline() async => await _get(_online) == 'true';
+  /// Japanese readings the phone's dictionary worked out, by lyric line:
+  /// each line's words and their kana readings, one after the other.
+  /// Synced, so a computer without a Japanese dictionary reads the same.
+  static const readingPrefix = 'ja:';
 
-  Future<void> setOnline(bool enabled) => _set(_online, '$enabled');
+  /// The saved readings of those [lines] that have one.
+  Future<Map<String, List<String>>> getReadings(Iterable<String> lines) async {
+    final keys = {for (final line in lines) '$readingPrefix$line'};
+    if (keys.isEmpty) return {};
+    final rows = await (_db.select(
+      _db.settings,
+    )..where((s) => s.key.isIn(keys))).get();
+    return {
+      for (final row in rows)
+        row.key.substring(readingPrefix.length): (jsonDecode(row.value) as List)
+            .cast<String>(),
+    };
+  }
+
+  /// Saves [readings] (line → words and readings), keeping any others.
+  Future<void> putReadings(Map<String, List<String>> readings) =>
+      _db.batch((batch) {
+        for (final MapEntry(:key, :value) in readings.entries) {
+          batch.insert(
+            _db.settings,
+            SettingsCompanion.insert(
+              key: '$readingPrefix$key',
+              value: jsonEncode(value),
+            ),
+            mode: InsertMode.insertOrReplace,
+          );
+        }
+      });
+
+  /// Hands the romaji fixes of a renamed or moved song to its new path.
+  Future<void> moveRomajiFixes(String from, String to) async {
+    final raw = await _get('$_romajiFixes$from');
+    if (raw == null) return;
+    await _set('$_romajiFixes$to', raw);
+    await (_db.delete(
+      _db.settings,
+    )..where((s) => s.key.equals('$_romajiFixes$from'))).go();
+  }
 
   /// Solid bars and menus instead of frosted glass, for slower phones.
   Future<bool> getReduceBlur() async => await _get(_reduceBlur) == 'true';

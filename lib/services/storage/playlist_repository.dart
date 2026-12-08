@@ -142,7 +142,7 @@ class PlaylistRepository {
 
   /// Saves a new order, e.g. after the user dragged a song.
   Future<void> reorder(int playlistId, List<String> orderedPaths) async {
-    // Songs not in [orderedPaths] (online songs hidden while offline) keep
+    // Songs not in [orderedPaths] (e.g. hidden ones) keep
     // their order, after the others, so no two songs share a place.
     final rest = [
       for (final row

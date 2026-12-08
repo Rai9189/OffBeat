@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../models/song.dart';
 import '../services/audio_permission.dart';
+import '../services/cover_search.dart';
 import '../services/library_scanner.dart';
 import '../services/tag_writer.dart';
 import 'database_provider.dart';
@@ -45,7 +46,10 @@ class SongEditor {
     final oldPath = song.path;
     // M4A saved as ".mp3" by a downloader: its audio goes into a plain .m4a
     // first, which takes tags, and the file is named for what it is.
-    final remux = Platform.isAndroid && await _isM4aNamedMp3(oldPath);
+    // Android (Remux.kt) and Windows (windows/runner/remux.cpp) can.
+    final remux =
+        (Platform.isAndroid || Platform.isWindows) &&
+        await _isM4aNamedMp3(oldPath);
     final newPath = p.join(
       p.dirname(oldPath),
       '${fileName ?? p.basenameWithoutExtension(oldPath)}'
@@ -65,7 +69,17 @@ class SongEditor {
             '.offbeat-${DateTime.now().millisecondsSinceEpoch}.m4a',
           )
         : oldPath;
-    if (remux) await _toM4a(oldPath, target);
+    if (remux) {
+      await _toM4a(oldPath, target);
+      // The remux copies only the audio; the cover in the old file's tag
+      // goes along unless a new one was picked.
+      // ponytail: covers kept only in the M4A's own tag (no ID3 in front)
+      // are still lost; read them with the M4A reader if that shows up.
+      if (cover == null) {
+        final old = await _readCover(oldPath);
+        if (old != null) cover = CoverChange.image(old, imageMimeType(old));
+      }
+    }
     try {
       await _writeAll(oldPath, target, tags, cover, lrcPath);
     } catch (_) {
@@ -89,12 +103,7 @@ class SongEditor {
         await File(lyricsFile)
             .rename(p.setExtension(newPath, p.extension(lyricsFile)));
       }
-      final hidden = _ref.read(hiddenSongsProvider);
-      if (hidden.contains(oldPath)) {
-        final notifier = _ref.read(hiddenSongsProvider.notifier);
-        await notifier.show([oldPath]);
-        await notifier.hide([newPath]);
-      }
+      await moveSongSettings(_ref, oldPath, newPath);
     }
 
     final coverDir = await coverCacheDir();
@@ -158,8 +167,8 @@ class SongEditor {
     return fresh.copyWith(coverPath: renamed);
   }
 
-  /// Writes [tags] into [target]. Files whose tags can't be written (OGG,
-  /// WAV, ...) keep their lyrics in an .lrc file beside the song at [path],
+  /// Writes [tags] into [target]. Files whose tags can't be written (Ogg,
+  /// Opus) keep their lyrics in an .lrc file beside the song at [path],
   /// as do lyrics that came from [lrcPath].
   static Future<void> _writeAll(
     String path,
@@ -184,10 +193,14 @@ class SongEditor {
     }
   }
 
+  static Future<Uint8List?> _readCover(String path) =>
+      Isolate.run(() => readCover(path));
+
   static Future<bool> _isM4aNamedMp3(String path) =>
       Isolate.run(() => isM4aNamedMp3(path));
 
-  /// Copies the audio of [from] into a plain .m4a at [to] (Remux.kt).
+  /// Copies the audio of [from] into a plain .m4a at [to] (Remux.kt on
+  /// Android, windows/runner/remux.cpp on Windows).
   static Future<void> _toM4a(String from, String to) =>
       const MethodChannel('offbeat/remux')
           .invokeMethod<void>('toM4a', {'from': from, 'to': to});

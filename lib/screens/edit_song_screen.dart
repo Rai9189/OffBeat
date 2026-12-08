@@ -124,7 +124,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
 
   Song get _song => widget.song;
 
-  /// MP3, FLAC and M4A; other kinds show their tags read only.
+  /// MP3, FLAC, M4A and WAV; Ogg and Opus show their tags read only.
   bool get _writable => canWriteTags(_song.path);
 
   @override

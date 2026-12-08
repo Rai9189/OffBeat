@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/app.dart';
 import 'package:offbeat/models/song.dart';
 import 'package:offbeat/widgets/floating_tabs.dart';
-import 'package:offbeat/providers/online_provider.dart';
 import 'package:offbeat/providers/database_provider.dart';
 import 'package:offbeat/providers/library_provider.dart';
 import 'package:offbeat/providers/play_count_provider.dart';
@@ -13,6 +12,7 @@ import 'package:offbeat/providers/playback_memory_provider.dart';
 import 'package:offbeat/providers/player_provider.dart';
 import 'package:offbeat/services/storage/database.dart';
 import 'package:offbeat/services/storage/song_repository.dart';
+import 'package:offbeat/services/windows_media.dart';
 
 Future<AppDatabase> pumpApp(
   WidgetTester tester, {
@@ -31,6 +31,8 @@ Future<AppDatabase> pumpApp(
         playCountProvider.overrideWithValue(null),
         mediaFavoriteProvider.overrideWithValue(null),
         lyricsAheadProvider.overrideWithValue(null),
+        // Windows' media controls need the real player too.
+        windowsMediaProvider.overrideWithValue(null),
       ],
       child: const OffBeatApp(),
     ),
@@ -179,38 +181,6 @@ void main() {
     await closeApp(tester, db);
   });
 
-  testWidgets(
-    'online features: off by default, the switch shows YouTube',
-    // Hidden until YouTube streaming works again (see onlineFeaturesReady).
-    skip: !onlineFeaturesReady,
-    (tester) async {
-      final db = await pumpApp(
-        tester,
-        songs: [const Song(path: '/m/1.mp3', title: 'Local', artist: 'Ann')],
-      );
-      await tester.runAsync(
-        () => SongRepository(db).saveOnline(
-          Song.youtube(videoId: 'abc', title: 'Bo - Online', channel: 'Bo'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      // Offline: no YouTube search, and the saved online song stays hidden.
-      expect(find.text('Search YouTube'), findsNothing);
-      expect(find.text('Online'), findsNothing);
-
-      await tester.tap(find.byIcon(Icons.settings_outlined));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Online features'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.home_outlined));
-      await tester.pumpAndSettle();
-      expect(find.text('Search YouTube'), findsOneWidget);
-      expect(find.text('Online'), findsWidgets);
-
-      await closeApp(tester, db);
-    },
-  );
-
   testWidgets('the laptop Library is a table; a column header sorts it', (
     tester,
   ) async {
@@ -238,11 +208,11 @@ void main() {
     );
     await tester.tap(find.text('Library').first);
     await tester.pumpAndSettle();
-    expect(find.text('Album'), findsOneWidget);
+    expect(find.text('ALBUM'), findsOneWidget);
     double top(String title) => tester.getTopLeft(find.text(title)).dy;
     expect(top('Alpha'), lessThan(top('Beta')));
 
-    await tester.tap(find.text('Album'));
+    await tester.tap(find.text('ALBUM'));
     await tester.pumpAndSettle();
     expect(top('Beta'), lessThan(top('Alpha')));
 

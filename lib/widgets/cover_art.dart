@@ -47,12 +47,9 @@ Widget coverFlightShuttle(
   );
 }
 
-/// A cover from the app's cache, or from the internet for online songs
-/// (an `http` address), decoded [width] pixels wide when given.
+/// A cover from the app's cache, decoded [width] pixels wide when given.
 ImageProvider coverImage(String path, {int? width}) {
-  final ImageProvider image = path.startsWith('http')
-      ? NetworkImage(path)
-      : FileImage(File(path));
+  final ImageProvider image = FileImage(File(path));
   return width == null
       ? image
       : ResizeImage(image, width: width, policy: ResizeImagePolicy.fit);
@@ -141,6 +138,16 @@ class CoverArt extends StatelessWidget {
   }
 }
 
+/// The printed-ink color of the plain sleeve for [title] by [artist]: the
+/// same song always gets the same one.
+Color sleeveColor(String title, String? artist) {
+  var hash = 0;
+  for (final unit in '$title|${artist ?? ''}'.codeUnits) {
+    hash = (hash * 31 + unit) & 0x7fffffff;
+  }
+  return OffBeatColors.sleeves[hash % OffBeatColors.sleeves.length];
+}
+
 /// A plain sleeve, like a cassette label: one printed-ink color picked from
 /// the song, its title set bold at the bottom and the artist small on top.
 /// Small sleeves (list rows) keep only the color and the title's first word.
@@ -159,12 +166,8 @@ class _Sleeve extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var hash = 0;
     final artist = this.artist;
-    for (final unit in '$title|${artist ?? ''}'.codeUnits) {
-      hash = (hash * 31 + unit) & 0x7fffffff;
-    }
-    final color = OffBeatColors.sleeves[hash % OffBeatColors.sleeves.length];
+    final color = sleeveColor(title, artist);
     final small = side < 80;
     return ColoredBox(
       color: color,

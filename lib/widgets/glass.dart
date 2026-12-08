@@ -33,8 +33,10 @@ class Glass extends ConsumerWidget {
     final solid = ref.watch(reduceBlurProvider);
     final box = DecoratedBox(
       decoration: BoxDecoration(
-        // Without the blur, see-through would just look muddled.
-        color: solid ? tint.withValues(alpha: 1) : tint,
+        // Without the blur, see-through would just look muddled: the tint
+        // is laid on the page color instead. (Making the tint itself opaque
+        // turned a faint white wash into solid white.)
+        color: solid ? Color.alphaBlend(tint, colors.surface) : tint,
         borderRadius: borderRadius,
         border: outlined
             ? Border.all(color: colors.onSurface.withValues(alpha: 0.08))

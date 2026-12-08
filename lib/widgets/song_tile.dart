@@ -188,14 +188,16 @@ class SongTitle extends StatelessWidget {
 /// Widths of the laptop table's fixed columns, shared by its header.
 abstract final class SongTableColumns {
   static const number = 32.0;
+  static const added = 112.0;
   static const plays = 56.0;
   static const time = 56.0;
-  static const heart = 24.0;
+  static const heart = 40.0;
 }
 
-/// A song as a row of the laptop's table: number, cover with title and
-/// artist, album, plays and length, the way desktop music apps list songs.
-class SongTableRow extends StatelessWidget {
+/// A song as one line of the laptop's table: number, cover and title,
+/// artist, album, added date, plays and length, the way desktop music apps
+/// list songs.
+class SongTableRow extends StatefulWidget {
   const SongTableRow({
     super.key,
     required this.song,
@@ -205,6 +207,11 @@ class SongTableRow extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.trailing,
+    this.showPlays = true,
+    this.showAlbum = true,
+    this.onFavorite,
+    this.trailingOnHover = true,
+    this.trailingWidth = 48,
   });
 
   final Song song;
@@ -215,6 +222,30 @@ class SongTableRow extends StatelessWidget {
   final VoidCallback? onLongPress;
   final Widget? trailing;
 
+  /// The Plays column; left out of a list nobody has played from yet.
+  final bool showPlays;
+
+  /// The Album column; left out when too few songs in the list have one.
+  final bool showAlbum;
+
+  /// Turns the heart on or off; the heart shows under the mouse.
+  final VoidCallback? onFavorite;
+
+  /// [trailing] (the ⋮ button) only under the mouse, so the table isn't a
+  /// column of dots; false keeps it, e.g. a tick while selecting.
+  final bool trailingOnHover;
+
+  /// The room [trailing] gets, the same as the header leaves for it, so
+  /// the columns line up with their names.
+  final double trailingWidth;
+
+  @override
+  State<SongTableRow> createState() => _SongTableRowState();
+}
+
+class _SongTableRowState extends State<SongTableRow> {
+  var _hovered = false;
+
   @override
   Widget build(BuildContext context) {
     final muted = context.colors.onSurfaceVariant;
@@ -222,94 +253,175 @@ class SongTableRow extends StatelessWidget {
       color: muted,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    final duration = song.duration;
-    return InkWell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
-        child: Row(
-          children: [
-            SizedBox(
-              width: SongTableColumns.number,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: isCurrent
-                    ? EqualizerIndicator(animating: isPlaying)
-                    : Text('${index + 1}', style: numbers),
-              ),
-            ),
-            const SizedBox(width: 16),
-            CoverArt(
-              coverPath: song.coverPath,
-              title: song.title,
-              artist: song.artist,
-              size: 40,
-              borderRadius: Radii.small,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 5,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DefaultTextStyle.merge(
-                    style: TextStyle(
-                      color: isCurrent ? context.colors.primary : null,
-                    ),
-                    child: SongTitle(song: song),
+    final duration = widget.song.duration;
+    final colors = context.colors;
+    // A rounded band per row: lit while the mouse is over it, tinted for
+    // the song that's playing.
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      child: Material(
+        color: widget.isCurrent
+            ? colors.primary.withValues(alpha: 0.10)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(Radii.small),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
+          onHover: (over) => setState(() => _hovered = over),
+          hoverColor: colors.onSurface.withValues(alpha: 0.06),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 0, 8),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: SongTableColumns.number,
+                  child: Align(
+                    alignment: Alignment.center,
+                    child: widget.isCurrent
+                        ? EqualizerIndicator(animating: widget.isPlaying)
+                        // Under the mouse the number turns into what a click
+                        // does.
+                        : _hovered
+                        ? Icon(
+                            Icons.play_arrow_rounded,
+                            size: 20,
+                            color: colors.onSurface,
+                          )
+                        : Text('${widget.index + 1}', style: numbers),
                   ),
-                  Text(
-                    song.artist,
+                ),
+                const SizedBox(width: 16),
+                CoverArt(
+                  coverPath: widget.song.coverPath,
+                  title: widget.song.title,
+                  artist: widget.song.artist,
+                  size: 40,
+                  borderRadius: Radii.small,
+                ),
+                const SizedBox(width: 12),
+                // One line per song: the title here, the artist in its own
+                // column, so a laptop shows many songs at once.
+                Expanded(
+                  flex: 5,
+                  child: DefaultTextStyle.merge(
+                    style: TextStyle(
+                      color: widget.isCurrent ? context.colors.primary : null,
+                    ),
+                    child: SongTitle(song: widget.song),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  flex: 3,
+                  child: Text(
+                    widget.song.artist == Song.unknownArtist
+                        ? '—'
+                        : widget.song.artist,
+                    textAlign: TextAlign.center,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: muted),
                   ),
+                ),
+                if (widget.showAlbum) ...[
+                  const SizedBox(width: 16),
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      widget.song.album ?? '—',
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: muted),
+                    ),
+                  ),
                 ],
-              ),
+                const SizedBox(width: 16),
+                SizedBox(
+                  width: SongTableColumns.added,
+                  child: Text(
+                    widget.song.addedAt == null
+                        ? ''
+                        : _shortDate(widget.song.addedAt!),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    style: numbers,
+                  ),
+                ),
+                if (widget.showPlays)
+                  SizedBox(
+                    width: SongTableColumns.plays,
+                    child: Text(
+                      widget.song.playCount > 0
+                          ? '${widget.song.playCount}'
+                          : '',
+                      textAlign: TextAlign.center,
+                      style: numbers,
+                    ),
+                  ),
+                SizedBox(
+                  width: SongTableColumns.time,
+                  child: Text(
+                    duration == null ? '' : formatDuration(duration),
+                    textAlign: TextAlign.center,
+                    style: numbers,
+                  ),
+                ),
+                // A favorite's heart always; any song's heart under the mouse,
+                // to mark it in one click.
+                SizedBox(
+                  width: SongTableColumns.heart,
+                  child: widget.song.isFavorite || _hovered
+                      ? IconButton(
+                          tooltip: widget.song.isFavorite
+                              ? 'Remove from favorites'
+                              : 'Add to favorites',
+                          iconSize: 18,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: widget.onFavorite,
+                          icon: Icon(
+                            widget.song.isFavorite
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            color: widget.song.isFavorite
+                                ? colors.primary
+                                : muted,
+                          ),
+                        )
+                      : null,
+                ),
+                if (widget.trailing case final trailing?)
+                  SizedBox(
+                    width: widget.trailingWidth,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: widget.trailingOnHover
+                          ? IgnorePointer(
+                              ignoring: !_hovered,
+                              child: AnimatedOpacity(
+                                opacity: _hovered ? 1 : 0,
+                                duration: const Duration(milliseconds: 120),
+                                child: trailing,
+                              ),
+                            )
+                          : trailing,
+                    ),
+                  ),
+              ],
             ),
-            const SizedBox(width: 16),
-            Expanded(
-              flex: 3,
-              child: Text(
-                song.album ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: muted),
-              ),
-            ),
-            SizedBox(
-              width: SongTableColumns.plays,
-              child: Text(
-                song.playCount > 0 ? '${song.playCount}' : '',
-                textAlign: TextAlign.right,
-                style: numbers,
-              ),
-            ),
-            SizedBox(
-              width: SongTableColumns.time,
-              child: Text(
-                duration == null ? '' : formatDuration(duration),
-                textAlign: TextAlign.right,
-                style: numbers,
-              ),
-            ),
-            SizedBox(
-              width: SongTableColumns.heart,
-              child: song.isFavorite
-                  ? Icon(
-                      Icons.favorite_rounded,
-                      size: 16,
-                      color: context.colors.primary,
-                      semanticLabel: 'Favorite',
-                    )
-                  : null,
-            ),
-            ?trailing,
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// "26 Nov 2026", for the laptop table's Added column.
+String _shortDate(DateTime date) {
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  return '${date.day} ${months[date.month - 1]} ${date.year}';
 }

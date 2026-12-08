@@ -3,6 +3,9 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "japanese.h"
+#include "media_controls.h"
+#include "remux.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -25,6 +28,10 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  RegisterJapaneseChannel(flutter_controller_->engine()->messenger());
+  RegisterRemuxChannel(flutter_controller_->engine()->messenger());
+  RegisterMediaControls(flutter_controller_->engine()->messenger(),
+                        GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -60,6 +67,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       return *result;
     }
   }
+
+  if (HandleMediaControlsMessage(message, wparam)) return 0;
 
   switch (message) {
     case WM_FONTCHANGE:

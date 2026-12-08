@@ -44,54 +44,103 @@ bool hasForeignScript(Iterable<String> lines) {
 Future<List<String>> romanize(
   List<String> lines, {
   Map<String, String> fixes = const {},
+  ReadingStore? store,
 }) async {
   // Kanji are Japanese when kana appear anywhere in the song, else Chinese.
   final japanese = lines.any(_kana.hasMatch);
-  final words = japanese ? await _japaneseWords(lines) : null;
-  if (words == null) {
-    final fixed = [for (final line in lines) applyFixes(line, fixes, japanese)];
-    return [for (final line in fixed) romanizeLine(line, japanese: japanese)];
-  }
+  final words = japanese ? await _japaneseWords(lines, store) : null;
   return [
     for (final (i, line) in lines.indexed)
-      romanizeLine(
-        line,
-        japanese: true,
-        reading: [
-          for (final word in words[i])
-            switch (fixes[word.word]) {
-              final romaji? => _kanaKit.toKatakana(romaji),
-              null => word.reading,
-            },
-        ].join(' '),
-      ),
+      switch (words?[i]) {
+        // No reading for this line: kanji stay, the kana around them read.
+        null => romanizeLine(
+          applyFixes(line, fixes, japanese),
+          japanese: japanese,
+        ),
+        final lineWords => romanizeLine(
+          line,
+          japanese: true,
+          reading: [
+            for (final word in lineWords)
+              switch (fixes[word.word]) {
+                final romaji? => _kanaKit.toKatakana(romaji),
+                null => word.reading,
+              },
+          ].join(' '),
+        ),
+      },
   ];
 }
+
+/// Where dictionary readings are kept by line (SettingsRepository), so a
+/// device without the dictionary reads lines the phone already read.
+typedef ReadingStore = ({
+  Future<Map<String, List<String>>> Function(Iterable<String> lines) get,
+  Future<void> Function(Map<String, List<String>> readings) put,
+});
 
 /// The words of [line] with the romaji the dictionary gives each, for
 /// picking the one the song sings differently. Null without the dictionary
 /// (it runs on Android only).
-Future<List<({String word, String romaji})>?> romajiWords(String line) async {
-  final words = await _japaneseWords([line]);
+Future<List<({String word, String romaji})>?> romajiWords(
+  String line, {
+  ReadingStore? store,
+}) async {
+  final words = (await _japaneseWords([line], store))?.single;
   if (words == null) return null;
   return [
-    for (final word in words.single)
+    for (final word in words)
       if (word.word.trim().isNotEmpty &&
           !RegExp(r'^[\p{P}\p{S}]+$', unicode: true).hasMatch(word.word))
         (word: word.word, romaji: _romaji(word.reading).trim()),
   ];
 }
 
-/// Each line split into words, each with its katakana reading
-/// (android/.../Japanese.kt); null where there's no dictionary.
-Future<List<List<({String word, String reading})>>?> _japaneseWords(
+/// Each line split into words, each with its reading in kana: Kuromoji on
+/// Android (android/.../Japanese.kt), Windows' reading analyzer on Windows
+/// (windows/runner/japanese.cpp). Null where neither is there.
+Future<List<List<({String word, String reading})>?>?> _japaneseWords(
+  List<String> lines,
+  ReadingStore? store,
+) async {
+  final read = await _dictionaryWords(lines);
+  if (read != null) {
+    // Kept for devices without a dictionary (and to sync to them).
+    await store?.put({
+      for (final (i, line) in lines.indexed)
+        if (read[i].isNotEmpty)
+          line: [
+            for (final w in read[i]) ...[w.word, w.reading],
+          ],
+    });
+    return read;
+  }
+  if (store == null) return null;
+  final saved = await store.get(lines);
+  if (saved.isEmpty) return null;
+  return [
+    for (final line in lines)
+      switch (saved[line]) {
+        null => null,
+        final flat => [
+          for (var i = 0; i + 1 < flat.length; i += 2)
+            (word: flat[i], reading: flat[i + 1]),
+        ],
+      },
+  ];
+}
+
+/// The dictionary's words and readings for [lines], or null without one.
+Future<List<List<({String word, String reading})>>?> _dictionaryWords(
   List<String> lines,
 ) async {
-  if (!Platform.isAndroid) return null;
+  if (!Platform.isAndroid && !Platform.isWindows) return null;
   try {
     final flat = await const MethodChannel('offbeat/japanese')
         .invokeListMethod<List<Object?>>('words', {'lines': lines});
-    if (flat == null) return null;
+    // Windows reads Japanese only with its Japanese language installed;
+    // without it every line comes back empty: no dictionary, then.
+    if (flat == null || flat.every((line) => line.isEmpty)) return null;
     return [
       for (final line in flat)
         [

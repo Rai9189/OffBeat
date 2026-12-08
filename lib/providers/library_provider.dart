@@ -13,7 +13,7 @@ import '../services/audio_permission.dart';
 import '../services/library_scanner.dart';
 import '../services/storage/settings_repository.dart';
 import 'database_provider.dart';
-import 'online_provider.dart';
+import 'lyrics_script_provider.dart';
 import 'player_provider.dart';
 
 /// Every song in the database, including songs in hidden folders.
@@ -22,20 +22,17 @@ final allSongsProvider = StreamProvider<List<Song>>(
 );
 
 /// The library: every song except hidden ones and those in hidden folders.
-/// Saved YouTube songs only show while online features are on.
 final songsProvider = Provider<AsyncValue<List<Song>>>((ref) {
   final hiddenFolders = ref.watch(hiddenFoldersProvider);
   final hiddenSongs = ref.watch(hiddenSongsProvider);
-  final online = ref.watch(onlineProvider);
   return ref
       .watch(allSongsProvider)
       .whenData(
-        (songs) => hiddenFolders.isEmpty && hiddenSongs.isEmpty && online
+        (songs) => hiddenFolders.isEmpty && hiddenSongs.isEmpty
             ? songs
             : [
                 for (final song in songs)
-                  if ((online || !song.isOnline) &&
-                      !hiddenFolders.contains(p.dirname(song.path)) &&
+                  if (!hiddenFolders.contains(p.dirname(song.path)) &&
                       !hiddenSongs.contains(song.path))
                     song,
               ],
@@ -46,7 +43,6 @@ final songsProvider = Provider<AsyncValue<List<Song>>>((ref) {
 final songFoldersProvider = Provider<Map<String, int>>((ref) {
   final counts = SplayTreeMap<String, int>();
   for (final song in ref.watch(allSongsProvider).value ?? const <Song>[]) {
-    if (song.isOnline) continue;
     counts.update(p.dirname(song.path), (n) => n + 1, ifAbsent: () => 1);
   }
   return counts;
@@ -67,6 +63,20 @@ final hiddenSongsProvider = NotifierProvider<HiddenPaths, Set<String>>(
     (settings, paths) => settings.setHiddenSongs(paths),
   ),
 );
+
+/// Moves what's kept by file path outside the songs table (hidden flag,
+/// romaji fixes) from [from] to [to], after a rename or move.
+Future<void> moveSongSettings(Ref ref, String from, String to) async {
+  if (ref.read(hiddenSongsProvider).contains(from)) {
+    final hidden = ref.read(hiddenSongsProvider.notifier);
+    await hidden.show([from]);
+    await hidden.hide([to]);
+  }
+  await ref.read(settingsRepositoryProvider).moveRomajiFixes(from, to);
+  ref
+    ..invalidate(romajiFixesProvider(from))
+    ..invalidate(romajiFixesProvider(to));
+}
 
 /// A saved set of hidden folder or song paths.
 class HiddenPaths extends Notifier<Set<String>> {
@@ -190,9 +200,6 @@ final isFavoriteProvider = Provider.family<bool, String>(
 
 /// Keeps the media panel's heart in step with the playing song, and lets
 /// it mark the song. Watch it once (HomeScreen does).
-// ponytail: unlike the in-app heart, this doesn't keep an online song in
-// the library first (keepOnlineSongs needs a WidgetRef); add that when the
-// YouTube feature is switched on.
 final mediaFavoriteProvider = Provider<void>((ref) {
   final handler = ref.watch(audioHandlerProvider);
   final path = ref.watch(currentSongProvider).value?.path;
@@ -315,6 +322,15 @@ class LibraryNotifier extends Notifier<LibraryState> {
     await _scan({...state.folders, folder}.toList());
   }
 
+  /// Scans [folder] too (added unless a saved folder already holds it),
+  /// e.g. after songs were copied into it from the other device.
+  Future<void> includeFolder(String folder) async {
+    final covered = state.folders.any(
+      (f) => p.equals(f, folder) || p.isWithin(f, folder),
+    );
+    await _scan(covered ? state.folders : [...state.folders, folder]);
+  }
+
   /// Stops using [folder]; its songs leave the library.
   Future<void> removeFolder(String folder) async {
     final folders = state.folders.where((f) => f != folder).toList();
@@ -356,21 +372,28 @@ class LibraryNotifier extends Notifier<LibraryState> {
           );
       // Finding nothing at all more likely means the storage wasn't ready
       // than that every song was deleted; keep them and their playlists.
-      if (quiet && scanned.isEmpty) {
-        state = state.copyWith(isScanning: false);
+      if (scanned.isEmpty) {
+        state = state.copyWith(
+          isScanning: false,
+          message: quiet ? null : 'No music files found in these folders.',
+        );
         return;
       }
       final result = await songs.sync(scanned);
+      for (final (from, to) in result.moved) {
+        await moveSongSettings(ref, from, to);
+      }
 
       state = state.copyWith(
         isScanning: false,
         message: switch (result) {
-          _ when scanned.isEmpty => 'No music files found in these folders.',
-          (added: 0, removed: 0) => quiet ? null : 'Library is up to date.',
-          (:final added, :final removed) =>
+          (added: 0, removed: 0, moved: []) =>
+            quiet ? null : 'Library is up to date.',
+          (:final added, :final removed, :final moved) =>
             [
                   if (added > 0) 'added ${_songs(added)}',
                   if (removed > 0) 'removed ${_songs(removed)}',
+                  if (moved.isNotEmpty) 'found ${_songs(moved.length)} moved',
                 ]
                 .join(', ')
                 .replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase()),

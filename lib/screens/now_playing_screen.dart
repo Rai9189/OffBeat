@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/theme.dart';
 import '../providers/player_provider.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/now_playing_view.dart';
@@ -16,7 +17,31 @@ class NowPlayingScreen extends StatefulWidget {
   /// starts below the screen and follows the finger instead of sliding in.
   final NowPlayingPull? pull;
 
-  static Route<void> route({NowPlayingPull? pull}) {
+  /// [wide] is the laptop: no drag to close there, so the screen just
+  /// fades and grows a touch into place, and the page below stops being
+  /// drawn (a full-screen slide over a live page stuttered on a laptop).
+  static Route<void> route({NowPlayingPull? pull, bool wide = false}) {
+    if (wide) {
+      return PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 260),
+        reverseTransitionDuration: const Duration(milliseconds: 200),
+        pageBuilder: (_, _, _) => const NowPlayingScreen(),
+        transitionsBuilder: (context, animation, _, child) {
+          final eased = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return FadeTransition(
+            opacity: eased,
+            child: ScaleTransition(
+              scale: Tween(begin: 0.97, end: 1.0).animate(eased),
+              child: child,
+            ),
+          );
+        },
+      );
+    }
     return PageRouteBuilder<void>(
       // The screen below shows while Now Playing is dragged down.
       opaque: false,
@@ -121,6 +146,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
               icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 32),
               onPressed: () => Navigator.of(context).pop(),
             ),
+            title: const _PlayingFrom(),
+            centerTitle: true,
             actions: const [NowPlayingActions()],
           ),
           body: const Stack(
@@ -131,6 +158,36 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// "PLAYING FROM / Road trip" above the cover, when known.
+class _PlayingFrom extends ConsumerWidget {
+  const _PlayingFrom();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final from = ref.watch(playingFromProvider);
+    if (from == null || from.isEmpty) return const SizedBox.shrink();
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'PLAYING FROM',
+          style: textTheme.labelSmall?.copyWith(
+            color: context.colors.onSurfaceVariant,
+            letterSpacing: 1.2,
+          ),
+        ),
+        Text(
+          from,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: textTheme.titleSmall,
+        ),
+      ],
     );
   }
 }

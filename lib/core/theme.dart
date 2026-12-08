@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 /// All OffBeat brand colors live here.
@@ -259,6 +260,17 @@ abstract final class AppTheme {
   static ThemeData _base(ColorScheme colors) {
     return ThemeData(
       useMaterial3: true,
+      // Windows' default (a faint zoom) barely shows on a dark page, and
+      // Android's newer one feels heavy there: a short fade and slide.
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: _FadeSlideTransitions(),
+          TargetPlatform.linux: _FadeSlideTransitions(),
+        },
+      ),
       fontFamily: 'PlusJakartaSans',
       colorScheme: colors,
       scaffoldBackgroundColor: colors.surface,
@@ -394,4 +406,42 @@ extension ThemeColors on BuildContext {
 extension Motion on BuildContext {
   Duration motion(Duration duration) =>
       MediaQuery.disableAnimationsOf(this) ? Duration.zero : duration;
+}
+
+/// A page coming in fades in while it slides a little from the right,
+/// slowing as it lands; the page under it dims a touch. Light enough to
+/// feel smooth on a laptop.
+class _FadeSlideTransitions extends PageTransitionsBuilder {
+  const _FadeSlideTransitions();
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 280);
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final incoming = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    return FadeTransition(
+      opacity: Tween(begin: 1.0, end: 0.85).animate(secondaryAnimation),
+      child: FadeTransition(
+        opacity: incoming,
+        child: SlideTransition(
+          position: Tween(
+            begin: const Offset(0.03, 0),
+            end: Offset.zero,
+          ).animate(incoming),
+          child: child,
+        ),
+      ),
+    );
+  }
 }

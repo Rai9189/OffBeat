@@ -3,8 +3,9 @@ import 'package:drift/drift.dart';
 import '../../models/song.dart';
 import 'database.dart';
 
-/// Result of saving a fresh scan into the database.
-typedef SyncResult = ({int added, int removed});
+/// Result of saving a fresh scan into the database. [moved] holds the
+/// songs renamed or moved outside OffBeat, as (old path, new path).
+typedef SyncResult = ({int added, int removed, List<(String, String)> moved});
 
 /// Reads and writes the song library.
 class SongRepository {
@@ -26,16 +27,26 @@ class SongRepository {
   /// Saves the result of a scan:
   /// - new files are added (with today as "added" date),
   /// - known files get fresh tags but keep their favorite flag and date,
+  /// - a gone file with the same size and length as one new file was
+  ///   renamed or moved: it keeps its favorite, playlists and plays,
   /// - files that are gone are deleted (and drop out of every playlist).
   Future<SyncResult> sync(List<Song> scanned, {DateTime? now}) {
     final addedAt = now ?? DateTime.now();
     return _db.transaction(() async {
-      // Saved YouTube songs have no file to find, so a scan leaves them be.
-      final existing = (await _db.select(_db.songs).get())
-          .map((row) => row.path)
-          .where((path) => !path.startsWith(Song.youtubePrefix))
-          .toSet();
+      final rows = await _db.select(_db.songs).get();
+      final existing = rows.map((row) => row.path).toSet();
       final scannedPaths = scanned.map((s) => s.path).toSet();
+
+      final moved = _findMoves(
+        gone: rows.where((row) => !scannedPaths.contains(row.path)),
+        fresh: scanned.where((song) => !existing.contains(song.path)),
+      );
+      for (final (from, to) in moved) {
+        await _move(from, to);
+        existing
+          ..remove(from)
+          ..add(to);
+      }
 
       await _db.batch((batch) {
         for (final song in scanned) {
@@ -79,6 +90,7 @@ class SongRepository {
       return (
         added: scannedPaths.difference(existing).length,
         removed: missing.length,
+        moved: moved,
       );
     });
   }
@@ -97,52 +109,62 @@ class SongRepository {
       year: Value(song.year),
       sizeBytes: Value(song.size),
     );
-    if (oldPath == null || oldPath == song.path) {
-      return (_db.update(
+    return _db.transaction(() async {
+      if (oldPath != null && oldPath != song.path) {
+        await _move(oldPath, song.path);
+      }
+      await (_db.update(
         _db.songs,
       )..where((s) => s.path.equals(song.path))).write(tags);
-    }
-    return _db.transaction(() async {
-      final old = await (_db.select(
-        _db.songs,
-      )..where((s) => s.path.equals(oldPath))).getSingle();
-      await _db
-          .into(_db.songs)
-          .insert(
-            tags.copyWith(
-              path: Value(song.path),
-              addedAt: Value(old.addedAt),
-              isFavorite: Value(old.isFavorite),
-              playCount: Value(old.playCount),
-            ),
-          );
-      await (_db.update(_db.playlistSongs)
-            ..where((ps) => ps.songPath.equals(oldPath)))
-          .write(PlaylistSongsCompanion(songPath: Value(song.path)));
-      await (_db.update(_db.plays)..where((p) => p.songPath.equals(oldPath)))
-          .write(PlaysCompanion(songPath: Value(song.path)));
-      await (_db.delete(_db.songs)..where((s) => s.path.equals(oldPath))).go();
     });
   }
 
-  /// Keeps a YouTube song in the library (needed before it can be a
-  /// favorite or go in a playlist). Does nothing if it's already there.
-  Future<void> saveOnline(Song song) => _db
-      .into(_db.songs)
-      .insert(
-        SongsCompanion.insert(
-          path: song.path,
-          title: song.title,
-          artist: song.artist,
-          durationMs: Value(song.duration?.inMilliseconds),
-          coverPath: Value(song.coverPath),
-          addedAt: DateTime.now(),
-        ),
-        mode: InsertMode.insertOrIgnore,
-      );
+  /// Pairs gone songs with new files by size and length, keeping only
+  /// pairs where neither side has a look-alike.
+  // ponytail: a file renamed and re-tagged elsewhere changes size, so it
+  // comes back as a new song; match on audio content if that bites.
+  static List<(String, String)> _findMoves({
+    required Iterable<SongRow> gone,
+    required Iterable<Song> fresh,
+  }) {
+    String? key(int? size, int? durationMs) =>
+        size == null ? null : '$size/$durationMs';
+    final goneByKey = <String, List<String>>{};
+    for (final row in gone) {
+      final k = key(row.sizeBytes, row.durationMs);
+      if (k != null) (goneByKey[k] ??= []).add(row.path);
+    }
+    final freshByKey = <String, List<String>>{};
+    for (final song in fresh) {
+      final k = key(song.size, song.duration?.inMilliseconds);
+      if (k != null) (freshByKey[k] ??= []).add(song.path);
+    }
+    return [
+      for (final MapEntry(key: k, value: from) in goneByKey.entries)
+        if (from.length == 1 && freshByKey[k]?.length == 1)
+          (from.single, freshByKey[k]!.single),
+    ];
+  }
 
-  /// Counts one more play of the song at [path], and notes when. YouTube
-  /// songs only count once they're saved in the library.
+  /// Gives the song at [from] the path [to], keeping its favorite flag,
+  /// "added" date, plays and place in every playlist.
+  Future<void> _move(String from, String to) async {
+    final old = await (_db.select(
+      _db.songs,
+    )..where((s) => s.path.equals(from))).getSingle();
+    await _db
+        .into(_db.songs)
+        .insert(old.toCompanion(false).copyWith(path: Value(to)));
+    await (_db.update(_db.playlistSongs)
+          ..where((ps) => ps.songPath.equals(from)))
+        .write(PlaylistSongsCompanion(songPath: Value(to)));
+    await (_db.update(_db.plays)..where((p) => p.songPath.equals(from))).write(
+      PlaysCompanion(songPath: Value(to)),
+    );
+    await (_db.delete(_db.songs)..where((s) => s.path.equals(from))).go();
+  }
+
+  /// Counts one more play of the song at [path], and notes when.
   Future<void> addPlay(String path, {DateTime? at}) =>
       _db.transaction(() async {
         final saved = await (_db.select(

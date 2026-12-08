@@ -5,7 +5,6 @@ import 'dart:isolate';
 import 'package:path/path.dart' as p;
 
 import '../core/utils/lrc_parser.dart';
-import '../models/song.dart';
 import 'tag_writer.dart';
 
 /// A song's lyrics and where they came from.
@@ -30,8 +29,6 @@ class Lyrics {
 /// Loads lyrics from an `.lrc` file next to the song with the same name
 /// (`Song.mp3` → `Song.lrc`), or else from the lyrics inside the file.
 Future<Lyrics> loadLyrics(String songPath) async {
-  // Online songs have no file to read lyrics from.
-  if (songPath.startsWith(Song.youtubePrefix)) return Lyrics.none;
   final base = p.withoutExtension(songPath);
   for (final ext in const ['.lrc', '.LRC', '.Lrc']) {
     final file = File('$base$ext');

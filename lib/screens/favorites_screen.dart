@@ -38,6 +38,7 @@ class FavoritesScreen extends ConsumerWidget {
       body: (scroll) => SongList(
         controller: scroll,
         songs: favorites,
+        from: 'Favorites',
         showPlayAll: false,
         header: favorites.isEmpty
             ? null

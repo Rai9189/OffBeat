@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/layout.dart';
 import '../core/theme.dart';
 import '../models/song.dart';
 import 'cover_art.dart';
 import 'cover_backdrop.dart';
 import 'glass.dart';
+import 'mesh_backdrop.dart';
 import 'song_list.dart';
 
 /// "2 songs, 7 min": how much music a list holds.
@@ -55,7 +58,147 @@ class CollectionHeader extends StatelessWidget {
     final colors = context.colors;
     final textTheme = Theme.of(context).textTheme;
     final top = MediaQuery.paddingOf(context).top + kToolbarHeight;
-    final side = (MediaQuery.sizeOf(context).width * 0.55).clamp(120.0, 240.0);
+    final wide = context.isWideLayout;
+    final side = wide
+        ? 200.0
+        : (MediaQuery.sizeOf(context).width * 0.55).clamp(120.0, 240.0);
+    final cover = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(round ? side : Radii.large),
+        boxShadow: const [BoxShadow(color: Color(0x59000000), blurRadius: 28)],
+      ),
+      child: CoverArt(
+        coverPath: coverPath,
+        title: title,
+        size: side,
+        borderRadius: round ? side / 2 : Radii.large,
+      ),
+    );
+    final byLine = subtitle == null
+        ? null
+        : InkWell(
+            borderRadius: BorderRadius.circular(Radii.small),
+            onTap: onSubtitle,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: wide ? 0 : 8,
+                vertical: 2,
+              ),
+              child: Text(
+                subtitle!,
+                textAlign: wide ? TextAlign.start : TextAlign.center,
+                style: textTheme.titleSmall?.copyWith(color: colors.primary),
+              ),
+            ),
+          );
+    // Laptop: the cover on the left and the details beside it, so the songs
+    // start high on the page instead of below a tall centered block.
+    final Widget content = wide
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              cover,
+              const SizedBox(width: 28),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    ?byLine,
+                    const SizedBox(height: 4),
+                    Text(
+                      meta,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    PlayShuffleButtons(
+                      songs: songs,
+                      from: title,
+                      alignStart: true,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          )
+        : Center(
+            child: Column(
+              children: [
+                cover,
+                const SizedBox(height: 16),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.headlineSmall,
+                ),
+                if (byLine != null) ...[const SizedBox(height: 2), byLine],
+                const SizedBox(height: 4),
+                Text(
+                  meta,
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                PlayShuffleButtons(songs: songs, from: title),
+              ],
+            ),
+          );
+    final padded = Padding(
+      // Starts under the (see-through) top bar.
+      // Below the see-through top bar (and the status bar on a phone).
+      padding: EdgeInsets.fromLTRB(
+        wide ? 32 : 24,
+        wide ? kToolbarHeight + 8 : top + 8,
+        24,
+        wide ? 24 : 16,
+      ),
+      child: content,
+    );
+    // Laptop: a band in the cover's own color, flat like a record sleeve's
+    // print, so each album feels like its own.
+    if (wide) {
+      return Consumer(
+        builder: (context, ref, child) {
+          final corners = coverPath == null
+              ? null
+              : ref.watch(coverCornersProvider(coverPath!)).value;
+          final ink = corners == null
+              ? sleeveColor(title, null)
+              : Color.fromARGB(
+                  255,
+                  corners
+                          .map((c) => (c.r * 255).round())
+                          .reduce((a, b) => a + b) ~/
+                      4,
+                  corners
+                          .map((c) => (c.g * 255).round())
+                          .reduce((a, b) => a + b) ~/
+                      4,
+                  corners
+                          .map((c) => (c.b * 255).round())
+                          .reduce((a, b) => a + b) ~/
+                      4,
+                );
+          // Toned toward the page, so white text always reads on it.
+          final band = Color.lerp(colors.surface, ink, 0.42)!;
+          return ColoredBox(color: band, child: child);
+        },
+        child: padded,
+      );
+    }
     return Stack(
       children: [
         Positioned.fill(child: CoverBackdrop(coverPath: coverPath)),
@@ -72,70 +215,7 @@ class CollectionHeader extends StatelessWidget {
             ),
           ),
         ),
-        Padding(
-          // Starts under the (see-through) top bar.
-          padding: EdgeInsets.fromLTRB(24, top + 8, 24, 16),
-          child: Center(
-            child: Column(
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(
-                      round ? side : Radii.large,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(color: Color(0x59000000), blurRadius: 28),
-                    ],
-                  ),
-                  child: CoverArt(
-                    coverPath: coverPath,
-                    title: title,
-                    size: side,
-                    borderRadius: round ? side / 2 : Radii.large,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.headlineSmall,
-                ),
-                if (subtitle case final subtitle?) ...[
-                  const SizedBox(height: 2),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(Radii.small),
-                    onTap: onSubtitle,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      child: Text(
-                        subtitle,
-                        textAlign: TextAlign.center,
-                        style: textTheme.titleSmall?.copyWith(
-                          color: colors.primary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 4),
-                Text(
-                  meta,
-                  textAlign: TextAlign.center,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                PlayShuffleButtons(songs: songs),
-              ],
-            ),
-          ),
-        ),
+        padded,
       ],
     );
   }

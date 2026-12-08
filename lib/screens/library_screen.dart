@@ -5,11 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/layout.dart';
 import '../core/theme.dart';
 import '../core/utils/song_filter.dart';
 import '../providers/browse_provider.dart';
 import '../providers/library_provider.dart';
-import '../providers/online_provider.dart';
 import '../widgets/collection_header.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/empty_state.dart';
@@ -18,7 +18,6 @@ import '../widgets/shelf.dart';
 import '../widgets/song_list.dart';
 import '../widgets/sort_sheet.dart';
 import 'album_screen.dart';
-import 'online_search_screen.dart';
 
 /// All songs with search and sort, or a welcome screen when the library is
 /// still empty.
@@ -90,9 +89,6 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
     final sort = ref.watch(librarySortProvider);
     final query = ref.watch(librarySearchProvider);
-    final searchOnline = ref.watch(onlineProvider) && query.trim().isNotEmpty;
-    void openOnline() =>
-        Navigator.of(context).push(OnlineSearchScreen.route(query: query));
     final scanning = library.isScanning
         ? const PreferredSize(
             preferredSize: Size.fromHeight(2),
@@ -108,11 +104,19 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     }
 
     final searching = query.trim().isNotEmpty;
-    final sortButton = TextButton.icon(
-      onPressed: () => showSortSheet(context),
-      icon: const Icon(Icons.swap_vert_rounded),
-      label: Text(sort.by.label),
-    );
+    // On a laptop the table's column headers sort; this button is only
+    // for the orders without a column (folder, size, random).
+    final sortButton = context.isWideLayout
+        ? IconButton(
+            tooltip: 'More ways to sort',
+            onPressed: () => showSortSheet(context),
+            icon: const Icon(Icons.swap_vert_rounded),
+          )
+        : TextButton.icon(
+            onPressed: () => showSortSheet(context),
+            icon: const Icon(Icons.swap_vert_rounded),
+            label: Text(sort.by.label),
+          );
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -152,10 +156,8 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     return Scaffold(
       body: SongList(
         title: 'Library',
-        appBarActions: [
-          Tooltip(message: 'Sort', child: sortButton),
-          const SizedBox(width: 8),
-        ],
+        from: searching ? 'Search “${query.trim()}”' : null,
+        appBarActions: [sortButton, const SizedBox(width: 8)],
         songs: visibleSongs,
         countLabel: searching
             ? songCountLabel(visibleSongs.length, totalSongs)
@@ -164,25 +166,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
           icon: Icons.search_off_rounded,
           title: 'No songs match',
           hint: 'Try another word, or check the hidden folders in Settings.',
-          action: searchOnline
-              ? FilledButton.icon(
-                  onPressed: openOnline,
-                  icon: const Icon(Icons.public_outlined),
-                  label: const Text('Search YouTube'),
-                )
-              : null,
         ),
-        // While online, a search can go on to YouTube.
-        footer: searchOnline
-            ? ListTile(
-                leading: const SizedBox.square(
-                  dimension: 52,
-                  child: Icon(Icons.public_outlined),
-                ),
-                title: Text('Search YouTube for “${query.trim()}”'),
-                onTap: openOnline,
-              )
-            : null,
         scanning: library.isScanning && !_refreshing,
         onRefresh: _refresh,
         letterOf: sort.by.isText ? (song) => sortLetter(song, sort)! : null,
@@ -203,7 +187,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
   /// Always visible, so searching is one tap away; it searches whichever
   /// chip is chosen.
   Widget _searchField() => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+    padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
     child: TextField(
       controller: _searchController,
       focusNode: _searchFocus,
@@ -338,7 +322,7 @@ class _ViewChips extends StatelessWidget {
     final colors = context.colors;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Row(
         children: [
           for (final view in _View.values)

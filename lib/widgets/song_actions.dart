@@ -149,13 +149,6 @@ class _SongMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isFavorite = ref.watch(isFavoriteProvider(song.path));
     final isHidden = ref.watch(hiddenSongsProvider).contains(song.path);
-    // Whether an online song was kept (favorite, playlist); local songs
-    // always are.
-    final isSaved = ref.watch(
-      allSongsProvider.select(
-        (songs) => songs.value?.any((s) => s.path == song.path) ?? false,
-      ),
-    );
     final outer = actionsContext;
     final outerRef = actionsRef;
     return Column(
@@ -189,7 +182,6 @@ class _SongMenu extends ConsumerWidget {
             ),
             onPressed: () async {
               HapticFeedback.lightImpact();
-              await keepOnlineSongs(ref, [song]);
               await ref
                   .read(songRepositoryProvider)
                   .setFavorite(song.path, !isFavorite);
@@ -236,16 +228,14 @@ class _SongMenu extends ConsumerWidget {
               () => Navigator.of(outer).push(ArtistScreen.route(song.artist)),
             ),
           ),
-        // Online songs have no file to edit or cut.
-        if (!song.isOnline)
-          _Row(
-            icon: Icons.edit_outlined,
-            label: 'Edit tags & details',
-            onTap: close(
-              () => Navigator.of(outer).push(EditSongScreen.route(song)),
-            ),
+        _Row(
+          icon: Icons.edit_outlined,
+          label: 'Edit tags & details',
+          onTap: close(
+            () => Navigator.of(outer).push(EditSongScreen.route(song)),
           ),
-        if (Platform.isAndroid && !song.isOnline)
+        ),
+        if (Platform.isAndroid)
           _Row(
             icon: Icons.notifications_active_outlined,
             label: 'Set as ringtone',
@@ -271,22 +261,12 @@ class _SongMenu extends ConsumerWidget {
                 : hideSongs(outer, outerRef, [song]),
           ),
         ),
-        if (!song.isOnline)
-          _Row(
-            icon: Icons.delete_outline_rounded,
-            label: 'Delete from device',
-            color: context.colors.error,
-            onTap: close(() => deleteSongs(outer, outerRef, [song])),
-          )
-        else if (isSaved)
-          _Row(
-            icon: Icons.remove_circle_outline_rounded,
-            label: 'Remove from library',
-            color: context.colors.error,
-            onTap: close(
-              () => outerRef.read(songRepositoryProvider).delete([song.path]),
-            ),
-          ),
+        _Row(
+          icon: Icons.delete_outline_rounded,
+          label: 'Delete from device',
+          color: context.colors.error,
+          onTap: close(() => deleteSongs(outer, outerRef, [song])),
+        ),
         // Same bottom room as the other action sheets.
         const SizedBox(height: 8),
       ],
@@ -356,15 +336,6 @@ class _Row extends StatelessWidget {
       title: Text(label, style: Theme.of(context).textTheme.bodyLarge),
       onTap: onTap,
     );
-  }
-}
-
-/// YouTube songs join the library before they can be a favorite or go in
-/// a playlist, so they're still there next time.
-Future<void> keepOnlineSongs(WidgetRef ref, Iterable<Song> songs) async {
-  final repo = ref.read(songRepositoryProvider);
-  for (final song in songs) {
-    if (song.isOnline) await repo.saveOnline(song);
   }
 }
 
@@ -604,7 +575,6 @@ Future<void> showAddToPlaylist(
       : chosenId;
   if (playlistId == null) return;
 
-  await keepOnlineSongs(ref, songs);
   final repo = ref.read(playlistRepositoryProvider);
   var added = 0;
   for (final song in songs) {

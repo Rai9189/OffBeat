@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/layout.dart';
 import '../core/theme.dart';
 import '../models/song.dart';
 import '../providers/browse_provider.dart';
@@ -124,34 +125,73 @@ class _ShelfState extends State<Shelf> {
             ],
           ),
         ),
-        SizedBox(
-          // Picture plus its text, so larger text sizes don't cut it off.
-          height: widget.cardSize + cardTextHeight(context, widget.lines),
-          // A mouse can drag the row too, like a finger.
-          // The ‹ › buttons learn the row's length once it is laid out
-          // (and again when the window is resized).
-          child: NotificationListener<ScrollMetricsNotification>(
-            onNotification: (_) {
-              setState(() {});
-              return false;
-            },
-            child: ScrollConfiguration(
-              behavior: ScrollConfiguration.of(context)
-                  .copyWith(dragDevices: PointerDeviceKind.values.toSet()),
-              child: ListView.separated(
-                controller: _scroll,
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: widget.itemCount,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: widget.itemBuilder,
+        LayoutBuilder(
+          builder: (context, box) {
+            // On a laptop the cards grow so a whole number of them fills
+            // the width, instead of small cards and empty space on the right.
+            var size = widget.cardSize;
+            if (desktop && box.maxWidth > wideLayoutWidth - 248) {
+              final room = box.maxWidth - 32 + 12;
+              final count = (room / (widget.cardSize * 1.3 + 12)).floor();
+              if (count > 0) size = room / count - 12;
+            }
+            return _ShelfSize(
+              size: size,
+              child: SizedBox(
+                // Picture plus its text, so larger text sizes don't cut it off.
+                height: size + cardTextHeight(context, widget.lines),
+                // A mouse can drag the row too, like a finger.
+                // The ‹ › buttons learn the row's length once it is laid out
+                // (and again when the window is resized).
+                child: NotificationListener<ScrollMetricsNotification>(
+                  onNotification: (_) {
+                    setState(() {});
+                    return false;
+                  },
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(
+                      context,
+                    ).copyWith(dragDevices: PointerDeviceKind.values.toSet()),
+                    // On a laptop the row ends at the page margin, so the
+                    // next card doesn't peek in by a few pixels (the ‹ ›
+                    // buttons say there's more).
+                    child: Padding(
+                      padding: EdgeInsets.only(right: desktop ? 16 : 0),
+                      child: ListView.separated(
+                        controller: _scroll,
+                        scrollDirection: Axis.horizontal,
+                        padding: EdgeInsets.only(
+                          left: 16,
+                          right: desktop ? 0 : 16,
+                        ),
+                        itemCount: widget.itemCount,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: widget.itemBuilder,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ],
     );
   }
+}
+
+/// The card size a [Shelf] worked out for its width; its cards use it over
+/// their own.
+class _ShelfSize extends InheritedWidget {
+  const _ShelfSize({required this.size, required super.child});
+
+  final double size;
+
+  static double? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_ShelfSize>()?.size;
+
+  @override
+  bool updateShouldNotify(_ShelfSize old) => old.size != size;
 }
 
 /// Height of the text under a card's picture (gap included) at the
@@ -191,6 +231,7 @@ class _Card extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final size = _ShelfSize.maybeOf(context) ?? this.size;
     return SizedBox(
       width: size,
       child: GestureDetector(
@@ -206,20 +247,22 @@ class _Card extends StatelessWidget {
                 ? CrossAxisAlignment.center
                 : CrossAxisAlignment.start,
             children: [
-              round
-                  ? CoverArt(
-                      coverPath: coverPath,
-                      title: title,
-                      size: size,
-                      borderRadius: size / 2,
-                    )
-                  : CoverArt(
-                      coverPath: coverPath,
-                      title: title,
-                      artist: subtitle,
-                      size: size,
-                      borderRadius: Radii.medium,
-                    ),
+              _HoverLift(
+                child: round
+                    ? CoverArt(
+                        coverPath: coverPath,
+                        title: title,
+                        size: size,
+                        borderRadius: size / 2,
+                      )
+                    : CoverArt(
+                        coverPath: coverPath,
+                        title: title,
+                        artist: subtitle,
+                        size: size,
+                        borderRadius: Radii.medium,
+                      ),
+              ),
               const SizedBox(height: 8),
               Text(
                 title,
@@ -247,10 +290,18 @@ class _Card extends StatelessWidget {
 
 /// A song on a shelf: a tap plays the shelf from it.
 class SongCard extends ConsumerWidget {
-  const SongCard({super.key, required this.songs, required this.index});
+  const SongCard({
+    super.key,
+    required this.songs,
+    required this.index,
+    this.from,
+  });
 
   final List<Song> songs;
   final int index;
+
+  /// The shelf's name, for Now Playing.
+  final String? from;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -259,7 +310,7 @@ class SongCard extends ConsumerWidget {
       coverPath: song.coverPath,
       title: song.title,
       subtitle: song.artist,
-      onTap: () => playSongs(context, ref, songs, index),
+      onTap: () => playSongs(context, ref, songs, index, from: from),
       onMenu: (at) => showSongActions(context, ref, song, at: at),
     );
   }
@@ -295,5 +346,32 @@ class ArtistCard extends StatelessWidget {
     round: true,
     size: size,
     onTap: () => Navigator.of(context).push(ArtistScreen.route(artist.name)),
+  );
+}
+
+/// Grows [child] a little while the mouse is over it, so a card answers
+/// the pointer before it's clicked.
+class _HoverLift extends StatefulWidget {
+  const _HoverLift({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_HoverLift> createState() => _HoverLiftState();
+}
+
+class _HoverLiftState extends State<_HoverLift> {
+  var _over = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => _over = true),
+    onExit: (_) => setState(() => _over = false),
+    child: AnimatedScale(
+      scale: _over ? 1.04 : 1,
+      duration: context.motion(const Duration(milliseconds: 180)),
+      curve: Curves.easeOutCubic,
+      child: widget.child,
+    ),
   );
 }

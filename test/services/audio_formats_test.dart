@@ -18,11 +18,12 @@ void main() {
     }
   });
 
-  test('tags can be written to MP3, FLAC and M4A only', () {
+  test('tags can be written to MP3, FLAC, M4A and WAV only', () {
     expect(canWriteTags('/m/a.mp3'), isTrue);
     expect(canWriteTags('/m/a.flac'), isTrue);
     expect(canWriteTags('/m/a.M4A'), isTrue);
     expect(canWriteTags('/m/a.ogg'), isFalse);
-    expect(canWriteTags('/m/a.wav'), isFalse);
+    expect(canWriteTags('/m/a.wav'), isTrue);
+    expect(canWriteTags('/m/a.opus'), isFalse);
   });
 }

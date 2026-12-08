@@ -1,0 +1,361 @@
+part of '../settings_screen.dart';
+
+/// Merges playlists, favorites, plays, hidden songs and romaji fixes with
+/// OffBeat on another device on the same Wi-Fi, and copies songs only one
+/// side has. The laptop waits with a code; the phone finds it and sends the
+/// code. The work lives in [syncProvider], so leaving this page doesn't
+/// stop it.
+class SyncSettingsScreen extends ConsumerStatefulWidget {
+  const SyncSettingsScreen({super.key});
+
+  @override
+  ConsumerState<SyncSettingsScreen> createState() => _SyncSettingsState();
+}
+
+class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
+  static final _hosts = !Platform.isAndroid;
+
+  /// Songs ticked to copy here, and to send there.
+  final _pickedThere = <int>{};
+  final _pickedHere = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    final sync = ref.read(syncProvider.notifier);
+    final state = ref.read(syncProvider);
+    if (_hosts) {
+      if (!state.hosting) sync.startHost();
+    } else if (state.syncedAt == null) {
+      sync.startSearch();
+    }
+  }
+
+  Future<void> _syncWith(SyncPeer peer) async {
+    final sync = ref.read(syncProvider.notifier);
+    if (sync.knowsCode(peer)) return sync.syncWith(peer);
+    final code = await showNameDialog(
+      context,
+      title: 'Code on ${peer.name}',
+      hint: '• • • •',
+      confirmLabel: 'Sync',
+      pinLength: 4,
+    );
+    if (code == null || !mounted) return;
+    await sync.syncWith(peer, code);
+  }
+
+  static String _count(int n) => '$n ${n == 1 ? 'song' : 'songs'}';
+
+  static String _megabytes(int bytes) =>
+      '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+
+  static String _time(DateTime at) =>
+      '${at.hour.toString().padLeft(2, '0')}:'
+      '${at.minute.toString().padLeft(2, '0')}';
+
+  /// The laptop's card: its code while waiting, a button to stop.
+  Widget _hostCard(BuildContext context, SyncState state) {
+    final muted = context.colors.onSurfaceVariant;
+    final sync = ref.read(syncProvider.notifier);
+    final code = state.code;
+    if (code == null) {
+      return SettingsGroup(
+        children: [
+          ListTile(
+            title: const Text('Sync is off'),
+            subtitle: const Text('Turn it on to let the phone connect'),
+            trailing: FilledButton(
+              onPressed: sync.startHost,
+              child: const Text('Turn on'),
+            ),
+          ),
+        ],
+      );
+    }
+    return SettingsGroup(
+      children: [
+        // The code big and alone, readable from the phone's distance.
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+          child: Column(
+            children: [
+              Text(
+                'Ready to sync',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                code.split('').join(' '),
+                style: Theme.of(context).textTheme.displayMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: context.colors.primary,
+                  letterSpacing: 8,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'On your phone, open Settings › Sync with laptop and type '
+                'this code. It stays on while you use OffBeat, and turns off '
+                'after ${SyncSession.idleLimit.inMinutes} quiet minutes.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: muted),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: sync.stopHost,
+                child: const Text('Turn off'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The phone's list of laptops: a synced one says when, and the search
+  /// stops once one has synced.
+  Widget _peerList(BuildContext context, SyncState state) {
+    final muted = context.colors.onSurfaceVariant;
+    final sync = ref.read(syncProvider.notifier);
+    final peers = {
+      for (final peer in [?state.peer, ...state.peers])
+        peer.address.address: peer,
+    }.values;
+    Widget row(SyncPeer peer) {
+      final synced =
+          state.syncedAt != null && state.peer?.address == peer.address;
+      return ListTile(
+        leading: const Icon(Icons.laptop_rounded),
+        title: Text(peer.name),
+        subtitle: synced
+            ? Text(
+                '✓ Synced at ${_time(state.syncedAt!)}',
+                style: TextStyle(color: context.colors.primary),
+              )
+            : null,
+        trailing: synced
+            ? OutlinedButton(
+                onPressed: state.busy ? null : () => _syncWith(peer),
+                child: const Text('Sync again'),
+              )
+            : FilledButton(
+                onPressed: state.busy ? null : () => _syncWith(peer),
+                child: const Text('Sync'),
+              ),
+      );
+    }
+
+    return SettingsGroup(
+      children: [
+        for (final peer in peers) row(peer),
+        if (state.searching)
+          ListTile(
+            leading: const SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            title: Text(
+              peers.isEmpty
+                  ? 'Looking for OffBeat on this Wi-Fi…'
+                  : 'Still looking…',
+              style: TextStyle(color: muted),
+            ),
+          )
+        else
+          ListTile(
+            leading: Icon(Icons.search_rounded, color: muted),
+            title: Text('Search again', style: TextStyle(color: muted)),
+            onTap: sync.startSearch,
+          ),
+      ],
+    );
+  }
+
+  /// The "only on one side" lists, each with ticks and its button.
+  List<Widget> _songsToCopy(BuildContext context, SyncState state) {
+    final peer = state.peer;
+    if (peer == null || (state.onlyThere.isEmpty && state.onlyHere.isEmpty)) {
+      return [];
+    }
+    final sync = ref.read(syncProvider.notifier);
+    final idle = state.progress == null && !state.busy;
+    final there = [
+      for (final s in state.onlyThere)
+        if (_pickedThere.contains(s.index)) s,
+    ];
+    final here = [
+      for (final s in state.onlyHere)
+        if (_pickedHere.contains(s.path)) s,
+    ];
+    return [
+      if (state.onlyThere.isNotEmpty) ...[
+        SettingsSectionHeader(
+          'Only on ${peer.name} · ${state.onlyThere.length}',
+        ),
+        SettingsGroup(
+          children: [
+            CheckboxListTile(
+              title: const Text('All'),
+              value: there.length == state.onlyThere.length,
+              onChanged: idle
+                  ? (all) => setState(() {
+                      _pickedThere.clear();
+                      if (all ?? false) {
+                        _pickedThere.addAll(
+                          state.onlyThere.map((s) => s.index),
+                        );
+                      }
+                    })
+                  : null,
+            ),
+            for (final song in state.onlyThere)
+              CheckboxListTile(
+                dense: true,
+                title: Text(
+                  song.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${song.artist} · ${_megabytes(song.size)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                value: _pickedThere.contains(song.index),
+                onChanged: idle
+                    ? (on) => setState(
+                        () => (on ?? false)
+                            ? _pickedThere.add(song.index)
+                            : _pickedThere.remove(song.index),
+                      )
+                    : null,
+              ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: FilledButton.icon(
+                onPressed: idle && there.isNotEmpty
+                    ? () {
+                        setState(_pickedThere.clear);
+                        sync.copyHere(there);
+                      }
+                    : null,
+                icon: const Icon(Icons.download_rounded),
+                label: Text(
+                  'Copy ${_count(there.length)} here · '
+                  '${_megabytes(there.fold(0, (sum, s) => sum + s.size))}',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+      if (state.onlyHere.isNotEmpty) ...[
+        SettingsSectionHeader('Only on this device · ${state.onlyHere.length}'),
+        SettingsGroup(
+          children: [
+            ExpansionTile(
+              title: Text('Send songs to ${peer.name}'),
+              children: [
+                CheckboxListTile(
+                  title: const Text('All'),
+                  value: here.length == state.onlyHere.length,
+                  onChanged: idle
+                      ? (all) => setState(() {
+                          _pickedHere.clear();
+                          if (all ?? false) {
+                            _pickedHere.addAll(
+                              state.onlyHere.map((s) => s.path),
+                            );
+                          }
+                        })
+                      : null,
+                ),
+                for (final song in state.onlyHere)
+                  CheckboxListTile(
+                    dense: true,
+                    title: Text(
+                      song.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      song.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    value: _pickedHere.contains(song.path),
+                    onChanged: idle
+                        ? (on) => setState(
+                            () => (on ?? false)
+                                ? _pickedHere.add(song.path)
+                                : _pickedHere.remove(song.path),
+                          )
+                        : null,
+                  ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: FilledButton.icon(
+                    onPressed: idle && here.isNotEmpty
+                        ? () {
+                            setState(_pickedHere.clear);
+                            sync.sendThere(here);
+                          }
+                        : null,
+                    icon: const Icon(Icons.upload_rounded),
+                    label: Text('Send ${_count(here.length)} to ${peer.name}'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(syncProvider);
+    return _SettingsPage(
+      title: 'Sync',
+      busy: state.busy,
+      children: [
+        if (_hosts) _hostCard(context, state) else _peerList(context, state),
+        if (state.progress case final progress?)
+          settingsColumn(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(32, 16, 32, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(progress),
+                  const SizedBox(height: 8),
+                  const LinearProgressIndicator(),
+                ],
+              ),
+            ),
+          ),
+        if (state.message case final message?)
+          settingsColumn(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(32, 16, 32, 0),
+              child: SizedBox(width: double.infinity, child: Text(message)),
+            ),
+          ),
+        ..._songsToCopy(context, state),
+        _Footnote(
+          _hosts
+              ? 'Both need the same Wi-Fi. Songs from the phone go in '
+                    'Music\\OffBeat.'
+              : 'Open Settings › Sync with phone on the laptop, on the same '
+                    'Wi-Fi. Playlists, favorites, plays, hidden songs and romaji '
+                    'fixes are merged both ways. Songs only one side has can be '
+                    'copied over; they go in Music/OffBeat. Copies go on while '
+                    'you use the rest of OffBeat.',
+        ),
+      ],
+    );
+  }
+}

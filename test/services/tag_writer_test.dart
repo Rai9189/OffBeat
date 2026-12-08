@@ -260,5 +260,28 @@ void main() {
     final at = ByteData.sublistView(cleaned)
         .getUint32(text.indexOf('stco') + 12);
     expect(cleaned.sublist(at, at + audio.length), audio);
+
+    // A remuxed DASH download: audio first, then moov ending with an empty
+    // udta right before Android's meta. The tag list goes in where the
+    // dropped meta started (this used to throw a RangeError).
+    final tail = Uint8List.fromList([
+      ...ftyp,
+      ...box('mdat', audio),
+      ...box('moov', [
+        ...box(
+          'trak',
+          box('mdia', box('minf', box('stbl', stco(ftyp.length + 8)))),
+        ),
+        ...box('udta', const []),
+        ...android,
+      ]),
+    ]);
+    final fixed = prepareMp4(tail)!;
+    final fixedText = String.fromCharCodes(fixed);
+    expect(fixedText.contains('mdta'), isFalse);
+    expect(fixedText.contains('ilst'), isTrue);
+    final audioAt = ftyp.length + 8;
+    expect(fixed.sublist(audioAt, audioAt + audio.length), audio);
+    expect(prepareMp4(fixed), isNull);
   });
 }

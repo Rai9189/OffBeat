@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -16,9 +15,7 @@ final coverCornersProvider = FutureProvider.family<List<Color>?, String>((
   coverPath,
 ) async {
   try {
-    final bytes = coverPath.startsWith('http')
-        ? await _download(Uri.parse(coverPath))
-        : await File(coverPath).readAsBytes();
+    final bytes = await File(coverPath).readAsBytes();
     final codec = await ui.instantiateImageCodec(
       bytes,
       targetWidth: 2,
@@ -41,18 +38,6 @@ final coverCornersProvider = FutureProvider.family<List<Color>?, String>((
     return null;
   }
 });
-
-Future<Uint8List> _download(Uri url) async {
-  final client = HttpClient();
-  try {
-    final response = await (await client.getUrl(url)).close();
-    final builder = BytesBuilder(copy: false);
-    await response.forEach(builder.add);
-    return builder.takeBytes();
-  } finally {
-    client.close();
-  }
-}
 
 /// The cover's colors as soft blobs drifting slowly behind Now Playing, like
 /// a lava lamp. Still when the phone asks for less motion or "Reduce blur"

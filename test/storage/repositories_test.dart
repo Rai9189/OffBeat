@@ -29,7 +29,8 @@ void main() {
     test('adds new songs sorted by title', () async {
       final result = await songs.sync([song('b'), song('A')]);
 
-      expect(result, (added: 2, removed: 0));
+      expect((result.added, result.removed), (2, 0));
+      expect(result.moved, isEmpty);
       expect((await songs.getAll()).map((s) => s.title), ['A', 'b']);
     });
 
@@ -54,9 +55,48 @@ void main() {
 
       final result = await songs.sync([song('b')]);
 
-      expect(result, (added: 0, removed: 1));
+      expect((result.added, result.removed), (0, 1));
       expect((await songs.getAll()).map((s) => s.title), ['b']);
       expect(await playlists.watchSongs(id).first, isEmpty);
+    });
+
+    Song sized(String name, int size) => Song(
+      path: '/music/$name.mp3',
+      title: name,
+      artist: 'Artist',
+      size: size,
+      duration: const Duration(minutes: 3),
+    );
+
+    test('a file renamed outside keeps favorite, playlist and plays', () async {
+      await songs.sync([sized('a', 100), sized('b', 200)]);
+      await songs.setFavorite('/music/a.mp3', true);
+      final id = await playlists.create('Mix');
+      await playlists.addSong(id, '/music/a.mp3');
+      await songs.addPlay('/music/a.mp3');
+
+      final result = await songs.sync([sized('renamed', 100), sized('b', 200)]);
+
+      expect(result.moved, [('/music/a.mp3', '/music/renamed.mp3')]);
+      expect((result.added, result.removed), (0, 0));
+      final moved = (await songs.getAll()).firstWhere(
+        (s) => s.path == '/music/renamed.mp3',
+      );
+      expect(moved.isFavorite, isTrue);
+      expect(moved.title, 'renamed');
+      expect((await playlists.watchSongs(id).first).single.path, moved.path);
+      expect(await songs.watchRecentlyPlayed().first, [moved.path]);
+    });
+
+    test('look-alike files are not taken for a rename', () async {
+      await songs.sync([sized('a', 100)]);
+      await songs.setFavorite('/music/a.mp3', true);
+
+      final result = await songs.sync([sized('x', 100), sized('y', 100)]);
+
+      expect(result.moved, isEmpty);
+      expect((result.added, result.removed), (2, 1));
+      expect((await songs.getAll()).any((s) => s.isFavorite), isFalse);
     });
   });
 
@@ -93,6 +133,45 @@ void main() {
 
       expect((await songs.getAll()).map((s) => s.title), ['b']);
       expect(await playlists.watchSongs(id).first, isEmpty);
+    });
+
+    Song sized(String name, int size) => Song(
+      path: '/music/$name.mp3',
+      title: name,
+      artist: 'Artist',
+      size: size,
+      duration: const Duration(minutes: 3),
+    );
+
+    test('a file renamed outside keeps favorite, playlist and plays', () async {
+      await songs.sync([sized('a', 100), sized('b', 200)]);
+      await songs.setFavorite('/music/a.mp3', true);
+      final id = await playlists.create('Mix');
+      await playlists.addSong(id, '/music/a.mp3');
+      await songs.addPlay('/music/a.mp3');
+
+      final result = await songs.sync([sized('renamed', 100), sized('b', 200)]);
+
+      expect(result.moved, [('/music/a.mp3', '/music/renamed.mp3')]);
+      expect((result.added, result.removed), (0, 0));
+      final moved = (await songs.getAll()).firstWhere(
+        (s) => s.path == '/music/renamed.mp3',
+      );
+      expect(moved.isFavorite, isTrue);
+      expect(moved.title, 'renamed');
+      expect((await playlists.watchSongs(id).first).single.path, moved.path);
+      expect(await songs.watchRecentlyPlayed().first, [moved.path]);
+    });
+
+    test('look-alike files are not taken for a rename', () async {
+      await songs.sync([sized('a', 100)]);
+      await songs.setFavorite('/music/a.mp3', true);
+
+      final result = await songs.sync([sized('x', 100), sized('y', 100)]);
+
+      expect(result.moved, isEmpty);
+      expect((result.added, result.removed), (2, 1));
+      expect((await songs.getAll()).any((s) => s.isFavorite), isFalse);
     });
   });
 
@@ -148,7 +227,7 @@ void main() {
           await playlists.addSong(id, '/music/$name.mp3');
         }
 
-        // b is hidden (say, an online song while offline).
+        // b is hidden (say, by a hidden folder).
         await playlists.reorder(id, ['/music/c.mp3', '/music/a.mp3']);
 
         final titles = (await playlists.watchSongs(id).first).map(
@@ -157,17 +236,6 @@ void main() {
         expect(titles, ['c', 'a', 'b']);
       },
     );
-
-    test('a scan keeps saved YouTube songs', () async {
-      await songs.saveOnline(
-        Song.youtube(videoId: 'abc', title: 'Ann - Song', channel: 'Ch'),
-      );
-      await songs.sync([song('a')]);
-
-      final saved = (await songs.getAll()).where((s) => s.isOnline).single;
-      expect(saved.path, 'youtube:abc');
-      expect(saved.artist, 'Ann');
-    });
 
     test('lists empty playlists with a count of zero', () async {
       await playlists.create('Empty');
@@ -195,6 +263,15 @@ void main() {
   });
 
   group('SettingsRepository', () {
+    test('romaji fixes follow a renamed song', () async {
+      await settings.setRomajiFixes('/a.mp3', {'剣': 'tsurugi'});
+
+      await settings.moveRomajiFixes('/a.mp3', '/a.m4a');
+
+      expect(await settings.getRomajiFixes('/a.m4a'), {'剣': 'tsurugi'});
+      expect(await settings.getRomajiFixes('/a.mp3'), isEmpty);
+    });
+
     test('has sensible defaults', () async {
       expect(await settings.getMusicFolders(), isEmpty);
       expect(await settings.getHiddenFolders(), isEmpty);
@@ -312,8 +389,8 @@ void main() {
     },
   );
 
-  test('plays of unsaved YouTube songs are not counted', () async {
-    await songs.addPlay('youtube:nope');
+  test('plays of songs not in the library are not counted', () async {
+    await songs.addPlay('/music/nope.mp3');
     expect(await songs.watchRecentlyPlayed().first, isEmpty);
   });
 

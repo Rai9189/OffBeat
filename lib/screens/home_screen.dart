@@ -16,6 +16,7 @@ import '../providers/sound_provider.dart';
 import '../services/audio_permission.dart';
 import '../services/home_widget.dart';
 import '../services/lyrics_loader.dart';
+import '../services/windows_media.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/floating_tabs.dart';
@@ -29,6 +30,7 @@ import '../widgets/sleep_timer_button.dart';
 import '../widgets/song_list.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/sound_sheet.dart';
+import '../widgets/sync_status.dart';
 import 'favorites_screen.dart';
 import 'home_tab.dart';
 import 'library_screen.dart';
@@ -37,6 +39,8 @@ import 'playlist_detail_screen.dart';
 import 'playlists_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/toast.dart';
+
+part 'home/wide_layout.dart';
 
 /// App shell: the tabs plus navigation and player. Phones get a bottom bar
 /// and mini player; wide windows a sidebar and a Now Playing panel.
@@ -91,6 +95,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.watch(playCountProvider);
     ref.watch(soundEffectsProvider);
     ref.watch(homeWidgetProvider);
+    ref.watch(windowsMediaProvider);
     ref.watch(mediaFavoriteProvider);
     ref.watch(lyricsAheadProvider);
     _listenForMessages();
@@ -289,49 +294,60 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         removeBottom: true,
         child: Padding(
           padding: EdgeInsets.fromLTRB(4, 0, 4, systemBar + 8),
-          // The height eases while the old bar fades out and the new one
-          // fades in, rising a little, so folding reads as one motion.
-          child: AnimatedSize(
-            duration: context.motion(const Duration(milliseconds: 320)),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.bottomCenter,
-            child: AnimatedSwitcher(
-              duration: context.motion(const Duration(milliseconds: 260)),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              layoutBuilder: (current, previous) => Stack(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Songs copying with the laptop, over the player.
+              const SyncProgressPill(),
+              // The height eases while the old bar fades out and the new
+              // one fades in, rising a little, so folding reads as one
+              // motion.
+              AnimatedSize(
+                duration: context.motion(const Duration(milliseconds: 320)),
+                curve: Curves.easeOutCubic,
                 alignment: Alignment.bottomCenter,
-                children: [
-                  // Both bars hold the mini player's cover Hero; only the
-                  // new one may fly to Now Playing.
-                  for (final old in previous)
-                    HeroMode(enabled: false, child: old),
-                  ?current,
-                ],
-              ),
-              transitionBuilder: (child, animation) => FadeTransition(
-                opacity: animation,
-                child: SlideTransition(
-                  position: Tween(
-                    begin: const Offset(0, 0.15),
-                    end: Offset.zero,
-                  ).animate(animation),
-                  child: child,
+                child: AnimatedSwitcher(
+                  duration: context.motion(const Duration(milliseconds: 260)),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  layoutBuilder: (current, previous) => Stack(
+                    alignment: Alignment.bottomCenter,
+                    children: [
+                      // Both bars hold the mini player's cover Hero; only the
+                      // new one may fly to Now Playing.
+                      for (final old in previous)
+                        HeroMode(enabled: false, child: old),
+                      ?current,
+                    ],
+                  ),
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween(
+                        begin: const Offset(0, 0.15),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  // The selection's action bar takes the tab bar's place.
+                  child: ref.watch(selectingSongsProvider)
+                      ? const SizedBox(
+                          key: ValueKey('selecting'),
+                          width: double.infinity,
+                        )
+                      : _folded
+                      ? KeyedSubtree(
+                          key: const ValueKey('folded'),
+                          child: folded,
+                        )
+                      : KeyedSubtree(
+                          key: const ValueKey('unfolded'),
+                          child: unfolded,
+                        ),
                 ),
               ),
-              // The selection's action bar takes the tab bar's place.
-              child: ref.watch(selectingSongsProvider)
-                  ? const SizedBox(
-                      key: ValueKey('selecting'),
-                      width: double.infinity,
-                    )
-                  : _folded
-                  ? KeyedSubtree(key: const ValueKey('folded'), child: folded)
-                  : KeyedSubtree(
-                      key: const ValueKey('unfolded'),
-                      child: unfolded,
-                    ),
-            ),
+            ],
           ),
         ),
       ),
@@ -382,16 +398,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                     ),
                   ),
-                  if (_panel case final panel?) ...[
-                    const VerticalDivider(width: 1),
-                    SizedBox(
-                      width: 340,
-                      child: _SidePanel(
-                        panel: panel,
-                        onClose: () => setState(() => _panel = null),
-                      ),
+                  // Lyrics or queue slide in from the right edge.
+                  AnimatedSwitcher(
+                    duration: context.motion(const Duration(milliseconds: 260)),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) => SizeTransition(
+                      sizeFactor: animation,
+                      axis: Axis.horizontal,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FadeTransition(opacity: animation, child: child),
                     ),
-                  ],
+                    child: switch (_panel) {
+                      final panel? => Row(
+                        key: ValueKey(panel),
+                        children: [
+                          const VerticalDivider(width: 1),
+                          SizedBox(
+                            width: 340,
+                            child: _SidePanel(
+                              panel: panel,
+                              onClose: () => setState(() => _panel = null),
+                            ),
+                          ),
+                        ],
+                      ),
+                      null => const SizedBox.shrink(),
+                    },
+                  ),
                 ],
               ),
             ),
@@ -456,11 +490,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.listen(failedSongProvider, (_, failed) {
       final song = failed.value;
       if (song != null) {
-        _showSnackBar(
-          song.isOnline
-              ? "Skipped \"${song.title}\": can't reach YouTube right now"
-              : "Skipped \"${song.title}\": can't play this file",
-        );
+        _showSnackBar("Skipped \"${song.title}\": can't play this file");
       }
     });
   }
@@ -502,7 +532,7 @@ class _TabFadeState extends State<_TabFade>
     with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 150),
+    duration: const Duration(milliseconds: 260),
     value: 1,
   );
   late final _opacity = CurvedAnimation(
@@ -527,9 +557,17 @@ class _TabFadeState extends State<_TabFade>
     super.dispose();
   }
 
+  // The new tab rises a little as it fades in, so the change reads.
+  late final _offset = Tween(
+    begin: const Offset(0, 0.012),
+    end: Offset.zero,
+  ).animate(_opacity);
+
   @override
-  Widget build(BuildContext context) =>
-      FadeTransition(opacity: _opacity, child: widget.child);
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: _opacity,
+    child: SlideTransition(position: _offset, child: widget.child),
+  );
 }
 
 /// Keeps a tab alive while another is shown, so it keeps its scroll and
@@ -557,317 +595,6 @@ class _KeepAliveState extends State<_KeepAlive>
 
 /// What the laptop layout shows on the right.
 enum _Panel { lyrics, queue }
-
-/// The laptop layout's left column: the tabs, then your playlists. Slim,
-/// icons only, when the window is small or short.
-class _Sidebar extends ConsumerWidget {
-  const _Sidebar({
-    required this.extended,
-    required this.selected,
-    required this.onSelect,
-    required this.onOpenPlaylist,
-  });
-
-  final bool extended;
-  final int selected;
-  final ValueChanged<int> onSelect;
-  final ValueChanged<int> onOpenPlaylist;
-
-  static const _tabs = _HomeScreenState._tabs;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final logo = SvgPicture.asset('assets/logo/offbeat.svg', width: 36);
-    if (!extended) {
-      return NavigationRail(
-        selectedIndex: selected,
-        onDestinationSelected: onSelect,
-        labelType: NavigationRailLabelType.all,
-        backgroundColor: Colors.transparent,
-        leading: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: logo,
-        ),
-        destinations: [
-          for (final tab in _tabs)
-            NavigationRailDestination(
-              icon: Icon(tab.icon),
-              selectedIcon: Icon(tab.selectedIcon),
-              label: Text(tab.label),
-            ),
-        ],
-      );
-    }
-
-    final colors = context.colors;
-    final textTheme = Theme.of(context).textTheme;
-    final playlists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
-    return SizedBox(
-      width: 248,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 20, 8, 20),
-              child: Row(
-                children: [
-                  logo,
-                  const SizedBox(width: 12),
-                  Text('OffBeat', style: textTheme.titleLarge),
-                ],
-              ),
-            ),
-            for (final (index, tab) in _tabs.indexed)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 2),
-                child: ListTile(
-                  selected: index == selected,
-                  selectedColor: colors.primary,
-                  selectedTileColor: colors.primary.withValues(alpha: 0.14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(Radii.medium),
-                  ),
-                  leading: Icon(
-                    index == selected ? tab.selectedIcon : tab.icon,
-                  ),
-                  title: Text(tab.label),
-                  onTap: () => onSelect(index),
-                ),
-              ),
-            if (playlists.isNotEmpty) ...[
-              const Divider(height: 24),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text(
-                  'Your playlists',
-                  style: textTheme.labelLarge?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  children: [
-                    for (final playlist in playlists)
-                      ListTile(
-                        dense: true,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(Radii.medium),
-                        ),
-                        leading: CoverArt(
-                          coverPath: playlist.coverPath,
-                          title: playlist.name,
-                          size: 36,
-                        ),
-                        title: Text(
-                          playlist.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${playlist.songCount} '
-                          '${playlist.songCount == 1 ? 'song' : 'songs'}',
-                          style: TextStyle(color: colors.onSurfaceVariant),
-                        ),
-                        onTap: () => onOpenPlaylist(playlist.id),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The laptop layout's player along the bottom: the song on the left, the
-/// controls and seek bar in the middle, the extras on the right.
-class _PlayerBar extends ConsumerWidget {
-  const _PlayerBar({required this.panel, required this.onPanel});
-
-  final _Panel? panel;
-  final ValueChanged<_Panel> onPanel;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final song = ref.watch(currentSongProvider).value;
-    if (song == null) return const SizedBox.shrink();
-    final colors = context.colors;
-    void openNowPlaying() =>
-        Navigator.of(context).push(NowPlayingScreen.route());
-
-    return Material(
-      color: colors.surfaceContainerLowest,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        child: Row(
-          children: [
-            Expanded(
-              flex: 3,
-              child: Row(
-                children: [
-                  // The cover and title open the full player, as in other
-                  // desktop music apps.
-                  Flexible(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(Radii.small),
-                      onTap: openNowPlaying,
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CoverArt(
-                              coverPath: song.coverPath,
-                              title: song.title,
-                              artist: song.artist,
-                              size: 56,
-                            ),
-                            const SizedBox(width: 12),
-                            Flexible(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  SongTitle(song: song),
-                                  Text(
-                                    song.artist,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  FavoriteButton(song: song),
-                ],
-              ),
-            ),
-            Expanded(
-              flex: 4,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 320),
-                    child: const PlayerControls(showModes: true, dense: true),
-                  ),
-                  PlayingSeekBar(fallback: song.duration, inline: true),
-                ],
-              ),
-            ),
-            Expanded(
-              flex: 3,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  IconButton(
-                    tooltip: 'Lyrics',
-                    isSelected: panel == _Panel.lyrics,
-                    icon: const Icon(Icons.lyrics_outlined),
-                    selectedIcon: const Icon(Icons.lyrics_rounded),
-                    onPressed: () => onPanel(_Panel.lyrics),
-                  ),
-                  IconButton(
-                    tooltip: 'Queue',
-                    isSelected: panel == _Panel.queue,
-                    icon: const Icon(Icons.queue_music_outlined),
-                    onPressed: () => onPanel(_Panel.queue),
-                  ),
-                  const SleepTimerButton(),
-                  IconButton(
-                    tooltip: 'Sound',
-                    icon: const Icon(Icons.graphic_eq_rounded),
-                    onPressed: () => showSoundSheet(context),
-                  ),
-                  IconButton(
-                    tooltip: 'Full player',
-                    icon: const Icon(Icons.open_in_full_rounded),
-                    onPressed: openNowPlaying,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Lyrics or the queue, beside the page in the laptop layout.
-class _SidePanel extends ConsumerWidget {
-  const _SidePanel({required this.panel, required this.onClose});
-
-  final _Panel panel;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final song = ref.watch(currentSongProvider).value;
-    final lyrics = song == null
-        ? Lyrics.none
-        : ref.watch(lyricsProvider(song.path)).value ?? Lyrics.none;
-    // Still being read: blank for a moment rather than "No lyrics".
-    final loading =
-        song != null &&
-        ref.watch(lyricsProvider(song.path)).isLoading &&
-        !ref.watch(lyricsProvider(song.path)).hasValue;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  panel == _Panel.lyrics ? 'Lyrics' : 'Queue',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Close',
-                icon: const Icon(Icons.close_rounded),
-                onPressed: onClose,
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: switch (panel) {
-            _Panel.queue => const QueueView(),
-            _ when loading => const SizedBox.shrink(),
-            _ when song == null || lyrics.isEmpty => const EmptyState(
-              icon: Icons.lyrics_outlined,
-              title: 'No lyrics',
-              hint: 'Find lyrics for this song with ⋮ › Edit tags & details.',
-            ),
-            _ => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: LyricsView(
-                // A new view when the song or its lyrics change.
-                key: ValueKey((song.path, lyrics.text)),
-                lyrics: lyrics,
-                songPath: song.path,
-              ),
-            ),
-          },
-        ),
-      ],
-    );
-  }
-}
 
 /// A round glass button beside the folded mini player.
 class _RoundGlassButton extends StatelessWidget {

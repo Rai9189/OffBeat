@@ -15,7 +15,6 @@ import 'seek_bar.dart';
 import 'sleep_timer_button.dart';
 import 'queue_sheet.dart';
 import 'song_list.dart';
-import 'song_actions.dart';
 import 'sound_sheet.dart';
 
 /// Big cover, title, seek bar and all controls. Used full-screen on phones
@@ -270,10 +269,7 @@ class FavoriteButton extends ConsumerWidget {
           : context.colors.onSurfaceVariant,
       onPressed: () {
         HapticFeedback.lightImpact();
-        keepOnlineSongs(ref, [song]).then(
-          (_) =>
-              ref.read(songRepositoryProvider).setFavorite(path, !isFavorite),
-        );
+        ref.read(songRepositoryProvider).setFavorite(path, !isFavorite);
       },
     );
   }

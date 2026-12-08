@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../services/romanizer.dart';
 import 'database_provider.dart';
 
 /// How lyrics written in other scripts (Japanese, Korean, Chinese, ...)
@@ -41,8 +42,7 @@ class LyricsScriptNotifier extends Notifier<LyricsScript> {
 
 /// Readings fixed by hand in one song's romaji (word as written → romaji),
 /// for kanji the dictionary reads one way and the song sings another.
-// ponytail: kept by file path, so renaming the file loses them; key them by
-// song id if that bites.
+// Kept by file path; moveSongSettings hands them over on a rename or move.
 final romajiFixesProvider =
     NotifierProvider.family<RomajiFixes, Map<String, String>, String>(
       RomajiFixes.new,
@@ -71,3 +71,10 @@ class RomajiFixes extends Notifier<Map<String, String>> {
     await ref.read(settingsRepositoryProvider).setRomajiFixes(songPath, state);
   }
 }
+
+/// Japanese readings kept by lyric line in settings, so lines read on the
+/// phone read the same on a computer without a dictionary (they sync).
+final readingStoreProvider = Provider<ReadingStore>((ref) {
+  final settings = ref.watch(settingsRepositoryProvider);
+  return (get: settings.getReadings, put: settings.putReadings);
+});

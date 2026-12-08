@@ -209,3 +209,48 @@ Belum dites di HP dari sesi 2026-11-26:
 - [ ] Mode lirik pindah lagu tanpa cover berkedip.
 - [ ] Tombol ♡ dan ✕ di panel media.
 - [ ] MachineGun Kiss bisa diputar setelah scan ulang.
+
+## 2026-11-26 · Sesi sore, berhenti di tengah (ingatkan, lanjutkan)
+
+Selesai hari ini (belum di-commit, sekitar 45 file): data tetap ikut saat file di-rename atau
+dipindah, backup & restore lengkap, pemecahan file besar, kode YouTube dihapus, sync Wi-Fi
+HP ↔ laptop, Check library, edit tag WAV, "Playing from" di Now Playing, pengaturan hasil
+restore langsung berlaku.
+
+Sedang dikerjakan saat berhenti:
+- [x] (beres, dites 2026-11-26) Fix di Check library gagal: "RangeError (end) … 4293838". Remux di HP berhasil; yang
+      gagal penulisan tag ke .m4a hasil remux. Penyebab sudah ketemu dan sudah diperbaiki di
+      kode, tes yang meniru kasusnya sudah ditulis. Tinggal: betulkan angka offset di tes itu,
+      jalankan semua tes, build APK, lalu Fix lagi di HP. File asli 3 lagu .mp3 palsu belum
+      berubah; cadangan "In This Shirt" ada di scratchpad sesi.
+- [x] (beres, dites dengan laptop tiruan) Sync: HP tidak menemukan laptop karena laptop tersambung ke hotspot HP, sementara HP
+      memakai data seluler. Sudah diperbaiki di APK yang terpasang sekarang, belum dicoba.
+
+Belum dites di HP:
+- [ ] Sync dengan OffBeat laptop sungguhan (dengan laptop tiruan sudah OK).
+- [x] Fix 3 lagu .mp3 palsu: jadi .m4a, cover dan judul tetap ada, bisa diputar.
+- [ ] Hide file AutoBackup/AutoPlaylist (.wav berisi ZIP dari XMusic) lewat Check library.
+- [ ] Edit tag satu lagu WAV, cek di OffBeat dan di player Samsung.
+- [x] "Playing from" tampil (dicek dari pencarian; playlist dan album belum).
+- [ ] Back up everything lalu restore.
+- [ ] Rename lagu favorit lewat file manager, scan ulang: favorit, playlist, Replay tetap ada.
+- [ ] Versi laptop masih build lama (sebelum Check library, WAV, Playing from).
+
+## 2026-11-26 · EQ di laptop (dilewati dulu)
+
+- [ ] EQ dan bass belum ada di laptop. Plugin pemutar laptop (just_audio_media_kit)
+      menyembunyikan pemutar mpv-nya, jadi filter equalizer tidak bisa dipasang dari OffBeat.
+      Jalannya: salinan sendiri (fork) plugin itu di dalam proyek, ±3–4 jam. Kekurangannya,
+      kalau plugin aslinya diperbarui, salinan harus diperbarui manual. Diputuskan: lewati dulu.
+
+## 2026-11-26 · Tes HP ↔ laptop (malam)
+
+- [x] Sync dengan OffBeat laptop sungguhan: "got 1 playlist, 4 plays".
+- [x] Salin laptop → HP: 1 lagu ke Music/OffBeat, MD5 sama dengan aslinya.
+- [x] Kirim HP → laptop: 20.000.mp3 ke Music\OffBeat, MD5 sama, langsung masuk library laptop.
+- [x] Romaji Rewrite The Story di laptop sama dengan HP (bacaan ikut lewat sync, 30 baris).
+- [x] Kontrol media Windows: offbeat.exe terdaftar dengan judul, artis, status, dan sampul.
+- [ ] Daftar "Only on laptop" belum berkurang setelah lagu disalin (sudah diperbaiki di kode,
+      APK baru dipasang; versi laptop perlu build ulang saat OffBeat laptop ditutup).
+- [ ] Belum dicoba langsung oleh pengguna: tombol media keyboard saat jendela lain di depan,
+      Fix .mp3 palsu di laptop.

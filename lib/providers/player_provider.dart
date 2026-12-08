@@ -22,6 +22,19 @@ final _playingSongProvider = StreamProvider<Song?>(
 /// The song that is playing (or paused), with its tags as saved in the
 /// library, so an edit shows at once. The player's own copy of a song
 /// doesn't change.
+/// Where the queue was started from ("Road trip", "Favorites", "Library"),
+/// shown on Now Playing. Null when unknown, e.g. after a restart.
+final playingFromProvider = NotifierProvider<PlayingFrom, String?>(
+  PlayingFrom.new,
+);
+
+class PlayingFrom extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? from) => state = from;
+}
+
 final currentSongProvider = NotifierProvider<_CurrentSong, AsyncValue<Song?>>(
   _CurrentSong.new,
 );

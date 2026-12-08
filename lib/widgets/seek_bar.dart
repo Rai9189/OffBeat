@@ -94,11 +94,19 @@ class _SeekBarState extends State<SeekBar> {
     );
 
     if (widget.inline) {
+      // Each time in a box of its own width, apart from the bar, so the bar
+      // doesn't shift as the digits change ("9:59" → "10:00").
+      Widget time(Widget child, Alignment align) => SizedBox(
+        width: 48,
+        child: Align(alignment: align, child: child),
+      );
       return Row(
         children: [
-          elapsed,
+          time(elapsed, Alignment.centerRight),
+          const SizedBox(width: 12),
           Expanded(child: slider),
-          end,
+          const SizedBox(width: 12),
+          time(end, Alignment.centerLeft),
         ],
       );
     }
