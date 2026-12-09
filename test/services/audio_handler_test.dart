@@ -101,13 +101,33 @@ void main() {
     expect(at(const Duration(seconds: 4), const Duration(seconds: 5)), isFalse);
   });
 
-  test('a song that fails goes to the exact song after it, 3 times at most',
-      () {
-    expect(nextAfterError(2, 6, 0), 3);
-    expect(nextAfterError(4, 6, 2), 5);
-    // The last song, too many failures in a row, or no index: stop.
-    expect(nextAfterError(5, 6, 0), isNull);
-    expect(nextAfterError(1, 6, 3), isNull);
-    expect(nextAfterError(null, 6, 0), isNull);
+  test(
+    'a song that fails goes to the exact song after it, 3 times at most',
+    () {
+      expect(nextAfterError(2, 6, 0), 3);
+      expect(nextAfterError(4, 6, 2), 5);
+      // The last song, too many failures in a row, or no index: stop.
+      expect(nextAfterError(5, 6, 0), isNull);
+      expect(nextAfterError(1, 6, 3), isNull);
+      expect(nextAfterError(null, 6, 0), isNull);
+    },
+  );
+
+  group('entriesToSwap', () {
+    test('lists entries playing the wrong file, last first', () {
+      expect(entriesToSwap(['a', 'b.k', 'c', 'd'], ['a', 'b', 'c.k', 'd'], 0), [
+        2,
+        1,
+      ]);
+    });
+
+    test('leaves the current entry out (it is swapped at its spot)', () {
+      expect(entriesToSwap(['a.k', 'b'], ['a', 'b.k'], 0), [1]);
+      expect(entriesToSwap(['a.k'], ['a'], null), [0]);
+    });
+
+    test('is empty when every entry plays what it should', () {
+      expect(entriesToSwap(['a', 'b'], ['a', 'b'], 1), isEmpty);
+    });
   });
 }

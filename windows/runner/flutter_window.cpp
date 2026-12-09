@@ -3,10 +3,12 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "decode.h"
 #include "japanese.h"
 #include "media_controls.h"
 #include "power.h"
 #include "remux.h"
+#include "separate.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -32,6 +34,10 @@ bool FlutterWindow::OnCreate() {
   RegisterJapaneseChannel(flutter_controller_->engine()->messenger());
   RegisterRemuxChannel(flutter_controller_->engine()->messenger());
   RegisterPowerChannel(flutter_controller_->engine()->messenger());
+  RegisterDecodeChannel(flutter_controller_->engine()->messenger(),
+                        GetHandle());
+  RegisterSeparateChannel(flutter_controller_->engine()->messenger(),
+                          GetHandle());
   RegisterMediaControls(flutter_controller_->engine()->messenger(),
                         GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
@@ -71,6 +77,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   if (HandleMediaControlsMessage(message, wparam)) return 0;
+  if (HandleDecodeMessage(message, wparam)) return 0;
+  if (HandleSeparateMessage(message, wparam, lparam)) return 0;
 
   switch (message) {
     case WM_FONTCHANGE:

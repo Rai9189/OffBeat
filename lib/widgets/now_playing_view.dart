@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../models/song.dart';
 import '../providers/database_provider.dart';
+import '../providers/karaoke_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/layout_provider.dart';
@@ -166,6 +167,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
               ? ref.read(lyricsBesideProvider.notifier).toggle
               : () => setState(() => _showLyrics = !_showLyrics),
         ),
+        if (karaokeAvailable) const _KaraokeButton(),
         const SleepTimerButton(),
         IconButton(
           tooltip: 'Sound',
@@ -420,4 +422,43 @@ class _PopState extends State<_Pop> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) =>
       ScaleTransition(scale: _scale, child: widget.child);
+}
+
+/// Karaoke on or off in one tap, beside the lyrics it goes with; lit while
+/// on, with a ring while the song's karaoke version is being made.
+class _KaraokeButton extends ConsumerWidget {
+  const _KaraokeButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final karaoke = ref.watch(karaokeProvider);
+    // How far the model's download or its work on this song is.
+    final working = karaoke.download != null || karaoke.busy;
+    final done = karaoke.download ?? karaoke.progress;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        IconButton(
+          tooltip: karaoke.download != null
+              ? 'Downloading the karaoke model'
+              : karaoke.busy
+              ? 'Taking the vocals out'
+              : karaoke.on
+              ? 'Karaoke off'
+              : 'Karaoke',
+          isSelected: karaoke.on,
+          icon: const Icon(Icons.mic_none_rounded),
+          selectedIcon: const Icon(Icons.mic_rounded),
+          onPressed: ref.read(karaokeProvider.notifier).toggle,
+        ),
+        if (working)
+          IgnorePointer(
+            child: SizedBox.square(
+              dimension: 36,
+              child: CircularProgressIndicator(strokeWidth: 2, value: done),
+            ),
+          ),
+      ],
+    );
+  }
 }

@@ -10,6 +10,7 @@ import '../core/layout.dart';
 import '../core/theme.dart';
 import '../models/playlist.dart';
 import '../providers/download_provider.dart';
+import '../providers/karaoke_provider.dart';
 import '../providers/layout_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/play_count_provider.dart';
@@ -528,6 +529,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         actionLabel: message == permissionDeniedMessage ? 'Settings' : null,
         onAction: openPermissionSettings,
       );
+    });
+    ref.listen(karaokeProvider.select((k) => k.problem), (_, problem) {
+      if (problem != null) _showSnackBar(problem);
     });
     ref.listen(failedSongProvider, (_, failed) {
       final song = failed.value;

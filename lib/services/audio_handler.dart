@@ -109,6 +109,9 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// The queue, in play order.
   List<Song> get songs => [for (final s in _player.sequence) _song(s)];
 
+  /// Where the current song is in [songs], as the player has it right now.
+  int? get currentIndex => _player.currentIndex;
+
   /// The queue and the index of the current song in it. Each entry has an
   /// id of its own, because the same song can be queued twice.
   Stream<({List<QueueEntry> entries, int? index})> get queueStream =>
@@ -370,6 +373,68 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       await _insert(i, [_source(edited)]);
     }
   }
+
+  /// Files played in place of songs' own, by song path: karaoke versions
+  /// (see karaoke.dart). The queue entries keep their song.
+  final _playedFiles = <String, String>{};
+
+  /// Plays [file] for the song at [songPath] from now on, or its own file
+  /// again when null. The current song moves over at the same moment.
+  Future<void> setPlayedFile(String songPath, String? file) async {
+    if (file == null) {
+      if (_playedFiles.remove(songPath) == null) return;
+    } else {
+      if (_playedFiles[songPath] == file) return;
+      _playedFiles[songPath] = file;
+    }
+    await _swapPlayedFiles();
+  }
+
+  /// Songs other than those at [songPaths] play their own file again
+  /// (all of them, when empty).
+  Future<void> keepPlayedFiles(Set<String> songPaths) async {
+    final before = _playedFiles.length;
+    _playedFiles.removeWhere((path, _) => !songPaths.contains(path));
+    if (_playedFiles.length != before) await _swapPlayedFiles();
+  }
+
+  /// Gives queue entries the file they should play now. The current one is
+  /// stopped, swapped and played again at the same spot.
+  Future<void> _swapPlayedFiles() async {
+    final sequence = _player.sequence;
+    final current = _player.currentIndex;
+    final files = [
+      for (final source in sequence)
+        (source as UriAudioSource).uri.toFilePath(),
+    ];
+    final wanted = [for (final source in sequence) _fileFor(_song(source))];
+    for (final i in entriesToSwap(files, wanted, current)) {
+      await _player.removeAudioSourceAt(i);
+      await _insert(i, [_source(_song(sequence[i]))]);
+    }
+    if (current != null &&
+        current < files.length &&
+        files[current] != wanted[current]) {
+      // As in withFileReleased, which works on Windows; adding beside the
+      // playing entry and jumping there loses track in just_audio_media_kit.
+      final playing = _player.playing;
+      final position = _player.position;
+      await _player.stop();
+      await _player.removeAudioSourceAt(current);
+      await _insert(current, [_source(_song(sequence[current]))]);
+      // Placed first, while stopped (just_audio keeps it for loading): the
+      // insert moved the player's index on, and playing before the seek
+      // gave a moment of the next song.
+      await _player.seek(position, index: current);
+      if (playing) {
+        unawaited(_player.play());
+      } else {
+        await _player.load();
+      }
+    }
+  }
+
+  String _fileFor(Song song) => _playedFiles[song.path] ?? song.path;
 
   /// Removes every song after the current one.
   Future<void> clearUpcoming() async {
@@ -749,8 +814,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     return true;
   }
 
-  static AudioSource _source(Song song) =>
-      AudioSource.file(song.path, tag: song);
+  AudioSource _source(Song song) => AudioSource.file(_fileFor(song), tag: song);
 
   Song _song(IndexedAudioSource source) => _edits[source] ?? source.tag as Song;
 
@@ -813,6 +877,28 @@ int? nextAfterError(int? failed, int length, int skips) {
   if (failed == null || skips >= 3) return null;
   final next = failed + 1;
   return next < length ? next : null;
+}
+
+/// The indexes of queue entries, other than [current], that play another
+/// file ([playing]) than they should ([wanted]), last first, so swapping
+/// one doesn't move the others.
+List<int> entriesToSwap(
+  List<String> playing,
+  List<String> wanted,
+  int? current,
+) => [
+  for (var i = playing.length - 1; i >= 0; i--)
+    if (i != current && playing[i] != wanted[i]) i,
+];
+
+/// The queue index [offset] songs away from [current] in play [order]
+/// (the shuffled order when shuffle is on), or null past either end.
+int? songInPlayOrder(List<int> order, int? current, int offset) {
+  if (current == null) return null;
+  final at = order.indexOf(current);
+  if (at < 0) return null;
+  final to = at + offset;
+  return to >= 0 && to < order.length ? order[to] : null;
 }
 
 /// Whether pressing Previous at [position] restarts the current song.

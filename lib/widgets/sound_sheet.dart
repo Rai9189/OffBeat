@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import '../providers/karaoke_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/sound_provider.dart';
 import '../services/sound_effects.dart';
@@ -17,6 +18,9 @@ import 'toast.dart';
 /// song and is remembered.
 Future<void> showSoundSheet(BuildContext context) => showGlassSheet(
   context: context,
+  // On the laptop: two columns side by side, so all of it fits the
+  // window without scrolling.
+  maxWidth: 960,
   builder: (_) => const SafeArea(child: _SoundSheet()),
 );
 
@@ -37,7 +41,7 @@ class _SoundSheet extends StatelessWidget {
   );
 }
 
-/// Speed and pitch, fade, and (on Android) the equalizer: the Sound sheet,
+/// Speed and pitch, fade, and the equalizer: the Sound sheet,
 /// and Settings › Playback.
 class SoundSettings extends ConsumerWidget {
   const SoundSettings({super.key});
@@ -45,15 +49,14 @@ class SoundSettings extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final info = ref.watch(soundEffectsProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const _SpeedAndPitch(),
-        const _Fade(),
-        // The equalizer (and bass boost with it) exists on Android only.
-        if (Platform.isAndroid) ...[
-          const Divider(height: 24),
-          switch (info) {
+    final playback = [
+      const _SpeedAndPitch(),
+      const _Fade(),
+      if (karaokeAvailable) ...[const Divider(height: 24), const _Karaoke()],
+    ];
+    // The equalizer and bass boost: Android's, or mpv's on Windows.
+    final Widget? equalizer = Platform.isAndroid || Platform.isWindows
+        ? switch (info) {
             AsyncData(value: final eq?) => _Equalizer(eq: eq),
             AsyncError(:final error) => Text(
               "Couldn't start the sound effects: $error",
@@ -62,13 +65,112 @@ class SoundSettings extends ConsumerWidget {
               'Play a song to change the equalizer and bass.',
             ),
             _ => const SizedBox(height: 48, child: DelayedSpinner()),
-          },
-        ],
+          }
+        : null;
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth >= 760 && equalizer != null) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: playback,
+                ),
+              ),
+              const SizedBox(width: 32),
+              Expanded(child: equalizer),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ...playback,
+            if (equalizer != null) ...[const Divider(height: 24), equalizer],
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Karaoke on or off, and how much of the singer it leaves.
+class _Karaoke extends ConsumerWidget {
+  const _Karaoke();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final karaoke = ref.watch(karaokeProvider);
+    final notifier = ref.read(karaokeProvider.notifier);
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text('Karaoke', style: theme.textTheme.titleMedium),
+            ),
+            Switch(value: karaoke.on, onChanged: (_) => notifier.toggle()),
+          ],
+        ),
+        if (karaoke.download case final done?)
+          _Progress(
+            'Downloading the karaoke model (67 MB), only this once',
+            done,
+          )
+        else if (karaoke.busy)
+          _Progress('Taking the vocals out of this song', karaoke.progress),
+        _SliderRow(
+          label: 'Vocals',
+          value: '${(karaoke.vocals * 100).round()} %',
+          slider: Slider(
+            value: karaoke.vocals,
+            max: 0.5,
+            divisions: 2,
+            label: '${(karaoke.vocals * 100).round()} %',
+            onChanged: notifier.setVocals,
+          ),
+        ),
+        Text(
+          'An AI model hears the singer and takes them out, on this '
+          'laptop. A song takes it about half a minute the first time; the '
+          'next song is made while this one plays.',
+          style: theme.textTheme.bodySmall,
+        ),
       ],
     );
   }
 }
 
+/// A line of text with a progress bar under it; [value] null: no telling
+/// how far yet.
+class _Progress extends StatelessWidget {
+  const _Progress(this.text, this.value);
+
+  final String text;
+  final double? value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          value == null ? '$text…' : '$text… ${(value! * 100).round()} %',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 6),
+        LinearProgressIndicator(value: value),
+      ],
+    ),
+  );
+}
+
+/// The space the karaoke music takes, and a button to free it.
 /// One line: label, slider, value. A changed value is a button that puts
 /// it back.
 class _SliderRow extends StatelessWidget {

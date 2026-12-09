@@ -16,6 +16,7 @@ class SettingsRepository {
   static const _hiddenSongs = 'hiddenSongs';
   static const _romajiHintOff = 'romajiHintOff';
   static const _editAfterDownload = 'editAfterDownload';
+  static const _karaokeVocals = 'karaokeVocals';
   static const _lastSongPath = 'lastSongPath';
   static const _lastPositionMs = 'lastPositionMs';
   static const _shuffle = 'shuffle';
@@ -231,6 +232,13 @@ class SettingsRepository {
 
   Future<void> setEditAfterDownload(bool enabled) =>
       _set(_editAfterDownload, '$enabled');
+
+  /// How much of the singer karaoke leaves, 0 to 1.
+  Future<double> getKaraokeVocals() async =>
+      double.tryParse(await _get(_karaokeVocals) ?? '') ?? 0;
+
+  Future<void> setKaraokeVocals(double vocals) =>
+      _set(_karaokeVocals, '$vocals');
 
   /// Solid bars and menus instead of frosted glass, for slower phones.
   Future<bool> getReduceBlur() async => await _get(_reduceBlur) == 'true';

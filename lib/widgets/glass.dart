@@ -68,9 +68,12 @@ extension GlassColors on ColorScheme {
 /// A sheet from the bottom in raised glass with a handle on top, so every
 /// sheet in the app looks and closes the same way. On the laptop it is a
 /// dialog in the middle of the window instead, as desktop apps do.
+///
+/// [maxWidth] is the dialog's, for content laid out in columns there.
 Future<T?> showGlassSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  double maxWidth = 520,
 }) {
   if (context.isWideLayout) {
     return showGeneralDialog<T>(
@@ -93,8 +96,10 @@ Future<T?> showGlassSheet<T>({
           ),
         );
       },
-      pageBuilder: (dialogContext, _, _) =>
-          GlassDialogBox(child: Builder(builder: builder)),
+      pageBuilder: (dialogContext, _, _) => GlassDialogBox(
+        maxWidth: maxWidth,
+        child: Builder(builder: builder),
+      ),
     );
   }
   return showModalBottomSheet<T>(
@@ -108,16 +113,20 @@ Future<T?> showGlassSheet<T>({
 /// A sheet's content as a dialog in the middle of a wide window: raised
 /// glass, rounded all round, never taller than most of the window.
 class GlassDialogBox extends StatelessWidget {
-  const GlassDialogBox({super.key, required this.child});
+  const GlassDialogBox({super.key, required this.child, this.maxWidth = 520});
 
   final Widget child;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
     final height = MediaQuery.sizeOf(context).height;
     return Center(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 520, maxHeight: height * 0.85),
+        constraints: BoxConstraints(
+          maxWidth: maxWidth,
+          maxHeight: height * 0.85,
+        ),
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(Radii.large),

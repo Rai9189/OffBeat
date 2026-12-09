@@ -7,6 +7,8 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "decode.cpp"
+  "separate.cpp"
   "flutter_window.cpp"
   "japanese.cpp"
   "media_controls.cpp"
@@ -44,8 +46,12 @@ target_link_libraries(${BINARY_NAME} PRIVATE libmecab)
 add_dependencies(${BINARY_NAME} mecab-ipadic)
 # Windows Runtime APIs (C++/WinRT), e.g. the Japanese reading analyzer.
 target_link_libraries(${BINARY_NAME} PRIVATE "WindowsApp.lib")
-# Media Foundation, for fixing M4A files saved as .mp3 (remux.cpp).
+# Media Foundation, for fixing M4A files saved as .mp3 (remux.cpp) and
+# decoding songs for karaoke (decode.cpp).
 target_link_libraries(${BINARY_NAME} PRIVATE "mfplat.lib" "mfreadwrite.lib" "mfuuid.lib")
+# Karaoke: kissfft for its spectrograms (separate.cpp); the model itself
+# runs on Windows ML, part of Windows (WindowsApp.lib).
+target_link_libraries(${BINARY_NAME} PRIVATE kissfft)
 # C++/WinRT needs C++20 coroutines (C++17 falls back to removed ones).
 target_compile_features(${BINARY_NAME} PRIVATE cxx_std_20)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

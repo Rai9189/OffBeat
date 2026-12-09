@@ -52,6 +52,9 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # MeCab, for reading Japanese lyrics; see mecab/CMakeLists.txt.
 add_subdirectory("mecab")
 
+# kissfft, for karaoke's spectrograms; see kissfft/CMakeLists.txt.
+add_subdirectory("kissfft")
+
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
