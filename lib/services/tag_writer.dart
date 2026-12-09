@@ -70,6 +70,7 @@ class SongTags {
     this.track,
     this.disc,
     this.lyrics,
+    this.damaged = false,
   });
 
   final String? title;
@@ -92,6 +93,11 @@ class SongTags {
 
   /// Lyrics stored inside the file (plain text or LRC).
   final String? lyrics;
+
+  /// The ID3 tag is broken (a frame runs past its end): what was read before
+  /// that is kept, but other readers mustn't fill in the rest, as they read
+  /// past the break and come back with garbage like "helloTXXX".
+  final bool damaged;
 }
 
 /// A new cover for [writeTags]: an image, or none to remove the cover.
@@ -110,7 +116,7 @@ class CoverChange {
 SongTags readTags(String path) {
   final own = _ownTag(path);
   if (own == null) return _readOtherTags(path);
-  final frames = _readTag(own).frames;
+  final (:frames, :damaged, audioStart: _) = _readTag(own);
   String? text(String id) {
     final frame = frames.where((f) => f.id == id).firstOrNull;
     return frame == null ? null : _blankToNull(_decodeText(frame.content));
@@ -134,6 +140,7 @@ SongTags readTags(String path) {
     track: number(text('TRCK')),
     disc: number(text('TPOS')),
     lyrics: lyricsFrame == null ? null : _decodeLyrics(lyricsFrame.content),
+    damaged: damaged,
   );
 }
 
@@ -265,10 +272,12 @@ Uint8List _tagBytes(String path) {
 
 /// Frames of the ID3v2 tag at the start of [bytes], and where the audio
 /// starts after it.
-({List<_Frame> frames, int audioStart}) _readTag(Uint8List bytes) {
+({List<_Frame> frames, int audioStart, bool damaged}) _readTag(
+  Uint8List bytes,
+) {
   if (bytes.length < 10 ||
       ascii.decode(bytes.sublist(0, 3), allowInvalid: true) != 'ID3') {
-    return (frames: const [], audioStart: 0);
+    return (frames: const [], audioStart: 0, damaged: false);
   }
   final major = bytes[3];
   final flags = bytes[5];
@@ -279,10 +288,11 @@ Uint8List _tagBytes(String path) {
   // ponytail: ID3v2.2 tags and tags with unsynchronisation or an extended
   // header are rare; their frames are dropped instead of decoded.
   if (major < 3 || flags & 0xC0 != 0) {
-    return (frames: const [], audioStart: audioStart);
+    return (frames: const [], audioStart: audioStart, damaged: false);
   }
 
   final frames = <_Frame>[];
+  var damaged = false;
   final validId = RegExp(r'^[A-Z0-9]{4}$');
   var pos = 10;
   while (pos + 10 <= end) {
@@ -292,7 +302,10 @@ Uint8List _tagBytes(String path) {
         ? _readSyncSafe(bytes, pos + 4)
         : ByteData.sublistView(bytes).getUint32(pos + 4);
     final start = pos + 10;
-    if (start + size > end) break;
+    if (start + size > end) {
+      damaged = true;
+      break;
+    }
     // Compressed, encrypted or grouped frames can't be copied as they are.
     if (bytes[pos + 9] == 0) {
       frames.add((
@@ -302,7 +315,7 @@ Uint8List _tagBytes(String path) {
     }
     pos = start + size;
   }
-  return (frames: frames, audioStart: audioStart);
+  return (frames: frames, audioStart: audioStart, damaged: damaged);
 }
 
 int _readSyncSafe(Uint8List bytes, int at) =>

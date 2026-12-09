@@ -113,16 +113,19 @@ class LibraryScanner {
       // Our own ID3v2 reader keeps the artist and album artist apart; the
       // library's values cover ID3v1-only files.
       final id3 = readTags(path);
+      // A broken ID3 tag: the other reader reads past the break, so only
+      // the file name and what our reader got are trusted.
+      final other = id3.damaged ? null : tags;
       return Song(
         path: path,
-        title: id3.title ?? _clean(tags.title) ?? fallback.title,
+        title: id3.title ?? _clean(other?.title) ?? fallback.title,
         version: id3.version,
-        artist: id3.artist ?? _clean(tags.artist) ?? Song.unknownArtist,
+        artist: id3.artist ?? _clean(other?.artist) ?? Song.unknownArtist,
         featuring: id3.featuring,
-        album: id3.album ?? _clean(tags.album),
+        album: id3.album ?? _clean(other?.album),
         duration: tags.duration,
         coverPath: cached ?? _saveCover(coverDir, path, tags.pictures),
-        year: id3.year ?? tags.year?.year,
+        year: id3.year ?? other?.year?.year,
         size: _sizeOf(path),
       );
     } catch (_) {

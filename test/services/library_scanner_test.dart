@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/models/song.dart';
 import 'package:offbeat/services/library_scanner.dart';
+import 'package:offbeat/services/tag_writer.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -159,6 +160,46 @@ void main() {
 
     expect(song.title, 'Café Song');
     expect(song.artist, '周杰伦');
+  });
+
+  test('a broken ID3 tag gives the file name, not text read past it', () {
+    // TIT2 claims far more bytes than the tag holds; the next bytes are
+    // another frame, which a looser reader glues on: "helloTXXX".
+    final title = [...ascii.encode('TIT2'), 0, 0x7F, 0x7F, 0x7F, 0, 0];
+    final text = [3, ...ascii.encode('hello')];
+    final next = [
+      ...ascii.encode('TXXX'),
+      0,
+      0,
+      0,
+      5,
+      0,
+      0,
+      3,
+      ...'a b'.codeUnits,
+      0,
+    ];
+    final tag = [
+      ...ascii.encode('ID3'),
+      4,
+      0,
+      0,
+      0,
+      0,
+      0,
+      title.length + text.length,
+    ];
+    final path = p.join(root.path, 'Broken Song.mp3');
+    File(path).writeAsBytesSync([
+      ...tag,
+      ...title,
+      ...text,
+      ...next,
+      ...List.filled(4000, 0),
+    ]);
+
+    expect(readTags(path).damaged, isTrue);
+    expect(LibraryScanner.readSong(path).title, 'Broken Song');
   });
 
   test('fixSwappedUtf16 leaves normal text alone', () {
