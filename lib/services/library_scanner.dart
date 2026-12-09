@@ -118,6 +118,7 @@ class LibraryScanner {
         title: id3.title ?? _clean(tags.title) ?? fallback.title,
         version: id3.version,
         artist: id3.artist ?? _clean(tags.artist) ?? Song.unknownArtist,
+        featuring: id3.featuring,
         album: id3.album ?? _clean(tags.album),
         duration: tags.duration,
         coverPath: cached ?? _saveCover(coverDir, path, tags.pictures),

@@ -157,6 +157,100 @@ void main() {
     expect(bytes.sublist(bytes.length - 4170), silentMp3());
   });
 
+  test('featuring is kept in its own TXXX frame; other TXXX frames stay', () {
+    File(path).writeAsBytesSync([
+      ...id3v23({
+        'TXXX': [0, ...'MOOD'.codeUnits, 0, ...'Happy'.codeUnits],
+      }),
+      ...silentMp3(),
+    ]);
+
+    writeTags(
+      path,
+      const SongTags(title: 'On The Floor', featuring: 'Pitbull'),
+    );
+    expect(readTags(path).featuring, 'Pitbull');
+    writeTags(path, const SongTags(title: 'On The Floor', featuring: 'Ne-Yo'));
+    expect(readTags(path).featuring, 'Ne-Yo');
+    expect(
+      String.fromCharCodes(File(path).readAsBytesSync()),
+      contains('MOOD'),
+    );
+
+    writeTags(path, const SongTags(title: 'On The Floor'));
+    expect(readTags(path).featuring, isNull);
+    expect(
+      String.fromCharCodes(File(path).readAsBytesSync()),
+      contains('MOOD'),
+    );
+  });
+
+  test('M4A free-form items: version and featuring set, replaced, removed', () {
+    List<int> box(String type, List<int> body) {
+      final size = 8 + body.length;
+      return [
+        size >> 24 & 0xFF,
+        size >> 16 & 0xFF,
+        size >> 8 & 0xFF,
+        size & 0xFF,
+        ...type.codeUnits,
+        ...body,
+      ];
+    }
+
+    const audio = [9, 8, 7, 6, 5];
+    List<int> moov(int offset) => box('moov', [
+      ...box(
+        'trak',
+        box(
+          'mdia',
+          box(
+            'minf',
+            box(
+              'stbl',
+              box('stco', [
+                0, 0, 0, 0, 0, 0, 0, 1, //
+                offset >> 24 & 0xFF, offset >> 16 & 0xFF, offset >> 8 & 0xFF,
+                offset & 0xFF,
+              ]),
+            ),
+          ),
+        ),
+      ),
+    ]);
+    final ftyp = box('ftyp', 'M4A '.codeUnits);
+    final head = ftyp.length + moov(0).length;
+    final plain = prepareMp4(
+      Uint8List.fromList([...ftyp, ...moov(head + 8), ...box('mdat', audio)]),
+    )!;
+    List<int> audioOf(Uint8List bytes) {
+      final at = String.fromCharCodes(bytes).indexOf('stco');
+      final offset = ByteData.sublistView(bytes).getUint32(at + 12);
+      return bytes.sublist(offset, offset + audio.length);
+    }
+
+    Map<String, String> read(Uint8List bytes) {
+      final m4a = p.join(dir.path, 'song.m4a');
+      File(m4a).writeAsBytesSync(bytes);
+      return readMp4Freeform(m4a);
+    }
+
+    var bytes = setMp4Freeform(plain, {
+      'SUBTITLE': 'Live',
+      'FEATURING': 'Pitbull',
+    });
+    expect(read(bytes), {'SUBTITLE': 'Live', 'FEATURING': 'Pitbull'});
+    expect(audioOf(bytes), audio);
+
+    bytes = setMp4Freeform(bytes, {'SUBTITLE': 'Acoustic', 'FEATURING': null});
+    expect(read(bytes), {'SUBTITLE': 'Acoustic'});
+    expect(audioOf(bytes), audio);
+
+    bytes = setMp4Freeform(bytes, {'SUBTITLE': '', 'FEATURING': null});
+    expect(read(bytes), isEmpty);
+    expect(audioOf(bytes), audio);
+  });
+
   test('readies an Android-made M4A: tag list added, audio still found', () {
     List<int> box(String type, List<int> body) {
       final size = 8 + body.length;

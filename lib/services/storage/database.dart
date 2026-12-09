@@ -14,6 +14,9 @@ class Songs extends Table {
 
   /// Which take of the song this is, e.g. "Remix" (the ID3 TIT3 frame).
   TextColumn get version => text().nullable()();
+
+  /// Who sings along with the artist ("ft."), from the file's tags.
+  TextColumn get featuring => text().nullable()();
   TextColumn get artist => text()();
   TextColumn get album => text().nullable()();
   IntColumn get durationMs => integer().nullable()();
@@ -85,7 +88,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'offbeat'));
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -108,6 +111,11 @@ class AppDatabase extends _$AppDatabase {
         await m.createIndex(playsByDate);
       }
       if (from < 6) await m.addColumn(playlists, playlists.cover);
+      if (from < 7) {
+        await m.addColumn(songs, songs.featuring);
+        // Read again on the next scan, as for versions above.
+        await customStatement('UPDATE songs SET size_bytes = NULL');
+      }
     },
     beforeOpen: (details) async {
       // SQLite only enforces "onDelete: cascade" with this switched on.

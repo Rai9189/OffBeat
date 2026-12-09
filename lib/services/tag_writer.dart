@@ -62,6 +62,7 @@ class SongTags {
     this.title,
     this.version,
     this.artist,
+    this.featuring,
     this.album,
     this.albumArtist,
     this.genre,
@@ -77,6 +78,11 @@ class SongTags {
   final String? version;
 
   final String? artist;
+
+  /// Who sings along with the artist ("ft."). MP3 only, in a TXXX frame
+  /// named FEATURING: ID3 has no frame of its own for it.
+  final String? featuring;
+
   final String? album;
   final String? albumArtist;
   final String? genre;
@@ -114,11 +120,13 @@ SongTags readTags(String path) {
       int.tryParse(RegExp(r'\d+').firstMatch(value ?? '')?[0] ?? '');
 
   final lyricsFrame = frames.where((f) => f.id == 'USLT').firstOrNull;
+  final featuring = frames.map(_featuring).whereType<String>().firstOrNull;
 
   return SongTags(
     title: text('TIT2'),
     version: text('TIT3'),
     artist: text('TPE1'),
+    featuring: _blankToNull(featuring),
     album: text('TALB'),
     albumArtist: text('TPE2'),
     genre: text('TCON'),
@@ -194,11 +202,13 @@ Uint8List _id3Tag(List<_Frame> oldFrames, SongTags tags, CoverChange? cover) {
   final frames = [
     for (final frame in oldFrames)
       if (!_editedFrames.contains(frame.id) &&
+          _featuring(frame) == null &&
           !(cover != null && frame.id == 'APIC'))
         frame,
     ?_textFrame('TIT2', tags.title),
     ?_textFrame('TIT3', tags.version),
     ?_textFrame('TPE1', tags.artist),
+    ?_featuringFrame(tags.featuring),
     ?_textFrame('TALB', tags.album),
     ?_textFrame('TPE2', tags.albumArtist),
     ?_textFrame('TCON', tags.genre),
@@ -321,6 +331,35 @@ _Frame? _textFrame(String id, String? value) {
   return (id: id, content: Uint8List.fromList([1, ..._utf16(text)]));
 }
 
+const _featuringName = 'FEATURING';
+
+/// The value of a TXXX frame named FEATURING; null for any other frame.
+String? _featuring(_Frame frame) {
+  if (frame.id != 'TXXX' || frame.content.isEmpty) return null;
+  final encoding = frame.content[0];
+  final end = _terminator(frame.content, 1, encoding);
+  final name = _decode(encoding, Uint8List.sublistView(frame.content, 1, end));
+  if (name.toUpperCase() != _featuringName) return null;
+  final valueStart = end + (encoding == 1 || encoding == 2 ? 2 : 1);
+  if (valueStart > frame.content.length) return '';
+  return _decode(encoding, Uint8List.sublistView(frame.content, valueStart));
+}
+
+_Frame? _featuringFrame(String? value) {
+  final text = _blankToNull(value);
+  if (text == null) return null;
+  return (
+    id: 'TXXX',
+    content: Uint8List.fromList([
+      1,
+      ..._utf16(_featuringName),
+      0,
+      0,
+      ..._utf16(text),
+    ]),
+  );
+}
+
 /// UTF-16 little-endian with a BOM.
 List<int> _utf16(String text) => [
   0xFF,
@@ -429,9 +468,21 @@ String? _decodeLyrics(Uint8List content) {
 /// FLAC, M4A, OGG, WAV, ...: read with audio_metadata_reader.
 SongTags _readOtherTags(String path) {
   final tags = readMetadata(File(path));
+  final lower = path.toLowerCase();
+  final mp4 = lower.endsWith('.m4a') || lower.endsWith('.mp4');
+  final freeform = mp4 ? readMp4Freeform(path) : const <String, String>{};
+  // The common reader has no version; FLAC keeps it in a VERSION comment.
+  final version = mp4
+      ? freeform[_subtitleName]
+      : switch (readAllMetadata(File(path), getImage: false)) {
+          VorbisMetadata vorbis => vorbis.version.firstOrNull,
+          _ => null,
+        };
   return SongTags(
     title: _blankToNull(tags.title),
+    version: _blankToNull(version),
     artist: _blankToNull(tags.artist),
+    featuring: _blankToNull(freeform[_featuringName]),
     album: _blankToNull(tags.album),
     albumArtist: _blankToNull(tags.albumArtist),
     genre: _blankToNull(tags.genres.firstOrNull),
@@ -496,6 +547,173 @@ void _writeOtherTags(String path, SongTags tags, CoverChange? cover) {
         throw UnsupportedError("Tags of this kind of file can't be changed");
     }
   });
+  // The writer above has no place for these; iTunes-style free-form items
+  // (`----`) hold them, as other taggers do.
+  if (lower.endsWith('.m4a') || lower.endsWith('.mp4')) {
+    final updated = setMp4Freeform(File(path).readAsBytesSync(), {
+      _subtitleName: tags.version,
+      _featuringName: tags.featuring,
+    });
+    final temporary = File('$path.tmp');
+    try {
+      temporary.writeAsBytesSync(updated, flush: true);
+      temporary.renameSync(path);
+    } finally {
+      if (temporary.existsSync()) temporary.deleteSync();
+    }
+  }
+}
+
+/// The free-form item iTunes and other taggers keep the version in (ID3's
+/// TIT3 maps to it).
+const _subtitleName = 'SUBTITLE';
+const _mp4Mean = 'com.apple.iTunes';
+
+/// [bytes], an M4A, with its free-form (`----`) tag items named in
+/// [values] set to them: replaced, added, or taken out when null or blank.
+/// Other items stay. The tag list (`ilst`) and the boxes around it grow or
+/// shrink, and when the audio comes after them its offsets move along.
+Uint8List setMp4Freeform(Uint8List bytes, Map<String, String?> values) {
+  final ready = prepareMp4(bytes) ?? bytes;
+  final data = ByteData.sublistView(ready);
+  ({int start, int end})? moov;
+  int? mdat;
+  var at = 0;
+  while (at + 8 <= ready.length) {
+    final size = data.getUint32(at);
+    if (size < 8 || at + size > ready.length) {
+      throw const FormatException('Malformed MP4 file');
+    }
+    final type = String.fromCharCodes(ready, at + 4, at + 8);
+    if (type == 'moov') moov ??= (start: at, end: at + size);
+    if (type == 'mdat') mdat ??= at;
+    at += size;
+  }
+  if (moov == null) throw const FormatException('MP4 file without moov');
+  final udta = _child(ready, moov.start, moov.end, 'udta');
+  final meta = udta == null
+      ? null
+      : _child(ready, udta.start, udta.end, 'meta');
+  final ilst = meta == null
+      ? null
+      : _child(ready, meta.start + _metaSkip(ready, meta), meta.end, 'ilst');
+  if (udta == null || meta == null || ilst == null) {
+    throw const FormatException('MP4 file without a tag list');
+  }
+
+  final names = {for (final name in values.keys) name.toUpperCase()};
+  final items = BytesBuilder(copy: false);
+  var item = ilst.start + 8;
+  while (item + 8 <= ilst.end) {
+    final size = data.getUint32(item);
+    if (size < 8 || item + size > ilst.end) break;
+    final freeform = _freeformItem(ready, item, item + size);
+    if (freeform == null || !names.contains(freeform.name.toUpperCase())) {
+      items.add(Uint8List.sublistView(ready, item, item + size));
+    }
+    item += size;
+  }
+  for (final MapEntry(key: name, value: value) in values.entries) {
+    final text = _blankToNull(value);
+    if (text == null) continue;
+    items.add(
+      _box('----', [
+        ..._box('mean', [0, 0, 0, 0, ...utf8.encode(_mp4Mean)]),
+        ..._box('name', [0, 0, 0, 0, ...utf8.encode(name)]),
+        // Type 1: UTF-8 text; then an empty locale.
+        ..._box('data', [0, 0, 0, 1, 0, 0, 0, 0, ...utf8.encode(text)]),
+      ]),
+    );
+  }
+  final list = _box('ilst', items.takeBytes());
+  final delta = list.length - (ilst.end - ilst.start);
+  final result = Uint8List.fromList([
+    ...Uint8List.sublistView(ready, 0, ilst.start),
+    ...list,
+    ...Uint8List.sublistView(ready, ilst.end),
+  ]);
+  final view = ByteData.sublistView(result);
+  for (final box in [moov, udta, meta]) {
+    view.setUint32(box.start, box.end - box.start + delta);
+  }
+  if (mdat != null && moov.start < mdat && delta != 0) {
+    _shiftChunkOffsets(result, moov.start, moov.end + delta, delta);
+  }
+  return result;
+}
+
+/// The name and text of an iTunes free-form item (`----`) from [start] to
+/// [end]; null for any other item.
+({String name, String value})? _freeformItem(Uint8List b, int start, int end) {
+  if (String.fromCharCodes(b, start + 4, start + 8) != '----') return null;
+  String? text(String type, int skip) {
+    final box = _child(b, start, end, type);
+    if (box == null || box.start + 8 + skip > box.end) return null;
+    return utf8.decode(
+      Uint8List.sublistView(b, box.start + 8 + skip, box.end),
+      allowMalformed: true,
+    );
+  }
+
+  final mean = text('mean', 4);
+  final name = text('name', 4);
+  if (mean != _mp4Mean || name == null) return null;
+  return (name: name, value: text('data', 8) ?? '');
+}
+
+/// The free-form items of the M4A at [path], by name in capitals. Reads
+/// only the `moov` box, not the audio.
+Map<String, String> readMp4Freeform(String path) {
+  final file = File(path).openSync();
+  try {
+    final length = file.lengthSync();
+    var at = 0;
+    while (at + 8 <= length) {
+      file.setPositionSync(at);
+      final header = file.readSync(16);
+      if (header.length < 8) break;
+      final head = ByteData.sublistView(header);
+      var size = head.getUint32(0);
+      if (size == 1 && header.length == 16) size = head.getUint64(8);
+      if (size == 0) size = length - at;
+      if (size < 8) break;
+      if (String.fromCharCodes(header, 4, 8) == 'moov') {
+        file.setPositionSync(at);
+        final moov = file.readSync(size);
+        final udta = _child(moov, 0, moov.length, 'udta');
+        final meta = udta == null
+            ? null
+            : _child(moov, udta.start, udta.end, 'meta');
+        final ilst = meta == null
+            ? null
+            : _child(
+                moov,
+                meta.start + _metaSkip(moov, meta),
+                meta.end,
+                'ilst',
+              );
+        if (ilst == null) return const {};
+        final data = ByteData.sublistView(moov);
+        final found = <String, String>{};
+        var item = ilst.start + 8;
+        while (item + 8 <= ilst.end) {
+          final itemSize = data.getUint32(item);
+          if (itemSize < 8 || item + itemSize > ilst.end) break;
+          if (_freeformItem(moov, item, item + itemSize) case final f?) {
+            found[f.name.toUpperCase()] = f.value;
+          }
+          item += itemSize;
+        }
+        return found;
+      }
+      at += size;
+    }
+    return const {};
+  } catch (_) {
+    return const {};
+  } finally {
+    file.closeSync();
+  }
 }
 
 /// Readies an M4A for audio_metadata_reader's writer, which only fills in

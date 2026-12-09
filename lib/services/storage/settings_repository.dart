@@ -15,6 +15,7 @@ class SettingsRepository {
   static const _hiddenFolders = 'hiddenFolders';
   static const _hiddenSongs = 'hiddenSongs';
   static const _romajiHintOff = 'romajiHintOff';
+  static const _customVersions = 'customVersions';
   static const _editAfterDownload = 'editAfterDownload';
   static const _karaokeVocals = 'karaokeVocals';
   static const _lastSongPath = 'lastSongPath';
@@ -75,6 +76,16 @@ class SettingsRepository {
 
   Future<void> setRomajiHintOff(Set<String> paths) =>
       _set(_romajiHintOff, jsonEncode(paths.toList()));
+
+  /// Versions typed in by hand (Custom…), kept for the version menu.
+  Future<Set<String>> getCustomVersions() async {
+    final raw = await _get(_customVersions);
+    if (raw == null) return const {};
+    return (jsonDecode(raw) as List).cast<String>().toSet();
+  }
+
+  Future<void> setCustomVersions(Set<String> versions) =>
+      _set(_customVersions, jsonEncode(versions.toList()));
 
   Future<String?> getLastSongPath() => _get(_lastSongPath);
 

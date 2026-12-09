@@ -123,7 +123,7 @@ class _Player extends ConsumerWidget {
                                 children: [
                                   SongTitle(song: song),
                                   Text(
-                                    song.artist,
+                                    song.artistLine,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: Theme.of(context)

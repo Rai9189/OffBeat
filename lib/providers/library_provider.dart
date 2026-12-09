@@ -95,6 +95,16 @@ final romajiHintOffProvider = NotifierProvider<HiddenPaths, Set<String>>(
   ),
 );
 
+/// Versions typed in by hand (Custom…) or found on songs, kept for the
+/// version menu even when no song has them any more, so a version changed
+/// by mistake needn't be typed again. Forgotten only from the menu's ✕.
+final customVersionsProvider = NotifierProvider<HiddenPaths, Set<String>>(
+  () => HiddenPaths(
+    (settings) => settings.getCustomVersions(),
+    (settings, versions) => settings.setCustomVersions(versions),
+  ),
+);
+
 /// Moves what's kept by file path outside the songs table (hidden flag,
 /// romaji fixes and hint) from [from] to [to], after a rename or move.
 Future<void> moveSongSettings(Ref ref, String from, String to) async {

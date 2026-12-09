@@ -322,7 +322,7 @@ class SongCard extends ConsumerWidget {
     return _Card(
       coverPath: song.coverPath,
       title: song.title,
-      subtitle: song.artist,
+      subtitle: song.artistLine,
       onTap: () => playSongs(context, ref, songs, index, from: from),
       onMenu: (at) => showSongActions(context, ref, song, at: at),
     );

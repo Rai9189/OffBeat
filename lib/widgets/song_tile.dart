@@ -44,7 +44,7 @@ class SongTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final duration = song.duration;
     final subtitle = [
-      song.artist,
+      song.artistLine,
       if (duration != null) formatDuration(duration),
     ].join(' · ');
 
@@ -325,7 +325,7 @@ class _SongTableRowState extends State<SongTableRow> {
                   child: Text(
                     widget.song.artist == Song.unknownArtist
                         ? '—'
-                        : widget.song.artist,
+                        : widget.song.artistLine,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     // The title's size, so the two read as one line.

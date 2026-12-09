@@ -80,6 +80,46 @@ const _versionPresets = [
   'Instrumental', 'Nightcore',
 ];
 
+bool _isPreset(String version) =>
+    _versionPresets.any((p) => p.toLowerCase() == version.toLowerCase());
+
+/// The versions under "Your versions" in the version menu: those [kept]
+/// from earlier edits, those written on songs, and the one [typed] now,
+/// leaving out the [presets], each once (case ignored), sorted. One can be
+/// removed from the list when no song has it.
+List<({String version, bool removable})> yourVersions({
+  required List<String> presets,
+  required Set<String> kept,
+  required Iterable<String?> onSongs,
+  required String typed,
+}) {
+  final used = {
+    for (final v in onSongs)
+      if (v != null && v.trim().isNotEmpty) v.trim().toLowerCase(),
+  };
+  final seen = {for (final p in presets) p.toLowerCase()};
+  final yours = <({String version, bool removable})>[];
+  void add(String version, {required bool isKept}) {
+    final v = version.trim();
+    if (v.isEmpty || !seen.add(v.toLowerCase())) return;
+    yours.add((
+      version: v,
+      removable: isKept && !used.contains(v.toLowerCase()),
+    ));
+  }
+
+  for (final v in kept) {
+    add(v, isKept: true);
+  }
+  for (final v in onSongs) {
+    if (v != null) add(v, isKept: false);
+  }
+  add(typed, isKept: false);
+  return yours..sort(
+    (a, b) => a.version.toLowerCase().compareTo(b.version.toLowerCase()),
+  );
+}
+
 enum _CoverAction { pick, search, remove }
 
 /// What the screen reads from the file before it can be edited.
@@ -95,7 +135,11 @@ typedef _Loaded = ({
 class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   final _title = TextEditingController();
   final _version = TextEditingController();
+
+  /// The version the file had when opened, kept for the menu on Save.
+  String? _loadedVersion;
   final _artist = TextEditingController();
+  final _featuring = TextEditingController();
   final _album = TextEditingController();
   final _albumArtist = TextEditingController();
   final _genre = TextEditingController();
@@ -115,7 +159,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   bool _ready = false;
 
   late final _controllers = [
-    _title, _version, _artist, _album, _albumArtist, _genre, //
+    _title, _version, _artist, _featuring, _album, _albumArtist, _genre, //
     _year, _track, _disc, _fileName, _lyrics,
   ];
 
@@ -130,6 +174,17 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
 
   /// MP3, FLAC, M4A and WAV; Ogg and Opus show their tags read only.
   bool get _writable => canWriteTags(_song.path);
+
+  /// Files that keep who sings along ("ft."): MP3 and WAV in their ID3 tag,
+  /// M4A in a free-form item. FLAC can't yet.
+  bool get _keepsFeaturing => const {
+    '.mp3',
+    '.wav',
+    '.m4a',
+    '.mp4',
+  }.contains(p.extension(_song.path).toLowerCase());
+
+  static const _featuringHint = 'Who sings along, e.g. Pitbull';
 
   @override
   void dispose() {
@@ -159,8 +214,10 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     // Files without an ID3v2 tag: start from what the library shows.
     _title.text = tags.title ?? _song.title;
     _version.text = tags.version ?? '';
+    _loadedVersion = tags.version;
     _artist.text =
         tags.artist ?? (_song.artist == Song.unknownArtist ? '' : _song.artist);
+    _featuring.text = tags.featuring ?? '';
     _album.text = tags.album ?? _song.album ?? '';
     _albumArtist.text = tags.albumArtist ?? '';
     _genre.text = tags.genre ?? '';
@@ -291,6 +348,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
               title: text(_title),
               version: text(_version),
               artist: text(_artist),
+              featuring: _keepsFeaturing ? text(_featuring) : null,
               album: text(_album),
               albumArtist: text(_albumArtist),
               genre: text(_genre),
@@ -303,6 +361,12 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
             fileName: fileName.isEmpty ? null : fileName,
             lrcPath: _loadedLyrics.lrcPath,
           );
+      // Both the new version and the one it replaced stay in the menu, so a
+      // version changed by mistake can be picked again instead of retyped.
+      await ref.read(customVersionsProvider.notifier).hide([
+        for (final v in [_loadedVersion, text(_version)])
+          if (v != null && !_isPreset(v)) v,
+      ]);
       // Covers keep their file name, so drop the old picture from memory.
       PaintingBinding.instance.imageCache.clear();
       messenger.showSnackBar(toast('Saved'));
@@ -450,6 +514,10 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
           divider,
           _row(_artist, 'Artist'),
           divider,
+          if (_keepsFeaturing) ...[
+            _row(_featuring, 'Featuring', hint: _featuringHint),
+            divider,
+          ],
           _row(_album, 'Album'),
           divider,
           _row(_year, 'Year', numeric: true),
@@ -649,6 +717,10 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
             divider,
             _row(_artist, 'Artist'),
             divider,
+            if (_keepsFeaturing) ...[
+              _row(_featuring, 'Featuring', hint: _featuringHint),
+              divider,
+            ],
             _row(_album, 'Album'),
             divider,
             _row(_albumArtist, 'Album artist'),
@@ -991,11 +1063,11 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   /// the same way. Anything else can be typed in. The current one is ticked.
   Widget _versionMenu() {
     final colors = context.colors;
-    final seen = {for (final v in _versionPresets) v.toLowerCase()};
-    final used = [
+    final onSongs = [
       for (final song in ref.watch(allSongsProvider).value ?? const <Song>[])
-        if (song.version case final v? when seen.add(v.toLowerCase())) v,
-    ]..sort();
+        song.version,
+    ];
+    final kept = ref.watch(customVersionsProvider);
     final itemStyle = MenuItemButton.styleFrom(
       minimumSize: const Size.fromHeight(48),
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1005,18 +1077,38 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
       builder: (context, _) {
         final typed = _version.text.trim();
         final current = typed.toLowerCase();
-        // A custom version not saved on any song yet still gets its tick.
-        final library = [
-          ...used,
-          if (typed.isNotEmpty && !seen.contains(current)) typed,
-        ];
-        DropdownMenuEntry<String> entry(String value) => DropdownMenuEntry(
+        final yours = yourVersions(
+          presets: _versionPresets,
+          kept: kept,
+          onSongs: onSongs,
+          typed: typed,
+        );
+        DropdownMenuEntry<String> entry(
+          String value, {
+          bool removable = false,
+        }) => DropdownMenuEntry(
           value: value,
           label: value.isEmpty ? 'None' : value,
           style: itemStyle,
-          trailingIcon: value.toLowerCase() == current
-              ? Icon(Icons.check_rounded, size: 20, color: colors.primary)
-              : null,
+          trailingIcon: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (value.toLowerCase() == current)
+                Icon(Icons.check_rounded, size: 20, color: colors.primary),
+              // Only a version no song has can go: one still on a song
+              // would come straight back.
+              if (removable)
+                IconButton(
+                  tooltip: 'Remove from this list',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 18,
+                  color: colors.onSurfaceVariant,
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () =>
+                      ref.read(customVersionsProvider.notifier).show([value]),
+                ),
+            ],
+          ),
         );
         return Semantics(
           label: 'Version',
@@ -1068,22 +1160,22 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
             dropdownMenuEntries: [
               entry(''),
               for (final version in _versionPresets) entry(version),
-              if (library.isNotEmpty) ...[
+              if (yours.isNotEmpty) ...[
                 // A heading, not a choice.
                 DropdownMenuEntry(
                   value: '\u0000library',
-                  label: 'In your library',
+                  label: 'Your versions',
                   enabled: false,
                   style: itemStyle,
                   labelWidget: Text(
-                    'IN YOUR LIBRARY',
+                    'YOUR VERSIONS',
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       color: colors.onSurfaceVariant,
                       letterSpacing: 1,
                     ),
                   ),
                 ),
-                for (final version in library) entry(version),
+                for (final v in yours) entry(v.version, removable: v.removable),
               ],
               DropdownMenuEntry(
                 value: _customVersion,
@@ -1155,6 +1247,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     TextEditingController controller,
     String label, {
     bool numeric = false,
+    String hint = 'Add',
   }) => Padding(
     padding: const EdgeInsets.only(left: 16, right: 16),
     child: Row(
@@ -1174,7 +1267,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
                   ? [FilteringTextInputFormatter.digitsOnly]
                   : null,
               decoration: InputDecoration(
-                hintText: 'Add',
+                hintText: hint,
                 filled: false,
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,

@@ -220,7 +220,9 @@ final _keysSymbolsLast = <String, String>{};
 /// a line each so a word can't run from one into the next.
 final _searchKeys = Expando<String>();
 String _searchKey(Song song) => _searchKeys[song] ??= _foldAccents(
-  '${song.title}\n${song.version ?? ''}\n${song.artist}\n${song.album ?? ''}'
+  // The artist line holds who sings along too, so "Pitbull" finds the song.
+  '${song.title}\n${song.version ?? ''}\n${song.artistLine}\n'
+          '${song.album ?? ''}'
       .toLowerCase(),
 );
 

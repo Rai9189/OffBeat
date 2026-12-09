@@ -139,6 +139,7 @@ class SongEditor {
         artist:
             tags.artist ??
             (song.artist == Song.unknownArtist ? null : song.artist),
+        featuring: tags.featuring,
         album: tags.album ?? song.album,
         albumArtist: tags.albumArtist,
         genre: tags.genre,
@@ -258,7 +259,9 @@ class SongEditor {
   /// for when the edited lyrics go to an .lrc file instead.
   static SongTags _withoutLyricsChange(SongTags tags, String path) => SongTags(
     title: tags.title,
+    version: tags.version,
     artist: tags.artist,
+    featuring: tags.featuring,
     album: tags.album,
     albumArtist: tags.albumArtist,
     genre: tags.genre,

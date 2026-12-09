@@ -56,6 +56,7 @@ class SongRepository {
               path: song.path,
               title: song.title,
               version: Value(song.version),
+              featuring: Value(song.featuring),
               artist: song.artist,
               album: Value(song.album),
               durationMs: Value(song.duration?.inMilliseconds),
@@ -68,6 +69,7 @@ class SongRepository {
               (_) => SongsCompanion(
                 title: Value(song.title),
                 version: Value(song.version),
+                featuring: Value(song.featuring),
                 artist: Value(song.artist),
                 album: Value(song.album),
                 durationMs: Value(song.duration?.inMilliseconds),
@@ -102,6 +104,7 @@ class SongRepository {
     final tags = SongsCompanion(
       title: Value(song.title),
       version: Value(song.version),
+      featuring: Value(song.featuring),
       artist: Value(song.artist),
       album: Value(song.album),
       durationMs: Value(song.duration?.inMilliseconds),
@@ -265,6 +268,7 @@ class SongRepository {
       title: title.isEmpty ? row.title : title,
       version: row.version,
       artist: artist,
+      featuring: row.featuring,
       album: row.album == null ? null : Song.tidyName(row.album!),
       duration: row.durationMs == null
           ? null

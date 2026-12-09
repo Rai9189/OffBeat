@@ -255,7 +255,7 @@ class _PlayerBar extends ConsumerWidget {
                                   children: [
                                     SongTitle(song: song),
                                     Text(
-                                      song.artist,
+                                      song.artistLine,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(

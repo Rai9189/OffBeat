@@ -374,7 +374,7 @@ class _UpNext extends ConsumerWidget {
                           ),
                         ),
                         Text(
-                          song.artist,
+                          song.artistLine,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: text.bodySmall?.copyWith(

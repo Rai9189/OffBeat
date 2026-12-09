@@ -7,6 +7,7 @@ class Song {
     required this.title,
     this.version,
     this.artist = unknownArtist,
+    this.featuring,
     this.album,
     this.duration,
     this.coverPath,
@@ -31,11 +32,16 @@ class Song {
     return tidy.isEmpty ? name : tidy;
   }
 
+  /// The artist as shown: "Jennifer Lopez ft. Pitbull" when others sing
+  /// along. Lists and the Artists page group by [artist] alone.
+  String get artistLine =>
+      featuring == null ? artist : '$artist ft. ${featuring!}';
+
   /// The second line under a title: version, artist and album, skipping the
   /// album when it only repeats the artist.
   String get details => [
     ?version,
-    artist,
+    artistLine,
     if (album != null && album!.toLowerCase() != artist.toLowerCase()) album!,
   ].join(' · ');
 
@@ -56,6 +62,11 @@ class Song {
   final String? version;
 
   final String artist;
+
+  /// Who sings along with [artist], e.g. "Pitbull". Only shown, after the
+  /// artist; the song still belongs to [artist] alone.
+  final String? featuring;
+
   final String? album;
   final Duration? duration;
 
@@ -80,6 +91,7 @@ class Song {
     title: title,
     version: version,
     artist: artist,
+    featuring: featuring,
     album: album,
     duration: duration,
     coverPath: coverPath ?? this.coverPath,

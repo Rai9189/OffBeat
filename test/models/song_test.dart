@@ -39,4 +39,17 @@ void main() {
     );
     expect(other.details, 'Remix · Rin · Live');
   });
+
+  test('who sings along shows after the artist', () {
+    const song = Song(
+      path: 'a.mp3',
+      title: 'On The Floor',
+      artist: 'Jennifer Lopez',
+      featuring: 'Pitbull',
+      version: 'Remix',
+    );
+    expect(song.artistLine, 'Jennifer Lopez ft. Pitbull');
+    expect(song.details, 'Remix · Jennifer Lopez ft. Pitbull');
+    expect(song.artist, 'Jennifer Lopez');
+  });
 }

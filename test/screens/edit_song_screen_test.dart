@@ -21,4 +21,20 @@ void main() {
     expect(file.tags.title, 'Judul');
     expect(file.size, File(path).lengthSync());
   });
+
+  test('your versions keep custom ones; only unused ones can be removed', () {
+    final yours = yourVersions(
+      presets: const ['Remix', 'Live'],
+      kept: const {'Live Jakarta', 'Nightcore Fast'},
+      onSongs: const [null, 'remix', 'Nightcore fast', 'Extended'],
+      typed: 'Demo',
+    );
+
+    expect(yours, [
+      (version: 'Demo', removable: false),
+      (version: 'Extended', removable: false),
+      (version: 'Live Jakarta', removable: true),
+      (version: 'Nightcore Fast', removable: false),
+    ]);
+  });
 }
