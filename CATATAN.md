@@ -254,3 +254,67 @@ Belum dites di HP:
       APK baru dipasang; versi laptop perlu build ulang saat OffBeat laptop ditutup).
 - [ ] Belum dicoba langsung oleh pengguna: tombol media keyboard saat jendela lain di depan,
       Fix .mp3 palsu di laptop.
+
+## 2026-12-08 · Laptop: perbaikan dan rapikan UI (build release baru, belum dites, belum di-commit)
+
+Bug yang diperbaiki:
+- [ ] Shuffle: judul ganti tapi yang terdengar lagu sebelumnya. Penyebab: plugin pemutar
+      Windows menaruh lagu yang disisipkan di akhir antrean. Juga kena Play next dan batal hapus.
+- [ ] Save di Edit song gagal untuk lagu yang sedang dimuat (Flashback). Penyebab: Windows
+      tidak mengizinkan file yang sedang dibuka pemutar ditimpa. Sekarang file dilepas sebentar,
+      disimpan, lalu dimuat lagi di detik yang sama. Cek saat diputar dan saat dijeda.
+- [ ] Replay: → / ← sekarang pindah kartu, bukan memajukan lagu.
+- [ ] Sidebar: buka playlist dari sidebar menyorot Playlists, bukan Settings.
+
+Shortcut dan volume:
+- [ ] ? buka/tutup daftar shortcut (tidak menumpuk).
+- [ ] Hover bar volume menampilkan persen; popup di Now Playing juga pakai %.
+- [ ] Sync lyrics: Enter = TAP, Backspace = undo, Space = play/pause.
+
+Tampilan:
+- [ ] Edit song: latar cover buram, cover besar di kiri + info lagu (format, durasi, ukuran,
+      diputar, ditambahkan), Year/Track/Disc satu baris, cuplikan 4 baris lirik.
+- [ ] Editor lirik dan Sync lyrics: satu kolom di tengah, tombol tidak melebar.
+- [ ] Artists: kartu lebih kecil, nama panjang 2 baris.
+- [ ] Library: kolom Album, Plays 0 jadi "—".
+- [ ] Playlist: baris lebih pendek, "Remove from playlist" di menu ⋮ dan klik kanan.
+- [ ] Settings: semua halaman dibatasi lebarnya, "Spin the cover" disembunyikan di laptop,
+      crossfade punya slider "Length".
+
+Lain-lain:
+- RAM build baru: 177–212 MB (proses) + 89–119 MB GPU, tanpa lagu diputar.
+
+## 2026-12-09 · Romaji laptop, Find original lyrics, Download, animasi lirik (build release laptop, belum di-commit)
+
+Romaji di laptop:
+- [ ] Kanji di romaji laptop terbaca (contoh Kakusei: *negai tsuzukeru nara*). Penyebab sebelumnya:
+      laptop tidak punya bahasa Jepang, jadi pembaca Windows kosong. Sekarang memakai MeCab
+      dengan kamus yang sama seperti di HP (dibangun sendiri dari kode sumbernya).
+- Catatan: build Windows pertama butuh internet dan ±5 menit lebih lama; folder aplikasi
+  laptop ±57 MB lebih besar.
+
+Find original lyrics:
+- [ ] Lagu dengan lirik romaji menampilkan "These lyrics look like romaji · Find original".
+- [ ] Hasil hanya versi berhuruf asli, yang durasinya sama paling atas.
+- [ ] Terjemahan ikut pindah kalau jumlah baris sama; kalau beda, muncul "Translation won't fit".
+- [ ] Undo mengembalikan lirik lama.
+- [ ] ✕ menyembunyikan petunjuk untuk lagu itu.
+- [ ] Edit › Lyrics › Search: pilihan "Original script" aktif sendiri untuk lirik romaji.
+
+Animasi lirik:
+- [ ] Ganti あ / A / あA dan 文A: teks memudar, tinggi baris berubah halus, baris yang
+      dinyanyikan tetap di tempat.
+
+Download (laptop):
+- [x] Unduh lewat link dan pencarian berhasil (dicoba pengguna).
+- [ ] Tampilan baru: thumbnail, label Audio/Video, klik thumbnail membuka YouTube.
+- [ ] Panel Downloads di kanan (di atas hasil kalau jendela sempit): Play, Edit, Try again,
+      Clear finished.
+- [ ] ⋮ › Download & edit membuka Edit song setelah selesai.
+- [ ] Settings › Library › Edit after downloading (mati secara default).
+- [ ] Lagu unduhan disalin ke HP lewat Settings › Sync › Copy here.
+- Catatan: pertama kali dipakai mengunduh yt-dlp dan deno (±65 MB); tanpa ffmpeg.
+
+Belum:
+- Semua perubahan sejak commit 2281c67 belum di-commit (termasuk perbaikan 2026-12-08).
+- Versi HP belum di-build dan belum dipasang di A34.
