@@ -33,8 +33,10 @@ Future<AppDatabase> pumpLyrics(
 }
 
 /// Taps the [label] button above the lyrics.
-Future<void> choose(WidgetTester tester, String label) async {
-  await tester.tap(find.text(label));
+/// Taps the script or translation button with [tooltip] (the buttons
+/// show signs or words, depending on the room).
+Future<void> choose(WidgetTester tester, String tooltip) async {
+  await tester.tap(find.byTooltip(tooltip));
   await tester.pumpAndSettle();
 }
 
@@ -53,11 +55,11 @@ void main() {
     final db = await pumpLyrics(tester, '[00:00.00]ありがとう\n[00:05.00]さようなら');
     expect(find.text('ありがとう'), findsOneWidget);
 
-    await choose(tester, 'A');
+    await choose(tester, 'Romanized');
     expect(find.text('arigatou'), findsOneWidget);
     expect(find.text('ありがとう'), findsNothing);
 
-    await choose(tester, 'あA');
+    await choose(tester, 'Original and romanized');
     expect(find.text('ありがとう'), findsOneWidget);
     expect(find.text('arigatou'), findsOneWidget);
 
@@ -69,8 +71,8 @@ void main() {
     tester,
   ) async {
     final db = await pumpLyrics(tester, '[00:00.00]Hello\n[00:05.00]Goodbye');
-    expect(find.text('あ'), findsNothing);
-    expect(find.text('文A'), findsNothing);
+    expect(find.byTooltip('Original'), findsNothing);
+    expect(find.byTooltip('Show translation'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await db.close();
   });
@@ -116,7 +118,7 @@ void main() {
     expect(find.text('Hello'), findsOneWidget);
     expect(find.text('Halo'), findsOneWidget);
 
-    await choose(tester, '文A');
+    await choose(tester, 'Hide translation');
     expect(find.text('Halo'), findsNothing);
     expect(find.text('Hello'), findsOneWidget);
 

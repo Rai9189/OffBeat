@@ -410,8 +410,9 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
             ).createShader(rect),
             child: SingleChildScrollView(
               controller: _scroll,
-              // Room below, so the last line can still come up to the top.
-              padding: EdgeInsets.only(top: 16, bottom: box.maxHeight * 0.7),
+              // Some room below: the last lines stop mid-panel with Up next
+              // under them, instead of rising over half a panel of nothing.
+              padding: EdgeInsets.only(top: 16, bottom: box.maxHeight * 0.3),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
