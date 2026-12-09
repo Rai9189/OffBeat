@@ -18,6 +18,32 @@ namespace {
 
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
+// Where the window's last size, place and maximized state are kept, so
+// OffBeat opens the way it was closed.
+constexpr const wchar_t kSettingsKey[] = L"Software\\OffBeat";
+constexpr const wchar_t kPlacementValue[] = L"WindowPlacement";
+
+void SavePlacement(HWND hwnd) {
+  WINDOWPLACEMENT placement{sizeof(placement)};
+  if (!GetWindowPlacement(hwnd, &placement)) return;
+  RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, kPlacementValue,
+                  REG_BINARY, &placement, sizeof(placement));
+}
+
+// The saved placement, when there is one and it still fits on a screen
+// (a monitor may have been unplugged since).
+bool LoadPlacement(WINDOWPLACEMENT* placement) {
+  DWORD size = sizeof(*placement);
+  if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, kPlacementValue,
+                   RRF_RT_REG_BINARY, nullptr, placement,
+                   &size) != ERROR_SUCCESS ||
+      size != sizeof(*placement) || placement->length != sizeof(*placement)) {
+    return false;
+  }
+  return MonitorFromRect(&placement->rcNormalPosition,
+                         MONITOR_DEFAULTTONULL) != nullptr;
+}
+
 /// Registry key for app theme preference.
 ///
 /// A value of 0 indicates apps should use dark mode. A non-zero or missing
@@ -150,7 +176,22 @@ bool Win32Window::Create(const std::wstring& title,
 }
 
 bool Win32Window::Show() {
-  return ShowWindow(window_handle_, SW_SHOWNORMAL);
+  // As it was last closed; the first time, filling the screen. Never
+  // minimized: a launcher can ask for that, and a busy foreground app (a
+  // game) can leave the new window behind it.
+  WINDOWPLACEMENT placement{sizeof(placement)};
+  bool was_visible;
+  if (LoadPlacement(&placement)) {
+    placement.showCmd = placement.showCmd == SW_SHOWMAXIMIZED
+                            ? SW_SHOWMAXIMIZED
+                            : SW_SHOWNORMAL;
+    was_visible = SetWindowPlacement(window_handle_, &placement);
+  } else {
+    was_visible = ShowWindow(window_handle_, SW_SHOWMAXIMIZED);
+  }
+  if (IsIconic(window_handle_)) ShowWindow(window_handle_, SW_RESTORE);
+  SetForegroundWindow(window_handle_);
+  return was_visible;
 }
 
 // static
@@ -180,6 +221,7 @@ Win32Window::MessageHandler(HWND hwnd,
                             LPARAM const lparam) noexcept {
   switch (message) {
     case WM_DESTROY:
+      SavePlacement(hwnd);
       window_handle_ = nullptr;
       Destroy();
       if (quit_on_close_) {
