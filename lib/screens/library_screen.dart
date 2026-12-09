@@ -18,6 +18,7 @@ import '../widgets/shelf.dart';
 import '../widgets/song_list.dart';
 import '../widgets/sort_sheet.dart';
 import 'album_screen.dart';
+import 'library_settings_screen.dart';
 
 /// All songs with search and sort, or a welcome screen when the library is
 /// still empty.
@@ -166,11 +167,15 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
         countLabel: searching
             ? songCountLabel(visibleSongs.length, totalSongs)
             : songsAndLength(visibleSongs),
-        empty: EmptyState(
-          icon: Icons.search_off_rounded,
-          title: 'No songs match',
-          hint: 'Try another word, or check the hidden folders in Settings.',
-        ),
+        empty: searching
+            ? EmptyState(
+                icon: Icons.search_off_rounded,
+                title: 'No songs match',
+                hint:
+                    'Try another word, or check the hidden folders in '
+                    'Settings.',
+              )
+            : const AllSongsHidden(),
         scanning: library.isScanning && !_refreshing,
         onRefresh: _refresh,
         letterOf: sort.by.isText ? (song) => sortLetter(song, sort)! : null,
@@ -453,6 +458,31 @@ String songCountLabel(int visible, int total) {
   return visible == total ? '$total $noun' : '$visible of $total $noun';
 }
 
+/// When every song is hidden: says they're still there, with a way back,
+/// so the library doesn't look lost.
+class AllSongsHidden extends ConsumerWidget {
+  const AllSongsHidden({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count = ref.watch(
+      allSongsProvider.select((songs) => songs.value?.length ?? 0),
+    );
+    final device = Platform.isAndroid ? 'phone' : 'computer';
+    return EmptyState(
+      icon: Icons.visibility_off_outlined,
+      title: 'All your songs are hidden',
+      hint: count == 1
+          ? "1 song is hidden. It's still on this $device."
+          : "$count songs are hidden. They're still on this $device.",
+      action: FilledButton.tonal(
+        onPressed: () => Navigator.of(context).push(HiddenScreen.route()),
+        child: const Text('Show hidden songs'),
+      ),
+    );
+  }
+}
+
 class EmptyLibrary extends ConsumerWidget {
   const EmptyLibrary({super.key, required this.isScanning});
 
@@ -462,7 +492,12 @@ class EmptyLibrary extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // While the database is still being read at start, show nothing rather
     // than flashing "No music yet" before the songs arrive.
-    if (!ref.watch(allSongsProvider).hasValue) return const SizedBox.expand();
+    final allSongs = ref.watch(allSongsProvider);
+    if (!allSongs.hasValue) return const SizedBox.expand();
+    // Songs there, all hidden: not a first run, so no "Welcome".
+    if (!isScanning && allSongs.value!.isNotEmpty) {
+      return const AllSongsHidden();
+    }
     final textTheme = Theme.of(context).textTheme;
     final colors = context.colors;
     final notifier = ref.read(libraryProvider.notifier);

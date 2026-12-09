@@ -160,7 +160,13 @@ class SheetTitle extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: textTheme.titleLarge),
+                // A long name (a 300-letter playlist) stays two lines.
+                Text(
+                  title,
+                  style: textTheme.titleLarge,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 if (subtitle case final subtitle?)
                   Text(
                     subtitle,

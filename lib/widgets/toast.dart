@@ -32,6 +32,24 @@ SnackBar toast(
   ),
 );
 
+/// Shows [message] in place of the toast on screen, unless that one
+/// offers an action (Undo, Allow) and this one doesn't: then it waits its
+/// turn, so the action can still be tapped. For messages nobody asked for
+/// right then, like a song skipped in the background.
+void showToast(
+  ScaffoldMessengerState messenger,
+  String message, {
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
+  if (actionLabel != null || _ToastState._withAction == 0) {
+    messenger.hideCurrentSnackBar();
+  }
+  messenger.showSnackBar(
+    toast(message, actionLabel: actionLabel, onAction: onAction),
+  );
+}
+
 class _Toast extends StatefulWidget {
   const _Toast({
     required this.message,
@@ -52,12 +70,16 @@ class _Toast extends StatefulWidget {
 class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   static const _exit = Duration(milliseconds: 220);
 
+  /// Toasts with an action button on screen now.
+  static var _withAction = 0;
+
   late final _out = AnimationController(vsync: this, duration: _exit);
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
+    if (widget.actionLabel != null) _withAction++;
     // The snack bar's own clock starts once it has slid in (~250 ms), so
     // leaving at `duration` still ends before it would cut the pill off.
     _timer = Timer(widget.duration, _leave);
@@ -72,6 +94,7 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    if (widget.actionLabel != null) _withAction--;
     _timer?.cancel();
     _out.dispose();
     super.dispose();

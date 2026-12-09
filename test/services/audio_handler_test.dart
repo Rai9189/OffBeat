@@ -5,6 +5,22 @@ import 'package:offbeat/models/song.dart';
 import 'package:offbeat/services/audio_handler.dart';
 
 void main() {
+  group('songInPlayOrder', () {
+    test('follows the shuffled order, not the queue order', () {
+      const order = [2, 0, 3, 1];
+      expect(songInPlayOrder(order, 0, 1), 3);
+      expect(songInPlayOrder(order, 0, -1), 2);
+    });
+
+    test('nothing past either end or without a song', () {
+      const order = [0, 1, 2];
+      expect(songInPlayOrder(order, 2, 1), isNull);
+      expect(songInPlayOrder(order, 0, -1), isNull);
+      expect(songInPlayOrder(order, null, 1), isNull);
+      expect(songInPlayOrder(const [], 0, 1), isNull);
+    });
+  });
+
   group('restartsOnPrevious', () {
     test('goes to the previous song in the first 3 seconds', () {
       expect(restartsOnPrevious(Duration.zero), isFalse);

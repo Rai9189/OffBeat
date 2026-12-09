@@ -331,6 +331,9 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   }
 
   Future<void> _save() async {
+    // A second click before the button greys out would save again and
+    // report the clash as a failure.
+    if (_saving) return;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     String? text(TextEditingController c) =>

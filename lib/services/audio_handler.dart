@@ -520,6 +520,19 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// happens; with repeat all, it wraps around to the first song.
   @override
   Future<void> skipToNext() async {
+    // The player keeps Next on the same song with repeat one; here it moves
+    // on, and the new song is the one that repeats.
+    if (_player.loopMode == LoopMode.one) {
+      final next = songInPlayOrder(
+        _player.effectiveIndices,
+        _player.currentIndex,
+        1,
+      );
+      if (next != null) {
+        await _jump(() => _player.seek(Duration.zero, index: next));
+      }
+      return;
+    }
     if (_player.hasNext) await _jump(_player.seekToNext);
   }
 
@@ -527,8 +540,14 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// to the start of the song; otherwise it goes to the previous song.
   @override
   Future<void> skipToPrevious() async {
-    if (restartsOnPrevious(_player.position) || !_player.hasPrevious) {
+    final repeatOne = _player.loopMode == LoopMode.one;
+    final previous = repeatOne
+        ? songInPlayOrder(_player.effectiveIndices, _player.currentIndex, -1)
+        : _player.previousIndex;
+    if (restartsOnPrevious(_player.position) || previous == null) {
       await _jump(() => _seekInSong(Duration.zero));
+    } else if (repeatOne) {
+      await _jump(() => _player.seek(Duration.zero, index: previous));
     } else {
       await _jump(_player.seekToPrevious);
     }

@@ -559,11 +559,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     String? actionLabel,
     VoidCallback? onAction,
   }) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        toast(message, actionLabel: actionLabel, onAction: onAction),
-      );
+    showToast(
+      ScaffoldMessenger.of(context),
+      message,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    );
   }
 }
 

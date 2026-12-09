@@ -318,11 +318,14 @@ Future<bool> deletePlaylist(
   WidgetRef ref,
   Playlist playlist,
 ) async {
+  // A very long name is cut, so the dialog stays small.
+  final name = playlist.name.characters.length > 60
+      ? '${playlist.name.characters.take(60)}…'
+      : playlist.name;
   final confirmed = await showConfirmDialog(
     context,
     title: 'Delete playlist?',
-    message:
-        '"${playlist.name}" will be deleted. The songs stay in your library.',
+    message: '"$name" will be deleted. The songs stay in your library.',
   );
   if (confirmed) {
     await ref.read(playlistRepositoryProvider).delete(playlist.id);

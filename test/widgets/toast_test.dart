@@ -46,4 +46,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Saved'), findsNothing);
   });
+
+  Future<ScaffoldMessengerState> messenger(WidgetTester tester) async {
+    final key = GlobalKey<ScaffoldMessengerState>();
+    await tester.pumpWidget(
+      MaterialApp(scaffoldMessengerKey: key, home: const Scaffold()),
+    );
+    return key.currentState!;
+  }
+
+  testWidgets('a background message waits behind an Undo', (tester) async {
+    final m = await messenger(tester);
+    showToast(m, 'Hid 3 songs', actionLabel: 'Undo', onAction: () {});
+    await tester.pumpAndSettle();
+    showToast(m, "Skipped \"x\": can't play this file");
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Undo'), findsOneWidget);
+    expect(find.textContaining('Skipped'), findsNothing);
+    // Once the Undo is gone, the waiting message shows.
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('Skipped'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
+
+  testWidgets('a plain message is replaced right away', (tester) async {
+    final m = await messenger(tester);
+    showToast(m, 'First');
+    await tester.pumpAndSettle();
+    showToast(m, 'Second');
+    await tester.pumpAndSettle();
+    expect(find.text('First'), findsNothing);
+    expect(find.text('Second'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
 }
