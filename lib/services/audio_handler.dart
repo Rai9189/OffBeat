@@ -408,6 +408,10 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Runs when the media panel's heart is tapped.
   void Function()? onFavoriteTap;
 
+  /// Runs after the media panel's close button stopped the music, to quit
+  /// the app altogether.
+  Future<void> Function()? onClose;
+
   /// The media panel's heart and close buttons.
   @override
   Future<dynamic> customAction(
@@ -420,6 +424,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       case 'stop':
         // Idle takes the media panel away.
         await stop();
+        await onClose?.call();
     }
   }
 

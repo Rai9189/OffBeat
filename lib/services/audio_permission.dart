@@ -43,6 +43,21 @@ Future<bool> requestWriteAccess() async {
   return await _channel.invokeMethod<bool>('requestWrite') ?? false;
 }
 
+/// Quits the app for good: closes its screen, takes it off the recent apps
+/// and ends the process, so nothing keeps running in the background.
+Future<void> quitApp() async {
+  // Gives the last song and position a moment to be saved.
+  await Future<void>.delayed(const Duration(milliseconds: 400));
+  if (Platform.isAndroid) {
+    try {
+      await _channel.invokeMethod<void>('quit');
+    } catch (_) {
+      // The screen was already closed; ending the process is enough.
+    }
+  }
+  exit(0);
+}
+
 /// Opens [url] in the browser.
 Future<void> openUrl(String url) async {
   if (Platform.isAndroid) {

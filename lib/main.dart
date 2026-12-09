@@ -12,6 +12,7 @@ import 'app.dart';
 import 'core/theme.dart';
 import 'providers/player_provider.dart';
 import 'services/audio_handler.dart';
+import 'services/audio_permission.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,10 +46,10 @@ Future<void> main() async {
 /// On Android the handler runs inside audio_service, which keeps music
 /// playing in the background and shows the media notification. audio_service
 /// has no Windows support, so there the handler is used directly.
-Future<OffBeatAudioHandler> _initAudioHandler() {
-  if (!Platform.isAndroid) return Future.value(OffBeatAudioHandler());
+Future<OffBeatAudioHandler> _initAudioHandler() async {
+  if (!Platform.isAndroid) return OffBeatAudioHandler();
 
-  return AudioService.init(
+  final handler = await AudioService.init(
     builder: OffBeatAudioHandler.new,
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.rai9189.offbeat.playback',
@@ -62,4 +63,6 @@ Future<OffBeatAudioHandler> _initAudioHandler() {
       androidStopForegroundOnPause: false,
     ),
   );
+  // The media panel's close button quits the app altogether.
+  return handler..onClose = quitApp;
 }

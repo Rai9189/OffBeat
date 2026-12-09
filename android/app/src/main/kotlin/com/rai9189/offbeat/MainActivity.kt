@@ -77,6 +77,12 @@ class MainActivity : AudioServiceActivity() {
                         openAppSettings()
                         result.success(null)
                     }
+                    // lib/services/audio_permission.dart quitApp(): Dart
+                    // ends the process right after this.
+                    "quit" -> {
+                        finishAndRemoveTask()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
