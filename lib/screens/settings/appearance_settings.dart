@@ -241,8 +241,10 @@ class _BackdropTile extends StatelessWidget {
                 padding: const EdgeInsets.all(2),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(Radii.medium + 2),
+                  // A frame on every tile: the patterned ones (Vinyl, Speaker,
+                  // Tape) blended into the page and looked switched off.
                   border: Border.all(
-                    color: selected ? colors.primary : Colors.transparent,
+                    color: selected ? colors.primary : colors.outlineVariant,
                     width: 2,
                   ),
                 ),
@@ -365,38 +367,43 @@ class _AccentDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      label: label,
-      selected: selected,
-      button: true,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 24,
-        child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected ? context.colors.onSurface : Colors.transparent,
-                width: 2,
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        label: label,
+        selected: selected,
+        button: true,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 24,
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected
+                      ? context.colors.onSurface
+                      : Colors.transparent,
+                  width: 2,
+                ),
               ),
+              child: selected
+                  ? Icon(
+                      Icons.check_rounded,
+                      size: 20,
+                      color: icon == null
+                          ? OffBeatColors.ink
+                          : context.colors.primary,
+                    )
+                  : icon == null
+                  ? null
+                  : Icon(icon, size: 20, color: context.colors.onSurface),
             ),
-            child: selected
-                ? Icon(
-                    Icons.check_rounded,
-                    size: 20,
-                    color: icon == null
-                        ? OffBeatColors.ink
-                        : context.colors.primary,
-                  )
-                : icon == null
-                ? null
-                : Icon(icon, size: 20, color: context.colors.onSurface),
           ),
         ),
       ),

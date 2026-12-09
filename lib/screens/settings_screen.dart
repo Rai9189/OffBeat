@@ -5,12 +5,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../core/app_info.dart';
 import '../core/layout.dart';
 import '../core/theme.dart';
 import '../providers/download_provider.dart';
 import '../providers/sync_provider.dart';
+import '../providers/karaoke_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
@@ -18,9 +20,12 @@ import '../providers/theme_provider.dart';
 import '../services/backdrop_photo.dart';
 import '../services/sync.dart';
 import '../widgets/app_backdrop.dart';
+import '../widgets/cover_art.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/glass.dart';
 import '../widgets/sound_sheet.dart';
+import '../widgets/song_tile.dart';
+import '../models/song.dart';
 import 'library_check_screen.dart';
 import 'library_settings_screen.dart';
 import 'playlists_screen.dart';
@@ -100,7 +105,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _CategoryRow(
                 selected: shown(PerformanceSettingsScreen),
                 icon: Icons.speed_rounded,
-                title: 'Performance',
+                title: 'Performance & storage',
                 value: reduceBlur ? 'Less blur' : null,
                 onTap: () => open(const PerformanceSettingsScreen()),
               ),

@@ -120,7 +120,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Performance'));
+    await tester.tap(find.text('Performance & storage'));
     await tester.pumpAndSettle();
     expect(find.text('Reduce blur'), findsOneWidget);
 

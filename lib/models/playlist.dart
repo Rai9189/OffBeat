@@ -7,6 +7,7 @@ class Playlist {
     required this.createdAt,
     this.songCount = 0,
     this.coverPath,
+    this.ownCover = false,
   });
 
   final int id;
@@ -16,4 +17,8 @@ class Playlist {
 
   /// The cover of the first song that has one; null shows the logo.
   final String? coverPath;
+
+  /// Whether [coverPath] is one the user chose rather than the first
+  /// song's.
+  final bool ownCover;
 }

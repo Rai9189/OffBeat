@@ -94,11 +94,19 @@ class CoverArt extends StatelessWidget {
     final Widget image = coverPath == null
         ? _placeholder(context, side)
         : Image(
-            // Decoded at display size so long lists stay light on memory.
-            image: coverImage(coverPath!, width: (side * pixelRatio).round()),
+            // Decoded at twice the display size, then scaled down smoothly:
+            // decoded at exactly the display size, the picture was resampled
+            // again on screen (cards are rarely a whole number of pixels
+            // wide, and lift under the mouse) and looked soft. Capped, so a
+            // full-screen cover doesn't decode huge.
+            image: coverImage(
+              coverPath!,
+              width: (side * pixelRatio * 2).clamp(1, 1600).round(),
+            ),
             width: side,
             height: side,
             fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => _placeholder(context, side),
           );

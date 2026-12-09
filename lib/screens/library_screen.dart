@@ -105,12 +105,13 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
 
     final searching = query.trim().isNotEmpty;
     // On a laptop the table's column headers sort; this button is only
-    // for the orders without a column (folder, size, random).
+    // for the orders without a column (folder, size, random), and says so:
+    // a bare arrow looked like a second way to do the same.
     final sortButton = context.isWideLayout
-        ? IconButton(
-            tooltip: 'More ways to sort',
+        ? TextButton.icon(
             onPressed: () => showSortSheet(context),
             icon: const Icon(Icons.swap_vert_rounded),
+            label: const Text('More sorting'),
           )
         : TextButton.icon(
             onPressed: () => showSortSheet(context),
@@ -140,11 +141,14 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
               flexibleSpace: const Glass(),
             ),
             SliverToBoxAdapter(child: header),
-            switch (_view) {
-              _View.albums => _albumGrid(query),
-              _View.artists => _artistGrid(query),
-              _ => _folderList(query),
-            },
+            SliverEnter(
+              key: ValueKey(_view),
+              sliver: switch (_view) {
+                _View.albums => _albumGrid(query),
+                _View.artists => _artistGrid(query),
+                _ => _folderList(query),
+              },
+            ),
             SliverToBoxAdapter(
               child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
             ),
@@ -180,6 +184,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
                   : sort.copyWith(by: by, reversed: false),
             ),
         header: header,
+        enter: true,
       ),
     );
   }

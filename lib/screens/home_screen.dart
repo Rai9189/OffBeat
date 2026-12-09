@@ -410,6 +410,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       child: _Sidebar(
                         extended: extendedRail,
                         selected: _tab,
+                        downloadOpen: _downloadOpen,
                         onSelect: _selectTab,
                         // Lights Playlists, not the tab it was opened over.
                         onOpenPlaylist: (id) {
@@ -418,8 +419,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             PlaylistDetailScreen.route(id),
                           );
                         },
-                        onOpenDownload: () =>
-                            _content.currentState?.push(DownloadScreen.route()),
+                        onOpenDownload: _openDownload,
                       ),
                     ),
                     const VerticalDivider(width: 1),
@@ -490,6 +490,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   /// Pages opened from a tab, in the laptop layout.
   final _content = GlobalKey<NavigatorState>();
+
+  /// The Download page is open (laptop): the sidebar lights it, not the
+  /// tab it was opened over.
+  bool _downloadOpen = false;
+
+  Future<void> _openDownload() async {
+    final navigator = _content.currentState;
+    if (_downloadOpen || navigator == null) return;
+    navigator.popUntil((route) => route.isFirst);
+    setState(() => _downloadOpen = true);
+    await navigator.push(DownloadScreen.route());
+    if (mounted) setState(() => _downloadOpen = false);
+  }
 
   void _selectTab(int index) {
     // Back to the tab itself, from any page opened on top of it.

@@ -231,3 +231,23 @@ class ReduceBlur extends Notifier<bool> {
     await ref.read(settingsRepositoryProvider).setReduceBlur(enabled);
   }
 }
+
+/// Animations off inside the app, whatever Windows or Android are set to.
+final reduceMotionProvider = NotifierProvider<ReduceMotion, bool>(
+  ReduceMotion.new,
+);
+
+class ReduceMotion extends Notifier<bool> {
+  @override
+  bool build() {
+    ref.read(settingsRepositoryProvider).getReduceMotion().then((on) {
+      if (ref.mounted) state = on;
+    });
+    return false;
+  }
+
+  Future<void> set(bool enabled) async {
+    state = enabled;
+    await ref.read(settingsRepositoryProvider).setReduceMotion(enabled);
+  }
+}

@@ -6,6 +6,7 @@ class _Sidebar extends ConsumerWidget {
   const _Sidebar({
     required this.extended,
     required this.selected,
+    required this.downloadOpen,
     required this.onSelect,
     required this.onOpenPlaylist,
     required this.onOpenDownload,
@@ -13,6 +14,9 @@ class _Sidebar extends ConsumerWidget {
 
   final bool extended;
   final int selected;
+
+  /// The Download page is open, so it is lit instead of [selected].
+  final bool downloadOpen;
   final ValueChanged<int> onSelect;
   final ValueChanged<int> onOpenPlaylist;
 
@@ -26,7 +30,7 @@ class _Sidebar extends ConsumerWidget {
     final logo = SvgPicture.asset('assets/logo/offbeat.svg', width: 36);
     if (!extended) {
       final rail = NavigationRail(
-        selectedIndex: selected,
+        selectedIndex: downloadOpen ? null : selected,
         onDestinationSelected: onSelect,
         labelType: NavigationRailLabelType.all,
         backgroundColor: Colors.transparent,
@@ -35,10 +39,19 @@ class _Sidebar extends ConsumerWidget {
           child: logo,
         ),
         trailing: Platform.isWindows
-            ? IconButton(
-                tooltip: 'Download',
-                icon: const Icon(Icons.download_rounded),
-                onPressed: onOpenDownload,
+            ? Column(
+                children: [
+                  IconButton(
+                    tooltip: 'Download',
+                    isSelected: downloadOpen,
+                    icon: const Icon(Icons.download_rounded),
+                    onPressed: onOpenDownload,
+                  ),
+                  Text(
+                    'Download',
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                ],
               )
             : null,
         destinations: [
@@ -65,6 +78,7 @@ class _Sidebar extends ConsumerWidget {
     final colors = context.colors;
     final textTheme = Theme.of(context).textTheme;
     final playlists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
+    final lit = downloadOpen ? -1 : selected;
     return SizedBox(
       width: 248,
       child: Padding(
@@ -86,15 +100,13 @@ class _Sidebar extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 2),
                 child: ListTile(
-                  selected: index == selected,
+                  selected: index == lit,
                   selectedColor: colors.primary,
                   selectedTileColor: colors.primary.withValues(alpha: 0.14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(Radii.medium),
                   ),
-                  leading: Icon(
-                    index == selected ? tab.selectedIcon : tab.icon,
-                  ),
+                  leading: Icon(index == lit ? tab.selectedIcon : tab.icon),
                   title: Text(tab.label),
                   onTap: () => onSelect(index),
                 ),
@@ -104,6 +116,9 @@ class _Sidebar extends ConsumerWidget {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(Radii.medium),
                 ),
+                selected: downloadOpen,
+                selectedColor: colors.primary,
+                selectedTileColor: colors.primary.withValues(alpha: 0.14),
                 leading: const Icon(Icons.download_rounded),
                 title: const Text('Download'),
                 onTap: onOpenDownload,
@@ -275,35 +290,39 @@ class _PlayerBar extends ConsumerWidget {
             ),
             Expanded(
               flex: 3,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  IconButton(
-                    tooltip: 'Lyrics (C)',
-                    isSelected: panel == SidePanel.lyrics,
-                    icon: const Icon(Icons.lyrics_outlined),
-                    selectedIcon: const Icon(Icons.lyrics_rounded),
-                    onPressed: () => onPanel(SidePanel.lyrics),
-                  ),
-                  IconButton(
-                    tooltip: 'Queue (Q)',
-                    isSelected: panel == SidePanel.queue,
-                    icon: const Icon(Icons.queue_music_outlined),
-                    onPressed: () => onPanel(SidePanel.queue),
-                  ),
-                  const VolumeControl(),
-                  const SleepTimerButton(),
-                  IconButton(
-                    tooltip: 'Sound',
-                    icon: const Icon(Icons.graphic_eq_rounded),
-                    onPressed: () => showSoundSheet(context),
-                  ),
-                  IconButton(
-                    tooltip: 'Full player (F)',
-                    icon: const Icon(Icons.open_in_full_rounded),
-                    onPressed: openNowPlaying,
-                  ),
-                ],
+              // A small window has the volume slider pop up from its
+              // button, so the last buttons aren't cut off.
+              child: LayoutBuilder(
+                builder: (context, box) => Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    IconButton(
+                      tooltip: 'Lyrics (C)',
+                      isSelected: panel == SidePanel.lyrics,
+                      icon: const Icon(Icons.lyrics_outlined),
+                      selectedIcon: const Icon(Icons.lyrics_rounded),
+                      onPressed: () => onPanel(SidePanel.lyrics),
+                    ),
+                    IconButton(
+                      tooltip: 'Queue (Q)',
+                      isSelected: panel == SidePanel.queue,
+                      icon: const Icon(Icons.queue_music_outlined),
+                      onPressed: () => onPanel(SidePanel.queue),
+                    ),
+                    VolumeControl(popup: box.maxWidth < 430),
+                    const SleepTimerButton(),
+                    IconButton(
+                      tooltip: 'Sound',
+                      icon: const Icon(Icons.graphic_eq_rounded),
+                      onPressed: () => showSoundSheet(context),
+                    ),
+                    IconButton(
+                      tooltip: 'Full player (F)',
+                      icon: const Icon(Icons.open_in_full_rounded),
+                      onPressed: openNowPlaying,
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

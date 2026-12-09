@@ -35,6 +35,10 @@ class Playlists extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text()();
   DateTimeColumn get createdAt => dateTime()();
+
+  /// A cover the user chose (a song's, or a picture of their own); null
+  /// uses the first song's.
+  TextColumn get cover => text().nullable()();
 }
 
 /// Which songs are in which playlist, and in what order.
@@ -81,7 +85,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'offbeat'));
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -103,6 +107,7 @@ class AppDatabase extends _$AppDatabase {
         await m.createIndex(playsBySong);
         await m.createIndex(playsByDate);
       }
+      if (from < 6) await m.addColumn(playlists, playlists.cover);
     },
     beforeOpen: (details) async {
       // SQLite only enforces "onDelete: cascade" with this switched on.

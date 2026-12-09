@@ -96,6 +96,13 @@ class PlaylistRepository {
     );
   }
 
+  /// Sets the playlist's own cover; null goes back to the first song's.
+  Future<void> setCover(int id, String? path) {
+    return (_db.update(_db.playlists)..where((p) => p.id.equals(id))).write(
+      PlaylistsCompanion(cover: Value(path)),
+    );
+  }
+
   Future<void> delete(int id) {
     return (_db.delete(_db.playlists)..where((p) => p.id.equals(id))).go();
   }
@@ -168,12 +175,13 @@ class PlaylistRepository {
   static Playlist _toPlaylist(
     PlaylistRow row,
     int songCount,
-    String? coverPath,
+    String? firstCover,
   ) => Playlist(
     id: row.id,
     name: row.name,
     createdAt: row.createdAt,
     songCount: songCount,
-    coverPath: coverPath,
+    coverPath: row.cover ?? firstCover,
+    ownCover: row.cover != null,
   );
 }

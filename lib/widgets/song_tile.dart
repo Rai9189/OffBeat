@@ -195,6 +195,11 @@ abstract final class SongTableColumns {
 
   /// The cover beside each title: small, so a laptop lists many songs.
   static const cover = 36.0;
+
+  /// How the room left is shared: a little more for the title than the
+  /// artist (and the album), so neither leaves a wide gap before the next.
+  static int titleFlex({required bool album}) => album ? 4 : 11;
+  static int textFlex({required bool album}) => album ? 3 : 9;
 }
 
 /// A song as one line of the laptop's table: number, cover and title,
@@ -213,7 +218,7 @@ class SongTableRow extends StatefulWidget {
     this.showPlays = true,
     this.showAlbum = true,
     this.onFavorite,
-    this.trailingOnHover = true,
+    this.trailingOnHover = false,
     this.trailingWidth = 48,
   });
 
@@ -306,7 +311,7 @@ class _SongTableRowState extends State<SongTableRow> {
                 // One line per song: the title here, the artist in its own
                 // column, so a laptop shows many songs at once.
                 Expanded(
-                  flex: 5,
+                  flex: SongTableColumns.titleFlex(album: widget.showAlbum),
                   child: DefaultTextStyle.merge(
                     style: TextStyle(
                       color: widget.isCurrent ? context.colors.primary : null,
@@ -316,27 +321,28 @@ class _SongTableRowState extends State<SongTableRow> {
                 ),
                 const SizedBox(width: 16),
                 Expanded(
-                  flex: 3,
+                  flex: SongTableColumns.textFlex(album: widget.showAlbum),
                   child: Text(
                     widget.song.artist == Song.unknownArtist
                         ? '—'
                         : widget.song.artist,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: muted),
+                    // The title's size, so the two read as one line.
+                    style: TextStyle(color: muted, fontSize: 14),
                   ),
                 ),
                 if (widget.showAlbum) ...[
                   const SizedBox(width: 16),
                   Expanded(
-                    flex: 3,
+                    flex: SongTableColumns.textFlex(album: widget.showAlbum),
                     child: Text(
                       (widget.song.album?.trim().isEmpty ?? true)
                           ? '—'
                           : widget.song.album!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: muted),
+                      style: TextStyle(color: muted, fontSize: 14),
                     ),
                   ),
                 ],
@@ -346,7 +352,7 @@ class _SongTableRowState extends State<SongTableRow> {
                   child: Text(
                     widget.song.addedAt == null
                         ? ''
-                        : _shortDate(widget.song.addedAt!),
+                        : shortDate(widget.song.addedAt!),
                     textAlign: TextAlign.center,
                     maxLines: 1,
                     style: numbers,
@@ -372,44 +378,49 @@ class _SongTableRowState extends State<SongTableRow> {
                     style: numbers,
                   ),
                 ),
-                // A favorite's heart always; any song's heart under the mouse,
-                // to mark it in one click.
+                // Every song's heart, one click from marking it: a quiet
+                // outline, lit when it's a favorite.
                 SizedBox(
                   width: SongTableColumns.heart,
-                  child: widget.song.isFavorite || _hovered
-                      ? IconButton(
-                          tooltip: widget.song.isFavorite
-                              ? 'Remove from favorites'
-                              : 'Add to favorites',
-                          iconSize: 18,
-                          visualDensity: VisualDensity.compact,
-                          onPressed: widget.onFavorite,
-                          icon: Icon(
-                            widget.song.isFavorite
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_border_rounded,
-                            color: widget.song.isFavorite
-                                ? colors.primary
-                                : muted,
-                          ),
-                        )
-                      : null,
+                  child: IconButton(
+                    tooltip: widget.song.isFavorite
+                        ? 'Remove from favorites'
+                        : 'Add to favorites',
+                    iconSize: 18,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: widget.onFavorite,
+                    icon: Icon(
+                      widget.song.isFavorite
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      color: widget.song.isFavorite
+                          ? colors.primary
+                          : muted.withValues(alpha: _hovered ? 1 : 0.5),
+                    ),
+                  ),
                 ),
+                // As tall as the cover, whatever the buttons: a playlist's
+                // rows (with buttons) are then as tall as the Library's.
                 if (widget.trailing case final trailing?)
                   SizedBox(
                     width: widget.trailingWidth,
-                    child: Align(
+                    height: SongTableColumns.cover,
+                    child: OverflowBox(
+                      maxHeight: double.infinity,
                       alignment: Alignment.centerRight,
-                      child: widget.trailingOnHover
-                          ? IgnorePointer(
-                              ignoring: !_hovered,
-                              child: AnimatedOpacity(
-                                opacity: _hovered ? 1 : 0,
-                                duration: const Duration(milliseconds: 120),
-                                child: trailing,
-                              ),
-                            )
-                          : trailing,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: widget.trailingOnHover
+                            ? IgnorePointer(
+                                ignoring: !_hovered,
+                                child: AnimatedOpacity(
+                                  opacity: _hovered ? 1 : 0,
+                                  duration: const Duration(milliseconds: 120),
+                                  child: trailing,
+                                ),
+                              )
+                            : trailing,
+                      ),
                     ),
                   ),
               ],
@@ -422,7 +433,7 @@ class _SongTableRowState extends State<SongTableRow> {
 }
 
 /// "26 Nov 2026", for the laptop table's Added column.
-String _shortDate(DateTime date) {
+String shortDate(DateTime date) {
   const months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',

@@ -71,7 +71,7 @@ void main() {
     expect(find.text('Play'), findsOneWidget);
 
     await tester.longPress(find.text('Song 0'));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400)); // the bars open
     expect(find.text('1 selected'), findsOneWidget);
     expect(find.text('Play'), findsNothing);
 
@@ -86,6 +86,7 @@ void main() {
     // The select button starts selecting before any song is ticked.
     await tester.tap(find.byTooltip('Select songs'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400)); // the bars open
     expect(find.text('0 selected'), findsOneWidget);
   });
 
@@ -110,7 +111,7 @@ void main() {
       ),
     );
     await tester.longPress(find.text('Song 0'));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400)); // the bars open
     await tester.tap(find.text('Song 2'));
     await tester.pump();
 
@@ -179,6 +180,7 @@ void main() {
     );
     await tester.tap(find.byTooltip('Select songs'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400)); // the bars open
     await tester.tap(find.text('Select all'));
     await tester.pump();
     expect(find.text('5 selected'), findsOneWidget);

@@ -22,6 +22,7 @@ class OffBeatApp extends ConsumerWidget {
       seeThrough: look.backdrop.isPicture,
     );
 
+    final reduceMotion = ref.watch(reduceMotionProvider);
     return MaterialApp(
       title: 'OffBeat',
       navigatorKey: rootNavigatorKey,
@@ -31,13 +32,23 @@ class OffBeatApp extends ConsumerWidget {
       themeMode: look.themeMode,
       home: const HomeScreen(),
       // The chosen picture sits under every page, which then lets it show.
-      builder: (context, child) => Stack(
-        fit: StackFit.expand,
-        children: [
-          if (look.backdrop.isPicture) const AppBackdrop(),
-          PlayerShortcuts(child: child!),
-        ],
-      ),
+      builder: (context, child) {
+        final page = Stack(
+          fit: StackFit.expand,
+          children: [
+            if (look.backdrop.isPicture) const AppBackdrop(),
+            PlayerShortcuts(child: child!),
+          ],
+        );
+        // The app's own "Reduce animations", read everywhere the system's
+        // setting is.
+        return reduceMotion
+            ? MediaQuery(
+                data: MediaQuery.of(context).copyWith(disableAnimations: true),
+                child: page,
+              )
+            : page;
+      },
     );
   }
 }

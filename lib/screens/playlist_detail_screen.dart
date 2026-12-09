@@ -11,8 +11,10 @@ import '../widgets/collection_header.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mini_player.dart';
+import '../widgets/playlist_cover.dart';
 import '../widgets/song_list.dart';
 import '../widgets/song_tile.dart';
+import '../widgets/suggested_songs.dart';
 import 'now_playing_screen.dart';
 import 'playlists_screen.dart';
 import '../widgets/toast.dart';
@@ -52,6 +54,19 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     final currentSong = ref.watch(currentSongProvider).value;
     final isPlaying = ref.watch(playerStateProvider).value?.playing ?? false;
 
+    // Under a short playlist, songs to add with one click.
+    final suggested = songs.length >= 15
+        ? null
+        : SuggestedSongs(
+            inList: {for (final song in songs) song.path},
+            addTooltip: 'Add to this playlist',
+            addIcon: Icons.add_rounded,
+            showAlbum: showAlbum,
+            showPlays: showPlays,
+            onAdd: (song) =>
+                ref.read(playlistRepositoryProvider).addSong(_id, song.path),
+          );
+
     final header = CollectionHeader(
       coverPath: playlist?.coverPath,
       title: playlist?.name ?? '',
@@ -76,6 +91,13 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                   icon: Icons.edit_outlined,
                   label: 'Rename',
                   onTap: () => renamePlaylist(context, ref, playlist),
+                  destructive: false,
+                ),
+                (
+                  icon: Icons.image_outlined,
+                  label: 'Change cover',
+                  onTap: () =>
+                      changePlaylistCover(context, ref, playlist, songs),
                   destructive: false,
                 ),
                 (
@@ -112,6 +134,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                     hint: 'Tap ⋮ next to a song in your library to add it.',
                   ),
                 ),
+                ?suggested,
               ],
             )
           : ReorderableListView.builder(
@@ -121,6 +144,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                 bottom: MediaQuery.paddingOf(context).bottom + 16,
               ),
               buildDefaultDragHandles: false,
+              footer: suggested,
               // On a laptop the songs are a table, like the Library's.
               header: wide
                   ? Column(
@@ -131,7 +155,6 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                           onSort: null,
                           showPlays: showPlays,
                           showAlbum: showAlbum,
-                          trailingWidth: 96,
                         ),
                       ],
                     )
@@ -144,21 +167,27 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                 void play() =>
                     playSongs(context, ref, songs, index, from: playlist?.name);
                 void remove() => _remove(songs, song);
-                final actions = Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SongMoreButton(song: song, onRemoveFromPlaylist: remove),
-                    ReorderableDragStartListener(
-                      index: index,
-                      // Slimmer on the laptop, so its rows are as tall as
-                      // the Library's.
-                      child: Padding(
-                        padding: EdgeInsets.all(wide ? 6 : 12),
-                        child: const Icon(Icons.drag_handle_rounded),
-                      ),
-                    ),
-                  ],
+                final more = SongMoreButton(
+                  song: song,
+                  onRemoveFromPlaylist: remove,
                 );
+                // The laptop drags the row itself, as desktop players do;
+                // no handle column, so the table lines up with the Library's.
+                final actions = wide
+                    ? more
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          more,
+                          ReorderableDragStartListener(
+                            index: index,
+                            child: const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: Icon(Icons.drag_handle_rounded),
+                            ),
+                          ),
+                        ],
+                      );
                 return Dismissible(
                   key: ValueKey(song.path),
                   direction: DismissDirection.endToStart,
@@ -173,19 +202,21 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                     song: song,
                     onRemoveFromPlaylist: remove,
                     child: wide
-                        ? SongTableRow(
-                            song: song,
+                        ? ReorderableDragStartListener(
                             index: index,
-                            isCurrent: song == currentSong,
-                            isPlaying: isPlaying,
-                            showPlays: showPlays,
-                            showAlbum: showAlbum,
-                            onTap: play,
-                            onFavorite: () => ref
-                                .read(songRepositoryProvider)
-                                .setFavorite(song.path, !song.isFavorite),
-                            trailing: actions,
-                            trailingWidth: 96,
+                            child: SongTableRow(
+                              song: song,
+                              index: index,
+                              isCurrent: song == currentSong,
+                              isPlaying: isPlaying,
+                              showPlays: showPlays,
+                              showAlbum: showAlbum,
+                              onTap: play,
+                              onFavorite: () => ref
+                                  .read(songRepositoryProvider)
+                                  .setFavorite(song.path, !song.isFavorite),
+                              trailing: actions,
+                            ),
                           )
                         : SongTile(
                             song: song,

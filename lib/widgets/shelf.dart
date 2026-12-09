@@ -105,6 +105,14 @@ class _ShelfState extends State<Shelf> {
                         position == null ||
                         !position.hasContentDimensions ||
                         position.pixels >= position.maxScrollExtent;
+                    // Every card already in view: nothing to move.
+                    if (position != null &&
+                        position.hasContentDimensions &&
+                        position.maxScrollExtent <= 0) {
+                      return const SizedBox(
+                        height: 40,
+                      ); // Row keeps its height.
+                    }
                     return Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -132,7 +140,7 @@ class _ShelfState extends State<Shelf> {
             var size = widget.cardSize;
             if (desktop && box.maxWidth > wideLayoutWidth - 248) {
               final room = box.maxWidth - 32 + 12;
-              final count = (room / (widget.cardSize * 1.3 + 12)).floor();
+              final count = (room / (widget.cardSize + 12)).floor();
               if (count > 0) size = room / count - 12;
             }
             return _ShelfSize(

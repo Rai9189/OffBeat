@@ -33,6 +33,7 @@ class SettingsRepository {
   static const _soundEffects = 'soundEffects';
   static const _librarySort = 'librarySort';
   static const _reduceBlur = 'reduceBlur';
+  static const _reduceMotion = 'reduceMotion';
   static const _lyricsScript = 'lyricsScript';
   static const _romajiFixes = 'romajiFixes:';
 
@@ -244,6 +245,10 @@ class SettingsRepository {
   Future<bool> getReduceBlur() async => await _get(_reduceBlur) == 'true';
 
   Future<void> setReduceBlur(bool enabled) => _set(_reduceBlur, '$enabled');
+
+  Future<bool> getReduceMotion() async => await _get(_reduceMotion) == 'true';
+
+  Future<void> setReduceMotion(bool enabled) => _set(_reduceMotion, '$enabled');
 
   Future<String?> _get(String key) async {
     final row = await (_db.select(

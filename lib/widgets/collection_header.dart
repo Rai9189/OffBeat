@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/layout.dart';
 import '../core/theme.dart';
@@ -7,7 +6,6 @@ import '../models/song.dart';
 import 'cover_art.dart';
 import 'cover_backdrop.dart';
 import 'glass.dart';
-import 'mesh_backdrop.dart';
 import 'song_list.dart';
 
 /// "2 songs, 7 min": how much music a list holds.
@@ -107,8 +105,11 @@ class CollectionHeader extends StatelessWidget {
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: textTheme.headlineMedium?.copyWith(
+                      // Big, as desktop players set a page's name: the band
+                      // was mostly empty beside a small one.
+                      style: textTheme.displaySmall?.copyWith(
                         fontWeight: FontWeight.w800,
+                        height: 1.1,
                       ),
                     ),
                     ?byLine,
@@ -167,35 +168,12 @@ class CollectionHeader extends StatelessWidget {
       ),
       child: content,
     );
-    // Laptop: a band in the cover's own color, flat like a record sleeve's
-    // print, so each album feels like its own.
-    if (wide) {
-      return Consumer(
-        builder: (context, ref, child) {
-          final corners = coverPath == null
-              ? null
-              : ref.watch(coverCornersProvider(coverPath!)).value;
-          final ink = corners == null
-              ? sleeveColor(title, null)
-              : Color.fromARGB(
-                  255,
-                  corners
-                          .map((c) => (c.r * 255).round())
-                          .reduce((a, b) => a + b) ~/
-                      4,
-                  corners
-                          .map((c) => (c.g * 255).round())
-                          .reduce((a, b) => a + b) ~/
-                      4,
-                  corners
-                          .map((c) => (c.b * 255).round())
-                          .reduce((a, b) => a + b) ~/
-                      4,
-                );
-          // Toned toward the page, so white text always reads on it.
-          final band = Color.lerp(colors.surface, ink, 0.42)!;
-          return ColoredBox(color: band, child: child);
-        },
+    // Laptop without a cover: a band in the sleeve's own color. With one,
+    // the cover blurred behind, as on the phone (below).
+    if (wide && coverPath == null) {
+      // Toned toward the page, so white text always reads on it.
+      return ColoredBox(
+        color: Color.lerp(colors.surface, sleeveColor(title, null), 0.42)!,
         child: padded,
       );
     }

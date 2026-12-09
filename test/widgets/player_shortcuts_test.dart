@@ -162,9 +162,7 @@ void main() {
     expect(map(repeat(LogicalKeyboardKey.escape)), isNull);
   });
 
-  testWidgets('Esc closes the top screen, never the home page', (
-    tester,
-  ) async {
+  testWidgets('Esc closes the top screen, never the home page', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
@@ -215,4 +213,3 @@ void main() {
     expect(find.byType(ShortcutsSheet), findsOneWidget);
   });
 }
-

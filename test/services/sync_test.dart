@@ -98,13 +98,7 @@ void main() {
     // The laptop's copy goes over the phone's older one.
     final old = File('${phone.path}/Big In Japan.mp3')
       ..writeAsBytesSync([1, 2, 3]);
-    await fetchSong(
-      peer(),
-      '0482',
-      offered,
-      phone.path,
-      replacing: old.path,
-    );
+    await fetchSong(peer(), '0482', offered, phone.path, replacing: old.path);
     expect(old.lengthSync(), 300000);
 
     // The phone's edited copy goes over the laptop's.

@@ -91,7 +91,11 @@ class _DownloadScreenState extends ConsumerState<DownloadScreen> {
         ),
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('Download')),
+      // A page of the sidebar, like the tabs: no way back but the sidebar.
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Download'),
+      ),
       body: LayoutBuilder(
         builder: (context, box) {
           // Side by side when there's room for both.
