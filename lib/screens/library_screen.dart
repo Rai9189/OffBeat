@@ -242,9 +242,11 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (artists.isEmpty) return _nothing('No artists', 'artists');
     return CoverGrid(
       itemCount: artists.length,
-      maxCardWidth: 150,
+      maxCardWidth: 130,
       lines: 1,
-      itemBuilder: (size, i) => ArtistCard(artist: artists[i], size: size),
+      titleLines: 2,
+      itemBuilder: (size, i) =>
+          ArtistCard(artist: artists[i], size: size, titleLines: 2),
     );
   }
 

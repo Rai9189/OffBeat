@@ -203,6 +203,7 @@ class CoverGrid extends StatelessWidget {
     required this.maxCardWidth,
     required this.itemBuilder,
     this.lines = 2,
+    this.titleLines = 1,
   });
 
   final int itemCount;
@@ -210,6 +211,9 @@ class CoverGrid extends StatelessWidget {
 
   /// Lines of text under each card.
   final int lines;
+
+  /// Lines the card's title may take.
+  final int titleLines;
   final Widget Function(double size, int index) itemBuilder;
 
   @override
@@ -220,7 +224,7 @@ class CoverGrid extends StatelessWidget {
         final width = constraints.crossAxisExtent;
         final columns = ((width - 32 + gap) / (maxCardWidth + gap))
             .ceil()
-            .clamp(2, 8);
+            .clamp(2, 12);
         final size = (width - 32 - gap * (columns - 1)) / columns;
         return SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -230,7 +234,10 @@ class CoverGrid extends StatelessWidget {
               crossAxisSpacing: gap,
               mainAxisSpacing: 16,
               // Cover plus its text, at the phone's text size.
-              childAspectRatio: size / (size + cardTextHeight(context, lines)),
+              childAspectRatio:
+                  size /
+                  (size +
+                      cardTextHeight(context, lines, titleLines: titleLines)),
             ),
             itemCount: itemCount,
             itemBuilder: (_, i) => itemBuilder(size, i),

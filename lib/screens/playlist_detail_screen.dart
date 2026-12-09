@@ -143,15 +143,18 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                 final song = songs[index];
                 void play() =>
                     playSongs(context, ref, songs, index, from: playlist?.name);
+                void remove() => _remove(songs, song);
                 final actions = Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SongMoreButton(song: song),
+                    SongMoreButton(song: song, onRemoveFromPlaylist: remove),
                     ReorderableDragStartListener(
                       index: index,
-                      child: const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Icon(Icons.drag_handle_rounded),
+                      // Slimmer on the laptop, so its rows are as tall as
+                      // the Library's.
+                      child: Padding(
+                        padding: EdgeInsets.all(wide ? 6 : 12),
+                        child: const Icon(Icons.drag_handle_rounded),
                       ),
                     ),
                   ],
@@ -165,9 +168,10 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                     padding: const EdgeInsets.only(right: 24),
                     child: const Icon(Icons.remove_circle_outline_rounded),
                   ),
-                  onDismissed: (_) => _remove(songs, song),
+                  onDismissed: (_) => remove(),
                   child: SongRightClick(
                     song: song,
+                    onRemoveFromPlaylist: remove,
                     child: wide
                         ? SongTableRow(
                             song: song,

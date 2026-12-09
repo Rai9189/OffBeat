@@ -196,12 +196,15 @@ class _ShelfSize extends InheritedWidget {
 
 /// Height of the text under a card's picture (gap included) at the
 /// phone's text size: 2 lines for title and artist, 1 for just a name.
-double cardTextHeight(BuildContext context, int lines) {
+double cardTextHeight(BuildContext context, int lines, {int titleLines = 1}) {
   final text = Theme.of(context).textTheme;
   final scaler = MediaQuery.textScalerOf(context);
   double line(TextStyle? style) =>
       scaler.scale(style?.fontSize ?? 14) * (style?.height ?? 1.4);
-  return 8 + line(text.titleSmall) + (lines > 1 ? line(text.bodySmall) : 0) + 2;
+  return 8 +
+      line(text.titleSmall) * titleLines +
+      (lines > 1 ? line(text.bodySmall) : 0) +
+      2;
 }
 
 /// Cover with two lines under it; the shape every card on Home shares.
@@ -210,6 +213,7 @@ class _Card extends StatelessWidget {
     required this.coverPath,
     required this.title,
     required this.subtitle,
+    this.titleLines = 1,
     required this.onTap,
     this.round = false,
     this.size = 140,
@@ -219,6 +223,7 @@ class _Card extends StatelessWidget {
   final String? coverPath;
   final String title;
   final String? subtitle;
+  final int titleLines;
   final VoidCallback onTap;
 
   /// A round picture, for artists.
@@ -266,7 +271,7 @@ class _Card extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 title,
-                maxLines: 1,
+                maxLines: titleLines,
                 overflow: TextOverflow.ellipsis,
                 textAlign: round ? TextAlign.center : TextAlign.start,
                 style: textTheme.titleSmall,
@@ -333,10 +338,18 @@ class AlbumCard extends StatelessWidget {
 }
 
 class ArtistCard extends StatelessWidget {
-  const ArtistCard({super.key, required this.artist, this.size = 120});
+  const ArtistCard({
+    super.key,
+    required this.artist,
+    this.size = 120,
+    this.titleLines = 1,
+  });
 
   final Artist artist;
   final double size;
+
+  /// Lines for the name; a grid has room for two, so long names show.
+  final int titleLines;
 
   @override
   Widget build(BuildContext context) => _Card(
@@ -345,6 +358,7 @@ class ArtistCard extends StatelessWidget {
     subtitle: null,
     round: true,
     size: size,
+    titleLines: titleLines,
     onTap: () => Navigator.of(context).push(ArtistScreen.route(artist.name)),
   );
 }

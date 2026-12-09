@@ -33,6 +33,7 @@ Future<void> showSongActions(
   WidgetRef ref,
   Song song, {
   Offset? at,
+  VoidCallback? onRemoveFromPlaylist,
 }) {
   Widget menu(BuildContext menuContext) {
     // Closes the menu, then runs the action.
@@ -48,6 +49,8 @@ Future<void> showSongActions(
         close: close,
         actionsContext: context,
         actionsRef: ref,
+        compact: context.isWideLayout,
+        onRemoveFromPlaylist: onRemoveFromPlaylist,
       ),
     );
   }
@@ -77,20 +80,31 @@ Future<void> showSongActions(
         scale: Tween(begin: 0.95, end: 1.0).animate(
           CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
         ),
-        alignment: Alignment.topRight,
+        alignment: at != null ? Alignment.topLeft : Alignment.topRight,
         child: child,
       ),
     ),
     pageBuilder: (menuContext, _, _) {
       final screen = MediaQuery.sizeOf(menuContext);
-      final below = anchor.center.dy < screen.height / 2;
+      // Opens downward unless there's clearly more room above, so the
+      // whole menu shows without scrolling.
+      final roomBelow = screen.height - anchor.bottom;
+      final below = roomBelow >= 360 || roomBelow >= anchor.top;
       return Stack(
         children: [
           Positioned(
-            right: screen.width - anchor.right,
+            // A right click opens the menu to the right of the pointer,
+            // as desktop menus do (to its left near the window's edge);
+            // the ⋮ button's menu hangs to its left, under the button.
+            left: at != null && anchor.left + _menuWidth <= screen.width - 8
+                ? anchor.left
+                : null,
+            right: at != null && anchor.left + _menuWidth <= screen.width - 8
+                ? null
+                : screen.width - anchor.right,
             top: below ? anchor.bottom : null,
             bottom: below ? null : screen.height - anchor.top,
-            width: 300,
+            width: _menuWidth,
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxHeight: below
@@ -111,7 +125,7 @@ Future<void> showSongActions(
                     borderRadius: BorderRadius.circular(Radii.large),
                     outlined: true,
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
                       child: menu(menuContext),
                     ),
                   ),
@@ -125,15 +139,26 @@ Future<void> showSongActions(
   );
 }
 
+/// Width of the laptop's song menu.
+const _menuWidth = 260.0;
+
 /// The menu's rows: the song with its heart, the three actions used most as
 /// tiles, then the rest, with the ones that remove things apart at the end.
+/// [compact] (the laptop): short rows only, like a desktop context menu.
 class _SongMenu extends ConsumerWidget {
   const _SongMenu({
     required this.song,
     required this.close,
     required this.actionsContext,
     required this.actionsRef,
+    this.compact = false,
+    this.onRemoveFromPlaylist,
   });
+
+  final bool compact;
+
+  /// Set inside a playlist: adds "Remove from playlist".
+  final VoidCallback? onRemoveFromPlaylist;
 
   final Song song;
   final VoidCallback Function(void Function() action) close;
@@ -151,125 +176,166 @@ class _SongMenu extends ConsumerWidget {
     final isHidden = ref.watch(hiddenSongsProvider).contains(song.path);
     final outer = actionsContext;
     final outerRef = actionsRef;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ListTile(
-          contentPadding: const EdgeInsets.only(left: 16, right: 8),
-          leading: CoverArt(
-            coverPath: song.coverPath,
-            title: song.title,
-            artist: song.artist,
-            size: 48,
-          ),
-          title: SongTitle(song: song, maxLines: 2),
-          subtitle: Text(
-            song.details,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: context.colors.onSurfaceVariant),
-          ),
-          // Stays open, so the heart filling in shows it worked.
-          trailing: IconButton(
-            tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
-            color: isFavorite
-                ? context.colors.primary
-                : context.colors.onSurfaceVariant,
-            icon: Icon(
-              isFavorite
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
+    // Short rows on the laptop, as in a desktop menu.
+    return ListTileTheme.merge(
+      dense: compact ? true : null,
+      visualDensity: compact ? VisualDensity.compact : null,
+      minVerticalPadding: compact ? 0 : null,
+      minTileHeight: compact ? 36 : null,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            dense: compact,
+            contentPadding: EdgeInsets.only(left: compact ? 12 : 16, right: 8),
+            leading: CoverArt(
+              coverPath: song.coverPath,
+              title: song.title,
+              artist: song.artist,
+              size: compact ? 36 : 48,
             ),
-            onPressed: () async {
-              HapticFeedback.lightImpact();
-              await ref
-                  .read(songRepositoryProvider)
-                  .setFavorite(song.path, !isFavorite);
-            },
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-          child: Row(
-            children: [
-              _Tile(
-                icon: Icons.playlist_play_outlined,
-                label: 'Play next',
-                onTap: close(() => playNext(outer, outerRef, [song])),
+            title: SongTitle(song: song, maxLines: compact ? 1 : 2),
+            subtitle: Text(
+              song.details,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.colors.onSurfaceVariant),
+            ),
+            // Stays open, so the heart filling in shows it worked.
+            trailing: IconButton(
+              tooltip: isFavorite
+                  ? 'Remove from favorites'
+                  : 'Add to favorites',
+              color: isFavorite
+                  ? context.colors.primary
+                  : context.colors.onSurfaceVariant,
+              icon: Icon(
+                isFavorite
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
               ),
-              const SizedBox(width: 8),
-              _Tile(
-                icon: Icons.playlist_add_outlined,
-                label: 'Add to queue',
-                onTap: close(() => addToQueue(outer, outerRef, [song])),
+              onPressed: () async {
+                HapticFeedback.lightImpact();
+                await ref
+                    .read(songRepositoryProvider)
+                    .setFavorite(song.path, !isFavorite);
+              },
+            ),
+          ),
+          if (compact) ...[
+            Divider(
+              height: 9,
+              color: context.colors.onSurface.withValues(alpha: 0.1),
+            ),
+            _Row(
+              icon: Icons.playlist_play_outlined,
+              label: 'Play next',
+              onTap: close(() => playNext(outer, outerRef, [song])),
+            ),
+            _Row(
+              icon: Icons.playlist_add_outlined,
+              label: 'Add to queue',
+              onTap: close(() => addToQueue(outer, outerRef, [song])),
+            ),
+            _Row(
+              icon: Icons.library_add_outlined,
+              label: 'Add to playlist',
+              onTap: close(() => showAddToPlaylist(outer, outerRef, [song])),
+            ),
+          ] else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              child: Row(
+                children: [
+                  _Tile(
+                    icon: Icons.playlist_play_outlined,
+                    label: 'Play next',
+                    onTap: close(() => playNext(outer, outerRef, [song])),
+                  ),
+                  const SizedBox(width: 8),
+                  _Tile(
+                    icon: Icons.playlist_add_outlined,
+                    label: 'Add to queue',
+                    onTap: close(() => addToQueue(outer, outerRef, [song])),
+                  ),
+                  const SizedBox(width: 8),
+                  _Tile(
+                    icon: Icons.library_add_outlined,
+                    label: 'Playlist',
+                    onTap: close(
+                      () => showAddToPlaylist(outer, outerRef, [song]),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              _Tile(
-                icon: Icons.library_add_outlined,
-                label: 'Playlist',
-                onTap: close(() => showAddToPlaylist(outer, outerRef, [song])),
+            ),
+          if (song.album case final album? when album.trim().isNotEmpty)
+            _Row(
+              icon: Icons.album_outlined,
+              label: 'Go to album',
+              onTap: close(
+                () => Navigator.of(outer).push(AlbumScreen.route(album.trim())),
               ),
-            ],
-          ),
-        ),
-        if (song.album case final album? when album.trim().isNotEmpty)
+            ),
+          if (song.artist != Song.unknownArtist)
+            _Row(
+              icon: Icons.person_outlined,
+              label: 'Go to artist',
+              onTap: close(
+                () => Navigator.of(outer).push(ArtistScreen.route(song.artist)),
+              ),
+            ),
           _Row(
-            icon: Icons.album_outlined,
-            label: 'Go to album',
+            icon: Icons.edit_outlined,
+            label: 'Edit tags & details',
             onTap: close(
-              () => Navigator.of(outer).push(AlbumScreen.route(album.trim())),
+              () => Navigator.of(outer).push(EditSongScreen.route(song)),
             ),
           ),
-        if (song.artist != Song.unknownArtist)
+          if (Platform.isAndroid)
+            _Row(
+              icon: Icons.notifications_active_outlined,
+              label: 'Set as ringtone',
+              onTap: close(
+                () => Navigator.of(outer).push(RingtoneScreen.route(song)),
+              ),
+            ),
+          // Apart, and the delete in red, so they aren't tapped by mistake.
+          Divider(
+            indent: 16,
+            endIndent: 16,
+            height: 17,
+            color: context.colors.onSurface.withValues(alpha: 0.1),
+          ),
+          if (onRemoveFromPlaylist case final remove?)
+            _Row(
+              icon: Icons.playlist_remove_rounded,
+              label: 'Remove from playlist',
+              onTap: close(remove),
+            ),
           _Row(
-            icon: Icons.person_outlined,
-            label: 'Go to artist',
+            icon: isHidden
+                ? Icons.visibility_outlined
+                : Icons.visibility_off_outlined,
+            label: isHidden ? 'Show in library' : 'Hide song',
             onTap: close(
-              () => Navigator.of(outer).push(ArtistScreen.route(song.artist)),
+              () => isHidden
+                  ? outerRef.read(hiddenSongsProvider.notifier).show([
+                      song.path,
+                    ])
+                  : hideSongs(outer, outerRef, [song]),
             ),
           ),
-        _Row(
-          icon: Icons.edit_outlined,
-          label: 'Edit tags & details',
-          onTap: close(
-            () => Navigator.of(outer).push(EditSongScreen.route(song)),
-          ),
-        ),
-        if (Platform.isAndroid)
           _Row(
-            icon: Icons.notifications_active_outlined,
-            label: 'Set as ringtone',
-            onTap: close(
-              () => Navigator.of(outer).push(RingtoneScreen.route(song)),
-            ),
+            icon: Icons.delete_outline_rounded,
+            label: 'Delete from device',
+            color: context.colors.error,
+            onTap: close(() => deleteSongs(outer, outerRef, [song])),
           ),
-        // Apart, and the delete in red, so they aren't tapped by mistake.
-        Divider(
-          indent: 16,
-          endIndent: 16,
-          height: 17,
-          color: context.colors.onSurface.withValues(alpha: 0.1),
-        ),
-        _Row(
-          icon: isHidden
-              ? Icons.visibility_outlined
-              : Icons.visibility_off_outlined,
-          label: isHidden ? 'Show in library' : 'Hide song',
-          onTap: close(
-            () => isHidden
-                ? outerRef.read(hiddenSongsProvider.notifier).show([song.path])
-                : hideSongs(outer, outerRef, [song]),
-          ),
-        ),
-        _Row(
-          icon: Icons.delete_outline_rounded,
-          label: 'Delete from device',
-          color: context.colors.error,
-          onTap: close(() => deleteSongs(outer, outerRef, [song])),
-        ),
-        // Same bottom room as the other action sheets.
-        const SizedBox(height: 8),
-      ],
+          // Same bottom room as the other action sheets.
+          if (!compact) const SizedBox(height: 8),
+        ],
+      ),
     );
   }
 }
@@ -333,7 +399,12 @@ class _Row extends StatelessWidget {
       iconColor: color,
       textColor: color,
       leading: Icon(icon),
-      title: Text(label, style: Theme.of(context).textTheme.bodyLarge),
+      title: Text(
+        label,
+        style: ListTileTheme.of(context).dense ?? false
+            ? Theme.of(context).textTheme.bodyMedium
+            : Theme.of(context).textTheme.bodyLarge,
+      ),
       onTap: onTap,
     );
   }

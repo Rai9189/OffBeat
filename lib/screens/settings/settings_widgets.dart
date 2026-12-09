@@ -19,7 +19,9 @@ class _SettingsPage extends StatelessWidget {
     body: ListView(
       children: [
         const SizedBox(height: 8),
-        ...children,
+        // Every row within the settings column, not only the cards, so a
+        // switch or a picker doesn't run across the whole laptop window.
+        for (final child in children) settingsColumn(child),
         const SizedBox(height: 24),
       ],
     ),

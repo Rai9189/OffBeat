@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -82,6 +84,7 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
     // Plays the song being timed, from the start, unless it's already on.
     final handler = ref.read(audioHandlerProvider);
     if (handler.currentSong?.path != widget.song.path) {
@@ -94,6 +97,7 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _scroll.dispose();
     super.dispose();
   }
@@ -141,6 +145,27 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
       duration: context.motion(const Duration(milliseconds: 250)),
       curve: Curves.easeOutCubic,
     );
+  }
+
+  /// Enter taps, Backspace undoes: timing by key is steadier than aiming
+  /// the mouse. Space stays play / pause, as everywhere else; other keys
+  /// (K, ← →) keep their usual job too. Read before any focused button or
+  /// the app's own shortcuts, so Enter never presses the last-clicked one.
+  bool _onKey(KeyEvent event) {
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) {
+      return false;
+    }
+    final key = event.logicalKey;
+    final ours =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.backspace;
+    if (!ours) return false;
+    // Releases and held keys are swallowed too, but only a press counts.
+    if (event is KeyDownEvent) {
+      key == LogicalKeyboardKey.backspace ? _undo() : _tap();
+    }
+    return true;
   }
 
   String _lrc() {
@@ -192,138 +217,166 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
                 ),
               ),
             )
-          : Column(
-              children: [
-                if (_synced.isEmpty && _plain.length > 1)
-                  SwitchListTile(
-                    title: const Text('Lines alternate with their translation'),
-                    subtitle: const Text(
-                      'Original, translation, original, ... '
-                      'Each pair is timed with one tap',
-                    ),
-                    value: _pairs,
-                    onChanged: (pairs) => _restart(pairs: pairs),
-                  ),
-                Expanded(
-                  child: ListView.builder(
-                    controller: _scroll,
-                    itemExtent: 56,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    itemCount: units.length,
-                    itemBuilder: (context, i) {
-                      final stamp = _stamps[i];
-                      final isNext = i == _next;
-                      return ListTile(
-                        selected: isNext,
-                        selectedColor: colors.primary,
-                        selectedTileColor: colors.primary.withValues(
-                          alpha: 0.1,
+          // One readable column in the middle of a laptop window.
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Column(
+                  children: [
+                    if (_synced.isEmpty && _plain.length > 1)
+                      SwitchListTile(
+                        title: const Text(
+                          'Lines alternate with their translation',
                         ),
-                        leading: SizedBox(
-                          width: 56,
-                          child: Text(
-                            stamp == null
-                                ? (isNext ? 'next' : '')
-                                : lrcTime(stamp).substring(1, 9),
-                            style: textTheme.labelMedium?.copyWith(
-                              color: isNext
-                                  ? colors.primary
-                                  : colors.onSurfaceVariant,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
+                        subtitle: const Text(
+                          'Original, translation, original, ... '
+                          'Each pair is timed with one tap',
+                        ),
+                        value: _pairs,
+                        onChanged: (pairs) => _restart(pairs: pairs),
+                      ),
+                    Expanded(
+                      child: ListView.builder(
+                        controller: _scroll,
+                        itemExtent: 56,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemCount: units.length,
+                        itemBuilder: (context, i) {
+                          final stamp = _stamps[i];
+                          final isNext = i == _next;
+                          return ListTile(
+                            selected: isNext,
+                            selectedColor: colors.primary,
+                            selectedTileColor: colors.primary.withValues(
+                              alpha: 0.1,
+                            ),
+                            leading: SizedBox(
+                              width: 56,
+                              child: Text(
+                                stamp == null
+                                    ? (isNext ? 'next' : '')
+                                    : lrcTime(stamp).substring(1, 9),
+                                style: textTheme.labelMedium?.copyWith(
+                                  color: isNext
+                                      ? colors.primary
+                                      : colors.onSurfaceVariant,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            title: Text(
+                              units[i].text,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              // The line to time stands out, bigger.
+                              style:
+                                  (isNext
+                                          ? textTheme.titleMedium
+                                          : textTheme.bodyLarge)
+                                      ?.copyWith(
+                                        fontWeight: isNext
+                                            ? FontWeight.w700
+                                            : null,
+                                        color: stamp == null && !isNext
+                                            ? colors.onSurfaceVariant
+                                            : null,
+                                      ),
+                            ),
+                            subtitle: units[i].translation == null
+                                ? null
+                                : Text(
+                                    units[i].translation!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                          );
+                        },
+                      ),
+                    ),
+                    SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                        child: Column(
+                          children: [
+                            SeekBar(
+                              position: position,
+                              duration: duration,
+                              onSeek: handler.seek,
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                IconButton(
+                                  tooltip: 'Undo last tap',
+                                  icon: const Icon(Icons.undo_rounded),
+                                  onPressed: _next == 0 ? null : _undo,
+                                ),
+                                IconButton(
+                                  tooltip: 'Start over',
+                                  icon: const Icon(Icons.restart_alt_rounded),
+                                  onPressed: () => _restart(pairs: _pairs),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size.fromHeight(56),
+                                      textStyle: textTheme.titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                    ),
+                                    onPressed: done ? null : _tap,
+                                    child: Text(
+                                      done
+                                          ? 'All timed'
+                                          : Platform.isAndroid
+                                          ? 'TAP'
+                                          : 'TAP  ·  Enter',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                IconButton.filledTonal(
+                                  tooltip: playing ? 'Pause' : 'Play',
+                                  iconSize: 28,
+                                  icon: Icon(
+                                    playing
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                  ),
+                                  onPressed: playing
+                                      ? handler.pause
+                                      : handler.play,
+                                ),
                               ],
                             ),
-                          ),
-                        ),
-                        title: Text(
-                          units[i].text,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: isNext ? FontWeight.w700 : null,
-                            color: stamp == null && !isNext
-                                ? colors.onSurfaceVariant
-                                : null,
-                          ),
-                        ),
-                        subtitle: units[i].translation == null
-                            ? null
-                            : Text(
-                                units[i].translation!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                Platform.isAndroid
+                                    ? 'Tap TAP the moment each line starts.'
+                                    : 'Enter: tap  ·  Backspace: undo  ·  '
+                                          'Space: play / pause  ·  ← →: 5 s',
+                                textAlign: TextAlign.center,
+                                style: textTheme.bodySmall?.copyWith(
                                   color: colors.onSurfaceVariant,
                                 ),
                               ),
-                      );
-                    },
-                  ),
-                ),
-                SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    child: Column(
-                      children: [
-                        SeekBar(
-                          position: position,
-                          duration: duration,
-                          onSeek: handler.seek,
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            IconButton(
-                              tooltip: 'Undo last tap',
-                              icon: const Icon(Icons.undo_rounded),
-                              onPressed: _next == 0 ? null : _undo,
-                            ),
-                            IconButton(
-                              tooltip: 'Start over',
-                              icon: const Icon(Icons.restart_alt_rounded),
-                              onPressed: () => _restart(pairs: _pairs),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: FilledButton(
-                                style: FilledButton.styleFrom(
-                                  minimumSize: const Size.fromHeight(56),
-                                  textStyle: textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                onPressed: done ? null : _tap,
-                                child: Text(done ? 'All timed' : 'TAP'),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            IconButton.filledTonal(
-                              tooltip: playing ? 'Pause' : 'Play',
-                              iconSize: 28,
-                              icon: Icon(
-                                playing
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                              ),
-                              onPressed: playing ? handler.pause : handler.play,
                             ),
                           ],
                         ),
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            'Tap TAP the moment each line starts.',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
     );
   }

@@ -236,7 +236,7 @@ class _SongListState extends ConsumerState<SongList> {
     final table = context.isWideLayout;
     // An empty column reads like a broken one: Plays shows once played.
     final showPlays = songs.any((song) => song.playCount > 0);
-    // Downloads often have no album: the column shows once a third have one.
+    // Downloads often have no album: the column shows once one has.
     final showAlbum = showAlbumColumn(songs);
     Widget list = CustomScrollView(
       controller: _scroll,
@@ -438,15 +438,27 @@ class _SongListState extends ConsumerState<SongList> {
 
 /// The ⋮ button that opens a song's actions.
 class SongMoreButton extends ConsumerWidget {
-  const SongMoreButton({super.key, required this.song});
+  const SongMoreButton({
+    super.key,
+    required this.song,
+    this.onRemoveFromPlaylist,
+  });
 
   final Song song;
+
+  /// Inside a playlist: adds "Remove from playlist" to the menu.
+  final VoidCallback? onRemoveFromPlaylist;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => IconButton(
     tooltip: 'More',
     icon: const Icon(Icons.more_vert_rounded),
-    onPressed: () => showSongActions(context, ref, song),
+    onPressed: () => showSongActions(
+      context,
+      ref,
+      song,
+      onRemoveFromPlaylist: onRemoveFromPlaylist,
+    ),
   );
 }
 
@@ -767,11 +779,10 @@ class _SelectionActions extends ConsumerWidget {
   }
 }
 
-/// Whether a table of [songs] should have an Album column: when at least
-/// a third of them have an album.
+/// Whether a table of [songs] should have an Album column: when any of
+/// them has an album. The laptop has the room, and a dash marks the rest.
 bool showAlbumColumn(List<Song> songs) =>
-    songs.where((s) => s.album?.trim().isNotEmpty ?? false).length * 3 >=
-    songs.length;
+    songs.any((s) => s.album?.trim().isNotEmpty ?? false);
 
 /// Plays [songs] as the queue from [index]; shows a snackbar when the file
 /// can't be played.
@@ -796,15 +807,28 @@ Future<void> playSongs(
 /// Opens a song's ⋮ menu with a right click, where the pointer is, as
 /// desktop apps do.
 class SongRightClick extends ConsumerWidget {
-  const SongRightClick({super.key, required this.song, required this.child});
+  const SongRightClick({
+    super.key,
+    required this.song,
+    required this.child,
+    this.onRemoveFromPlaylist,
+  });
 
   final Song song;
   final Widget child;
 
+  /// Inside a playlist: adds "Remove from playlist" to the menu.
+  final VoidCallback? onRemoveFromPlaylist;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) => GestureDetector(
-    onSecondaryTapUp: (details) =>
-        showSongActions(context, ref, song, at: details.globalPosition),
+    onSecondaryTapUp: (details) => showSongActions(
+      context,
+      ref,
+      song,
+      at: details.globalPosition,
+      onRemoveFromPlaylist: onRemoveFromPlaylist,
+    ),
     child: child,
   );
 }
@@ -837,7 +861,8 @@ class SongTableHeader extends StatelessWidget {
     Widget column(
       String label,
       SongSort? by, {
-      // Names sit in the middle of their columns, over the values.
+      // Text columns start at their left edge, like their values; the
+      // short number columns sit in the middle.
       TextAlign align = TextAlign.center,
     }) {
       final sorted = by != null && sort?.by == by;
@@ -886,13 +911,22 @@ class SongTableHeader extends StatelessWidget {
         children: [
           SizedBox(width: SongTableColumns.number, child: column('#', null)),
           // Under the cover and the gaps beside it.
-          const SizedBox(width: 16 + 40 + 12),
-          Expanded(flex: 5, child: column('Title', SongSort.title)),
+          const SizedBox(width: 16 + SongTableColumns.cover + 12),
+          Expanded(
+            flex: 5,
+            child: column('Title', SongSort.title, align: TextAlign.start),
+          ),
           const SizedBox(width: 16),
-          Expanded(flex: 3, child: column('Artist', SongSort.artist)),
+          Expanded(
+            flex: 3,
+            child: column('Artist', SongSort.artist, align: TextAlign.start),
+          ),
           if (showAlbum) ...[
             const SizedBox(width: 16),
-            Expanded(flex: 3, child: column('Album', SongSort.album)),
+            Expanded(
+              flex: 3,
+              child: column('Album', SongSort.album, align: TextAlign.start),
+            ),
           ],
           const SizedBox(width: 16),
           SizedBox(

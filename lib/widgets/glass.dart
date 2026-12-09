@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/layout.dart';
 import '../core/theme.dart';
 import '../providers/theme_provider.dart';
 
@@ -65,16 +66,82 @@ extension GlassColors on ColorScheme {
 }
 
 /// A sheet from the bottom in raised glass with a handle on top, so every
-/// sheet in the app looks and closes the same way.
+/// sheet in the app looks and closes the same way. On the laptop it is a
+/// dialog in the middle of the window instead, as desktop apps do.
 Future<T?> showGlassSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
-}) => showModalBottomSheet<T>(
-  context: context,
-  isScrollControlled: true,
-  backgroundColor: Colors.transparent,
-  builder: (sheetContext) => GlassSheet(child: Builder(builder: builder)),
-);
+}) {
+  if (context.isWideLayout) {
+    return showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close',
+      barrierColor: Colors.black.withValues(alpha: 0.4),
+      transitionDuration: context.motion(const Duration(milliseconds: 180)),
+      transitionBuilder: (context, animation, _, child) {
+        final eased = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: eased,
+          child: ScaleTransition(
+            scale: Tween(begin: 0.96, end: 1.0).animate(eased),
+            child: child,
+          ),
+        );
+      },
+      pageBuilder: (dialogContext, _, _) =>
+          GlassDialogBox(child: Builder(builder: builder)),
+    );
+  }
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheetContext) => GlassSheet(child: Builder(builder: builder)),
+  );
+}
+
+/// A sheet's content as a dialog in the middle of a wide window: raised
+/// glass, rounded all round, never taller than most of the window.
+class GlassDialogBox extends StatelessWidget {
+  const GlassDialogBox({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height;
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 520, maxHeight: height * 0.85),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(Radii.large),
+            boxShadow: const [
+              BoxShadow(color: Color(0x40000000), blurRadius: 32),
+            ],
+          ),
+          child: Glass(
+            color: context.colors.glassRaised,
+            borderRadius: BorderRadius.circular(Radii.large),
+            outlined: true,
+            child: Material(
+              type: MaterialType.transparency,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 16, bottom: 12),
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// The look of [showGlassSheet]: glass, rounded top, a handle that shows
 /// the sheet can be pulled down, and room for the system bar below.

@@ -153,12 +153,14 @@ class _AppearanceSettingsScreenState
             ),
           ),
         ],
-        SwitchListTile(
-          title: const Text('Spin the cover while playing'),
-          subtitle: const Text('The round cover in the mini player turns'),
-          value: look.spinCover,
-          onChanged: appearance.setSpinCover,
-        ),
+        // The laptop has no round mini player cover to spin.
+        if (!context.isWideLayout)
+          SwitchListTile(
+            title: const Text('Spin the cover while playing'),
+            subtitle: const Text('The round cover in the mini player turns'),
+            value: look.spinCover,
+            onChanged: appearance.setSpinCover,
+          ),
         const _SubHeader('Accent'),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,

@@ -192,6 +192,9 @@ abstract final class SongTableColumns {
   static const plays = 56.0;
   static const time = 56.0;
   static const heart = 40.0;
+
+  /// The cover beside each title: small, so a laptop lists many songs.
+  static const cover = 36.0;
 }
 
 /// A song as one line of the laptop's table: number, cover and title,
@@ -271,7 +274,7 @@ class _SongTableRowState extends State<SongTableRow> {
           onHover: (over) => setState(() => _hovered = over),
           hoverColor: colors.onSurface.withValues(alpha: 0.06),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 0, 8),
+            padding: const EdgeInsets.fromLTRB(8, 5, 0, 5),
             child: Row(
               children: [
                 SizedBox(
@@ -296,7 +299,7 @@ class _SongTableRowState extends State<SongTableRow> {
                   coverPath: widget.song.coverPath,
                   title: widget.song.title,
                   artist: widget.song.artist,
-                  size: 40,
+                  size: SongTableColumns.cover,
                   borderRadius: Radii.small,
                 ),
                 const SizedBox(width: 12),
@@ -318,7 +321,6 @@ class _SongTableRowState extends State<SongTableRow> {
                     widget.song.artist == Song.unknownArtist
                         ? '—'
                         : widget.song.artist,
-                    textAlign: TextAlign.center,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: muted),
@@ -329,8 +331,9 @@ class _SongTableRowState extends State<SongTableRow> {
                   Expanded(
                     flex: 3,
                     child: Text(
-                      widget.song.album ?? '—',
-                      textAlign: TextAlign.center,
+                      (widget.song.album?.trim().isEmpty ?? true)
+                          ? '—'
+                          : widget.song.album!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: muted),
@@ -353,9 +356,10 @@ class _SongTableRowState extends State<SongTableRow> {
                   SizedBox(
                     width: SongTableColumns.plays,
                     child: Text(
+                      // A dash, not a gap, so the column doesn't look broken.
                       widget.song.playCount > 0
                           ? '${widget.song.playCount}'
-                          : '',
+                          : '—',
                       textAlign: TextAlign.center,
                       style: numbers,
                     ),

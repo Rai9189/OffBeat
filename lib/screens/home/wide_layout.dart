@@ -21,7 +21,7 @@ class _Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final logo = SvgPicture.asset('assets/logo/offbeat.svg', width: 36);
     if (!extended) {
-      return NavigationRail(
+      final rail = NavigationRail(
         selectedIndex: selected,
         onDestinationSelected: onSelect,
         labelType: NavigationRailLabelType.all,
@@ -38,6 +38,16 @@ class _Sidebar extends ConsumerWidget {
               label: Text(tab.label),
             ),
         ],
+      );
+      // A short window (a phone on its side) scrolls the rail rather than
+      // cutting off its last buttons.
+      return LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: box.maxHeight),
+            child: IntrinsicHeight(child: rail),
+          ),
+        ),
       );
     }
 
@@ -160,8 +170,8 @@ class _Sidebar extends ConsumerWidget {
 class _PlayerBar extends ConsumerWidget {
   const _PlayerBar({required this.panel, required this.onPanel});
 
-  final _Panel? panel;
-  final ValueChanged<_Panel> onPanel;
+  final SidePanel? panel;
+  final ValueChanged<SidePanel> onPanel;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -245,16 +255,16 @@ class _PlayerBar extends ConsumerWidget {
                 children: [
                   IconButton(
                     tooltip: 'Lyrics',
-                    isSelected: panel == _Panel.lyrics,
+                    isSelected: panel == SidePanel.lyrics,
                     icon: const Icon(Icons.lyrics_outlined),
                     selectedIcon: const Icon(Icons.lyrics_rounded),
-                    onPressed: () => onPanel(_Panel.lyrics),
+                    onPressed: () => onPanel(SidePanel.lyrics),
                   ),
                   IconButton(
                     tooltip: 'Queue',
-                    isSelected: panel == _Panel.queue,
+                    isSelected: panel == SidePanel.queue,
                     icon: const Icon(Icons.queue_music_outlined),
-                    onPressed: () => onPanel(_Panel.queue),
+                    onPressed: () => onPanel(SidePanel.queue),
                   ),
                   const VolumeControl(),
                   const SleepTimerButton(),
@@ -282,7 +292,7 @@ class _PlayerBar extends ConsumerWidget {
 class _SidePanel extends ConsumerWidget {
   const _SidePanel({required this.panel, required this.onClose});
 
-  final _Panel panel;
+  final SidePanel panel;
   final VoidCallback onClose;
 
   @override
@@ -296,6 +306,13 @@ class _SidePanel extends ConsumerWidget {
         song != null &&
         ref.watch(lyricsProvider(song.path)).isLoading &&
         !ref.watch(lyricsProvider(song.path)).hasValue;
+    // The queue has its own title row, with the close button in it.
+    if (panel == SidePanel.queue) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: QueueView(onClose: onClose),
+      );
+    }
     return Column(
       children: [
         Padding(
@@ -304,7 +321,7 @@ class _SidePanel extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  panel == _Panel.lyrics ? 'Lyrics' : 'Queue',
+                  'Lyrics',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
@@ -318,7 +335,6 @@ class _SidePanel extends ConsumerWidget {
         ),
         Expanded(
           child: switch (panel) {
-            _Panel.queue => const QueueView(),
             _ when loading => const SizedBox.shrink(),
             _ when song == null || lyrics.isEmpty => const EmptyState(
               icon: Icons.lyrics_outlined,
@@ -332,6 +348,7 @@ class _SidePanel extends ConsumerWidget {
                 key: ValueKey((song.path, lyrics.text)),
                 lyrics: lyrics,
                 songPath: song.path,
+                compact: true,
               ),
             ),
           },

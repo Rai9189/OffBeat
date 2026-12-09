@@ -177,7 +177,6 @@ class _Fade extends ConsumerWidget {
         Row(
           children: [
             const Expanded(child: Text('Crossfade')),
-            if (on) Text('$seconds s'),
             Switch(
               value: on,
               onChanged: (enabled) => handler.setFade(
@@ -186,15 +185,20 @@ class _Fade extends ConsumerWidget {
             ),
           ],
         ),
+        // Lined up with Speed and Pitch: a name, the slider, its value.
         if (on)
-          Slider(
-            value: seconds.toDouble(),
-            min: 1,
-            max: 10,
-            divisions: 9,
-            label: '$seconds s',
-            onChanged: (value) =>
-                handler.setFade(Duration(seconds: value.round())),
+          _SliderRow(
+            label: 'Length',
+            value: '$seconds s',
+            slider: Slider(
+              value: seconds.toDouble(),
+              min: 1,
+              max: 10,
+              divisions: 9,
+              label: '$seconds s',
+              onChanged: (value) =>
+                  handler.setFade(Duration(seconds: value.round())),
+            ),
           ),
       ],
     );

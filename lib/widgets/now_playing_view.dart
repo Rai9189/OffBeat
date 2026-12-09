@@ -9,6 +9,7 @@ import '../models/song.dart';
 import '../providers/database_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
+import '../providers/layout_provider.dart';
 import '../services/lyrics_loader.dart';
 import 'cover_art.dart';
 import 'lyrics_view.dart';
@@ -53,45 +54,48 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
     // a moment, rather than flashing the cover. The cover is for songs with
     // no lyrics.
     final loading = lyricsState.isLoading && !lyricsState.hasValue;
+    // On a big window: lyrics in their own column beside the cover and
+    // controls, instead of taking the cover's place.
+    final lyricsBeside = ref.watch(lyricsBesideProvider);
 
+    final lyricsView = loading
+        ? const SizedBox.expand(key: ValueKey('lyrics-loading'))
+        : LyricsView(
+            // A new view when the song or its lyrics change.
+            key: ValueKey((song.path, lyrics.text)),
+            lyrics: lyrics,
+            songPath: song.path,
+          );
+    final cover = Center(
+      key: const ValueKey('cover'),
+      // A little smaller while paused, so the state shows
+      // from across the room. Starts from wherever it is
+      // when play and pause follow each other quickly.
+      child: AnimatedScale(
+        scale: isPlaying ? 1 : 0.9,
+        duration: context.motion(const Duration(milliseconds: 500)),
+        curve: Curves.easeInOutCubic,
+        child: Hero(
+          tag: nowPlayingCoverTag,
+          flightShuttleBuilder: coverFlightShuttle,
+          // The next song's cover fades in over the last.
+          child: AnimatedSwitcher(
+            duration: context.motion(const Duration(milliseconds: 250)),
+            child: CoverArt(
+              key: ValueKey(song.path),
+              coverPath: song.coverPath,
+              title: song.title,
+              artist: song.artist,
+              borderRadius: Radii.large,
+            ),
+          ),
+        ),
+      ),
+    );
     // Cover and lyrics fade into each other.
     final art = AnimatedSwitcher(
       duration: context.motion(const Duration(milliseconds: 250)),
-      child: _showLyrics && loading
-          ? const SizedBox.expand(key: ValueKey('lyrics-loading'))
-          : _showLyrics && !lyrics.isEmpty
-          ? LyricsView(
-              // A new view when the song or its lyrics change.
-              key: ValueKey((song.path, lyrics.text)),
-              lyrics: lyrics,
-              songPath: song.path,
-            )
-          : Center(
-              key: const ValueKey('cover'),
-              // A little smaller while paused, so the state shows
-              // from across the room. Starts from wherever it is
-              // when play and pause follow each other quickly.
-              child: AnimatedScale(
-                scale: isPlaying ? 1 : 0.9,
-                duration: context.motion(const Duration(milliseconds: 500)),
-                curve: Curves.easeInOutCubic,
-                child: Hero(
-                  tag: nowPlayingCoverTag,
-                  flightShuttleBuilder: coverFlightShuttle,
-                  // The next song's cover fades in over the last.
-                  child: AnimatedSwitcher(
-                    duration: context.motion(const Duration(milliseconds: 250)),
-                    child: CoverArt(
-                      key: ValueKey(song.path),
-                      coverPath: song.coverPath,
-                      title: song.title,
-                      artist: song.artist,
-                      borderRadius: Radii.large,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+      child: _showLyrics && (loading || !lyrics.isEmpty) ? lyricsView : cover,
     );
     final info = Row(
       children: [
@@ -119,8 +123,10 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
                   song.details,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  // Brighter than other muted text: it sits on the
+                  // cover's colors.
                   style: textTheme.bodyLarge?.copyWith(
-                    color: context.colors.onSurfaceVariant,
+                    color: context.colors.onSurface.withValues(alpha: 0.75),
                   ),
                 ),
               ],
@@ -132,20 +138,26 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
     );
     // Always the same buttons, so the cover keeps its size from song to
     // song; Lyrics is greyed out when there are none.
-    final buttons = Row(
+    // [roomy]: a window big enough for lyrics in a column of their own,
+    // where the button shows or hides that column.
+    Widget buttons({required bool roomy}) => Row(
       mainAxisAlignment: MainAxisAlignment.spaceAround,
       children: [
         IconButton(
           tooltip: lyrics.isEmpty
               ? 'No lyrics'
+              : roomy
+              ? (lyricsBeside ? 'Hide lyrics' : 'Show lyrics')
               : _showLyrics
               ? 'Show cover'
               : 'Show lyrics',
-          isSelected: _showLyrics && !lyrics.isEmpty,
+          isSelected: !lyrics.isEmpty && (roomy ? lyricsBeside : _showLyrics),
           icon: const Icon(Icons.lyrics_outlined),
           selectedIcon: const Icon(Icons.lyrics_rounded),
           onPressed: lyrics.isEmpty
               ? null
+              : roomy
+              ? ref.read(lyricsBesideProvider.notifier).toggle
               : () => setState(() => _showLyrics = !_showLyrics),
         ),
         const SleepTimerButton(),
@@ -164,15 +176,77 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
         if (!Platform.isAndroid) const VolumeControl(popup: true),
       ],
     );
-    final controls = [
+    List<Widget> controls({bool roomy = false}) => [
       info,
       const SizedBox(height: 20),
       PlayingSeekBar(fallback: song.duration),
       const SizedBox(height: 4),
       const PlayerControls(showModes: true),
       const SizedBox(height: 12),
-      buttons,
+      buttons(roomy: roomy),
     ];
+
+    Widget besideLayout() {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1400),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(48, 8, 48, 24),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 4,
+                  child: Column(
+                    children: [
+                      Expanded(child: cover),
+                      const SizedBox(height: 24),
+                      ...controls(roomy: true),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 56),
+                Expanded(flex: 5, child: lyricsView),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget plainLayout(bool sideBySide, bool roomy) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: sideBySide ? 1100 : 480),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+            child: sideBySide
+                ? Row(
+                    children: [
+                      Expanded(child: art),
+                      const SizedBox(width: 40),
+                      Expanded(
+                        child: Center(
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: controls(roomy: roomy),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      Expanded(child: art),
+                      const SizedBox(height: 24),
+                      ...controls(),
+                    ],
+                  ),
+          ),
+        ),
+      );
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -181,36 +255,29 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
         final sideBySide =
             constraints.maxWidth > constraints.maxHeight &&
             constraints.maxWidth >= 560;
-        return Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: sideBySide ? 1100 : 480),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-              child: sideBySide
-                  ? Row(
-                      children: [
-                        Expanded(child: art),
-                        const SizedBox(width: 40),
-                        Expanded(
-                          child: Center(
-                            child: SingleChildScrollView(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: controls,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : Column(
-                      children: [
-                        Expanded(child: art),
-                        const SizedBox(height: 24),
-                        ...controls,
-                      ],
-                    ),
+        // A laptop window: cover and controls on the left, the lyrics
+        // running in a column of their own on the right.
+        final roomy =
+            sideBySide &&
+            constraints.maxWidth >= 900 &&
+            constraints.maxHeight >= 480;
+        final beside = roomy && lyricsBeside && (loading || !lyrics.isEmpty);
+        // Lyrics column shown or hidden: one layout fades through to the
+        // other instead of jumping.
+        return AnimatedSwitcher(
+          duration: context.motion(const Duration(milliseconds: 380)),
+          switchInCurve: const Interval(0.3, 1, curve: Curves.easeOutCubic),
+          switchOutCurve: const Interval(0.5, 1, curve: Curves.easeInCubic),
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(
+              scale: Tween(begin: 0.98, end: 1.0).animate(animation),
+              child: child,
             ),
+          ),
+          child: KeyedSubtree(
+            key: ValueKey(beside),
+            child: beside ? besideLayout() : plainLayout(sideBySide, roomy),
           ),
         );
       },

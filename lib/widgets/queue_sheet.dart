@@ -24,7 +24,10 @@ Future<void> showQueue(BuildContext context) => showGlassSheet<void>(
 );
 
 class QueueView extends ConsumerStatefulWidget {
-  const QueueView({super.key});
+  const QueueView({super.key, this.onClose});
+
+  /// Shows a close button beside the title (the laptop's side panel).
+  final VoidCallback? onClose;
 
   @override
   ConsumerState<QueueView> createState() => _QueueViewState();
@@ -68,12 +71,23 @@ class _QueueViewState extends ConsumerState<QueueView> {
         SheetTitle(
           'Queue · ${entries.length}',
           padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
-          trailing: TextButton.icon(
-            onPressed: current == null || current + 1 >= entries.length
-                ? null
-                : handler.clearUpcoming,
-            icon: const Icon(Icons.clear_all_rounded),
-            label: const Text('Clear upcoming'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton.icon(
+                onPressed: current == null || current + 1 >= entries.length
+                    ? null
+                    : handler.clearUpcoming,
+                icon: const Icon(Icons.clear_all_rounded),
+                label: const Text('Clear upcoming'),
+              ),
+              if (widget.onClose case final onClose?)
+                IconButton(
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: onClose,
+                ),
+            ],
           ),
         ),
         Expanded(

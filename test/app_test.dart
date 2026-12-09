@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/app.dart';
@@ -170,11 +171,20 @@ void main() {
     expect(find.text('1 play · 1 song · 1 artist · 1 day'), findsOneWidget);
 
     // Skips ahead: one day of plays is too few for the listening clock, so
-    // the top artist comes next.
-    await tester.tapAt(const Offset(700, 300));
+    // the top artist comes next. A wide window shows the story in a frame,
+    // with a button beside it.
+    await tester.tap(find.byTooltip('Next'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Your top artist'), findsOneWidget);
     expect(find.text('1 play · 1 song'), findsOneWidget);
+
+    // The arrow keys move between cards, not through the song.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('1 play · 1 song · 1 artist · 1 day'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Your top artist'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();

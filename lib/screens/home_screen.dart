@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../core/layout.dart';
 import '../core/theme.dart';
 import '../models/playlist.dart';
+import '../providers/layout_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/play_count_provider.dart';
 import '../providers/playback_memory_provider.dart';
@@ -56,6 +57,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _tab = 0;
 
   static const _libraryTab = 1;
+  static const _playlistsTab = 3;
 
   static const _tabs = [
     (
@@ -364,79 +366,103 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// lyrics or the queue on the right when asked for. Pages opened from a
   /// tab open between the sidebar and the bar, so both stay in reach.
   Widget _buildWide(Widget tabs, {required bool extendedRail}) {
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Row(
-                children: [
-                  // A shade darker than the page, like the player bar.
-                  Material(
-                    color: context.colors.surfaceContainerLowest,
-                    child: _Sidebar(
-                      extended: extendedRail,
-                      selected: _tab,
-                      onSelect: _selectTab,
-                      onOpenPlaylist: (id) => _content.currentState?.push(
-                        PlaylistDetailScreen.route(id),
+    final theme = Theme.of(context);
+    final width = MediaQuery.sizeOf(context).width;
+    // Messages float in the bottom right corner, where Windows shows its
+    // own, just above the player bar (about 88 high) instead of over it.
+    return Theme(
+      data: theme.copyWith(
+        snackBarTheme: theme.snackBarTheme.copyWith(
+          insetPadding: EdgeInsets.fromLTRB(
+            (width - 400 - 16).clamp(16, width),
+            0,
+            16,
+            100,
+          ),
+        ),
+      ),
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    // A shade darker than the page, like the player bar.
+                    Material(
+                      color: context.colors.surfaceContainerLowest,
+                      child: _Sidebar(
+                        extended: extendedRail,
+                        selected: _tab,
+                        onSelect: _selectTab,
+                        // Lights Playlists, not the tab it was opened over.
+                        onOpenPlaylist: (id) {
+                          _selectTab(_playlistsTab);
+                          _content.currentState?.push(
+                            PlaylistDetailScreen.route(id),
+                          );
+                        },
                       ),
                     ),
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    // Back closes an opened page before leaving the app.
-                    child: NavigatorPopHandler<Object?>(
-                      onPopWithResult: (_) => _content.currentState?.maybePop(),
-                      child: Navigator(
-                        key: _content,
-                        pages: [
-                          MaterialPage(
-                            key: const ValueKey('tabs'),
-                            child: tabs,
-                          ),
-                        ],
-                        onDidRemovePage: (_) {},
-                      ),
-                    ),
-                  ),
-                  // Lyrics or queue slide in from the right edge.
-                  AnimatedSwitcher(
-                    duration: context.motion(const Duration(milliseconds: 260)),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    transitionBuilder: (child, animation) => SizeTransition(
-                      sizeFactor: animation,
-                      axis: Axis.horizontal,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: FadeTransition(opacity: animation, child: child),
-                    ),
-                    child: switch (_panel) {
-                      final panel? => Row(
-                        key: ValueKey(panel),
-                        children: [
-                          const VerticalDivider(width: 1),
-                          SizedBox(
-                            width: 340,
-                            child: _SidePanel(
-                              panel: panel,
-                              onClose: () => setState(() => _panel = null),
+                    const VerticalDivider(width: 1),
+                    Expanded(
+                      // Back closes an opened page before leaving the app.
+                      child: NavigatorPopHandler<Object?>(
+                        onPopWithResult: (_) =>
+                            _content.currentState?.maybePop(),
+                        child: Navigator(
+                          key: _content,
+                          pages: [
+                            MaterialPage(
+                              key: const ValueKey('tabs'),
+                              child: tabs,
                             ),
-                          ),
-                        ],
+                          ],
+                          onDidRemovePage: (_) {},
+                        ),
                       ),
-                      null => const SizedBox.shrink(),
-                    },
-                  ),
-                ],
+                    ),
+                    // Lyrics or queue slide in from the right edge.
+                    AnimatedSwitcher(
+                      duration: context.motion(
+                        const Duration(milliseconds: 260),
+                      ),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) => SizeTransition(
+                        sizeFactor: animation,
+                        axis: Axis.horizontal,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: FadeTransition(opacity: animation, child: child),
+                      ),
+                      child: switch (ref.watch(sidePanelProvider)) {
+                        final panel? => Row(
+                          key: ValueKey(panel),
+                          children: [
+                            const VerticalDivider(width: 1),
+                            SizedBox(
+                              width: 340,
+                              child: _SidePanel(
+                                panel: panel,
+                                onClose: ref
+                                    .read(sidePanelProvider.notifier)
+                                    .close,
+                              ),
+                            ),
+                          ],
+                        ),
+                        null => const SizedBox.shrink(),
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ),
-            _PlayerBar(
-              panel: _panel,
-              onPanel: (panel) =>
-                  setState(() => _panel = _panel == panel ? null : panel),
-            ),
-          ],
+              _PlayerBar(
+                panel: ref.watch(sidePanelProvider),
+                onPanel: ref.read(sidePanelProvider.notifier).toggle,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -446,9 +472,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   /// Pages opened from a tab, in the laptop layout.
   final _content = GlobalKey<NavigatorState>();
-
-  /// Lyrics or queue on the right, in the laptop layout.
-  _Panel? _panel;
 
   void _selectTab(int index) {
     // Back to the tab itself, from any page opened on top of it.
@@ -594,9 +617,6 @@ class _KeepAliveState extends State<_KeepAlive>
     return widget.child;
   }
 }
-
-/// What the laptop layout shows on the right.
-enum _Panel { lyrics, queue }
 
 /// A round glass button beside the folded mini player.
 class _RoundGlassButton extends StatelessWidget {

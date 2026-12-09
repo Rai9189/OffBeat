@@ -33,9 +33,17 @@ const _falloffBlur = [0.0, 1.0, 1.0, 1.7, 2.4];
 /// a few seconds after letting go it follows the song again. Tap a line to
 /// jump there. Plain lyrics are shown as scrollable text.
 class LyricsView extends ConsumerStatefulWidget {
-  const LyricsView({super.key, required this.lyrics, this.songPath});
+  const LyricsView({
+    super.key,
+    required this.lyrics,
+    this.songPath,
+    this.compact = false,
+  });
 
   final Lyrics lyrics;
+
+  /// Smaller lines, for a narrow side panel.
+  final bool compact;
 
   /// The song the lyrics belong to, for readings fixed by hand in its
   /// romaji.
@@ -286,7 +294,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
     }
     final noBlur = ref.watch(reduceBlurProvider);
     final style = TextStyle(
-      fontSize: 28,
+      fontSize: widget.compact ? 21 : 28,
       fontWeight: FontWeight.w800,
       height: 1.22,
       letterSpacing: -0.3,

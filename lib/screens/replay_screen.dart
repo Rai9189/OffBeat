@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -7,6 +8,7 @@ import '../models/song.dart';
 import '../providers/replay_provider.dart';
 import '../services/share_image.dart';
 import '../widgets/cover_art.dart';
+import '../widgets/cover_backdrop.dart';
 import '../widgets/mesh_backdrop.dart';
 
 /// A month's or year's listening told as full-screen cards, one number at a
@@ -60,7 +62,26 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Focus(
+    autofocus: true,
+    // ← and → move between cards here, instead of seeking in the song.
+    onKeyEvent: (node, event) {
+      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+        return KeyEventResult.ignored;
+      }
+      final step = switch (event.logicalKey) {
+        LogicalKeyboardKey.arrowRight => 1,
+        LogicalKeyboardKey.arrowLeft => -1,
+        _ => 0,
+      };
+      if (step == 0) return KeyEventResult.ignored;
+      _go(step);
+      return KeyEventResult.handled;
+    },
+    child: _story(context),
+  );
+
+  Widget _story(BuildContext context) {
     final replay = ref.watch(replayProvider(widget.period));
     if (replay == null) {
       return Scaffold(
@@ -72,23 +93,19 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen>
     _cardCount = cards.length;
     final card = _card.clamp(0, cards.length - 1);
 
-    return Scaffold(
-      body: GestureDetector(
+    final backdrop = MeshBackdrop(
+      coverPath: replay.topSongs.first.$1.coverPath,
+    );
+    final story = LayoutBuilder(
+      builder: (context, box) => GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapUp: (details) => _go(
-          details.globalPosition.dx < MediaQuery.sizeOf(context).width / 3
-              ? -1
-              : 1,
-        ),
+        onTapUp: (details) =>
+            _go(details.localPosition.dx < box.maxWidth / 3 ? -1 : 1),
         onLongPressStart: (_) => _timer.stop(),
         onLongPressEnd: (_) => _timer.forward(),
         child: Stack(
           children: [
-            Positioned.fill(
-              child: MeshBackdrop(
-                coverPath: replay.topSongs.first.$1.coverPath,
-              ),
-            ),
+            Positioned.fill(child: backdrop),
             SafeArea(
               child: Column(
                 children: [
@@ -167,6 +184,67 @@ class _ReplayScreenState extends ConsumerState<ReplayScreen>
             ),
           ],
         ),
+      ),
+    );
+
+    final size = MediaQuery.sizeOf(context);
+    if (size.width <= size.height || size.width < 700) {
+      return Scaffold(body: story);
+    }
+    // A wide window: the story in a tall frame in the middle, as stories
+    // show on a computer, its colors dimmed around it, with buttons beside
+    // it for the mouse.
+    return Scaffold(
+      body: Stack(
+        children: [
+          // Still, unlike the story's own: one moving backdrop is enough.
+          Positioned.fill(
+            child: CoverBackdrop(
+              coverPath: replay.topSongs.first.$1.coverPath,
+              fullScreen: true,
+            ),
+          ),
+          Positioned.fill(
+            child: ColoredBox(color: Colors.black.withValues(alpha: 0.35)),
+          ),
+          SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton.filledTonal(
+                      tooltip: 'Previous',
+                      iconSize: 28,
+                      icon: const Icon(Icons.chevron_left_rounded),
+                      onPressed: card == 0 ? null : () => _go(-1),
+                    ),
+                    const SizedBox(width: 24),
+                    AspectRatio(
+                      aspectRatio: 9 / 16,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(Radii.large),
+                        child: MediaQuery.removePadding(
+                          context: context,
+                          removeTop: true,
+                          child: story,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 24),
+                    IconButton.filledTonal(
+                      tooltip: card == cards.length - 1 ? 'Close' : 'Next',
+                      iconSize: 28,
+                      icon: const Icon(Icons.chevron_right_rounded),
+                      onPressed: () => _go(1),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -546,8 +624,9 @@ class _SongRow extends StatelessWidget {
   }
 }
 
-/// The last card: the month on one picture, in a flat panel so it reads
-/// on its own when shared.
+/// The last card: the period on one picture to share. The top song's
+/// cover, softened, fills the back, so every month's picture has its own
+/// colors; on it the top covers, the time, the top five and the top artist.
 class _Summary extends StatelessWidget {
   const _Summary({
     required this.replay,
@@ -562,97 +641,193 @@ class _Summary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final colors = context.colors;
+    final accent = context.colors.primary;
     final (topSong, _) = replay.topSongs.first;
+    final covers = replay.topSongs.take(3).toList();
+    Widget label(String words) => Text(
+      words.toUpperCase(),
+      style: text.labelSmall?.copyWith(
+        color: OffBeatColors.textSecondary,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.4,
+      ),
+    );
+
     return MediaQuery.withNoTextScaling(
-      child: Container(
-        width: 320,
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          color: OffBeatColors.ink,
-          borderRadius: BorderRadius.circular(Radii.large),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${replay.label} Replay',
-                        style: text.titleMedium?.copyWith(
-                          color: OffBeatColors.textPrimary,
-                          fontWeight: FontWeight.w800,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(Radii.large),
+        child: SizedBox(
+          width: 340,
+          child: Stack(
+            children: [
+              // The top cover, decoded tiny and stretched: soft, in its
+              // own colors, as behind Now Playing.
+              Positioned.fill(
+                child: topSong.coverPath == null
+                    ? const ColoredBox(color: OffBeatColors.ink)
+                    : Image(
+                        image: coverImage(topSong.coverPath!, width: 10),
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.high,
+                        errorBuilder: (_, _, _) =>
+                            const ColoredBox(color: OffBeatColors.ink),
+                      ),
+              ),
+              Positioned.fill(
+                child: ColoredBox(
+                  color: OffBeatColors.ink.withValues(alpha: 0.62),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        SvgPicture.asset('assets/logo/offbeat.svg', width: 18),
+                        const SizedBox(width: 6),
+                        Text(
+                          'OffBeat',
+                          style: text.labelLarge?.copyWith(
+                            color: OffBeatColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const Spacer(),
+                        label('${replay.label} Replay'),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    // The top covers side by side, the first largest.
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        for (final (i, (song, _)) in covers.indexed) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          CoverArt(
+                            coverPath: song.coverPath,
+                            title: song.title,
+                            artist: song.artist,
+                            size: i == 0 ? 132 : 76,
+                            borderRadius: Radii.medium,
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+                    label('Time listened'),
+                    Text(
+                      time,
+                      style: text.displaySmall?.copyWith(
+                        color: accent,
+                        fontWeight: FontWeight.w800,
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      facts,
+                      style: text.bodySmall?.copyWith(
+                        color: OffBeatColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    label('Top songs'),
+                    const SizedBox(height: 8),
+                    for (final (i, (song, _))
+                        in replay.topSongs.take(5).indexed)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 20,
+                              child: Text(
+                                '${i + 1}',
+                                style: text.titleSmall?.copyWith(
+                                  color: accent,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            CoverArt(
+                              coverPath: song.coverPath,
+                              title: song.title,
+                              artist: song.artist,
+                              size: 34,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    song.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: text.bodyMedium?.copyWith(
+                                      color: OffBeatColors.textPrimary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    song.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: text.bodySmall?.copyWith(
+                                      color: OffBeatColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      Text(
-                        time,
-                        style: text.headlineMedium?.copyWith(
-                          color: colors.primary,
-                          fontWeight: FontWeight.w800,
-                        ),
+                    if (replay.topArtist case (final artist, final plays)) ...[
+                      const SizedBox(height: 16),
+                      label('Top artist'),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          CoverArt(
+                            coverPath: replay.topArtistCover,
+                            title: artist,
+                            size: 44,
+                            borderRadius: 22,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: text.titleMedium?.copyWith(
+                                    color: OffBeatColors.textPrimary,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  _plays(plays),
+                                  style: text.bodySmall?.copyWith(
+                                    color: OffBeatColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ],
-                  ),
-                ),
-                CoverArt(
-                  coverPath: topSong.coverPath,
-                  title: topSong.title,
-                  artist: topSong.artist,
-                  size: 64,
-                  borderRadius: Radii.medium,
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              facts,
-              style: text.bodySmall?.copyWith(
-                color: OffBeatColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 16),
-            for (final (i, (song, _)) in replay.topSongs.take(5).indexed)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text(
-                  '${i + 1}  ${song.title} · ${song.artist}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodyMedium?.copyWith(
-                    color: OffBeatColors.textPrimary,
-                  ),
-                ),
-              ),
-            if (replay.topArtist case (final artist, _)) ...[
-              const SizedBox(height: 12),
-              Text(
-                'Top artist  $artist',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.bodyMedium?.copyWith(
-                  color: OffBeatColors.textPrimary,
-                  fontWeight: FontWeight.w700,
+                  ],
                 ),
               ),
             ],
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                SvgPicture.asset('assets/logo/offbeat.svg', width: 18),
-                const SizedBox(width: 6),
-                Text(
-                  'OffBeat',
-                  style: text.labelMedium?.copyWith(
-                    color: OffBeatColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );
