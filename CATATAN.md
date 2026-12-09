@@ -318,3 +318,84 @@ Download (laptop):
 Belum:
 - Semua perubahan sejak commit 2281c67 belum di-commit (termasuk perbaikan 2026-12-08).
 - Versi HP belum di-build dan belum dipasang di A34.
+
+## 2026-12-09 · Karaoke AI, m4a, rapikan UI laptop (build release laptop, belum di-commit)
+
+Belum selesai (lanjutkan nanti):
+- [ ] Layar yang lebih besar: tampilan terasa tidak berubah, terutama Settings.
+      Halaman yang perlu dicek di jendela besar: Home, Library, Favorites, Playlist,
+      semua halaman Settings, Download, Now Playing.
+- Tabel lagu: isi Title dan Artist tetap rata kiri untuk sekarang (judul kolom rata tengah).
+
+Perlu dites:
+- [ ] Karaoke AI di laptop, termasuk lagu m4a hasil unduhan (contoh TRANSFORMERS EVO).
+- [ ] Pilih banyak lagu: Ctrl+klik, Shift+klik, Ctrl+A, Esc.
+- [ ] Animasi bar pilihan dan pindah tab Songs/Albums/Artists/Folders.
+- [ ] Playlist: Change cover (cover lagu, gambar sendiri, kembali ke lagu pertama);
+      urutan diubah dengan menyeret baris.
+- [ ] Favorites dan Playlist: Suggested (10 lagu, Show more), latar blur cover.
+- [ ] Settings › Performance & storage: Reduce animations, Clear karaoke songs,
+      Remove karaoke model.
+- [ ] About: angka library, Top artist/Top song, Open data folder.
+- [ ] Cover di Home lebih tajam.
+
+## 2026-12-09 (sore) · Layar besar, klik kanan, halaman lirik (build release laptop, belum di-commit)
+
+Dicek sambil pakai aplikasi:
+- [ ] Settings di monitor besar: isi dan judul halaman ada di tengah kolom kanan,
+      tidak ada lagi ruang kosong menumpuk di kanan. (Di laptop ini tidak berubah,
+      skala Windows 125% membuat lebarnya cuma 1536 px.)
+- [ ] Download: kolom cari tidak lebih dari 900 px.
+- [ ] Now Playing: klik kanan di mana saja membuka menu lagu di posisi kursor.
+      Catatan: klik kanan di atas tombol juga membuka menu.
+- [ ] Lyrics, Sync lyrics, Add translation: latar cover buram dan nama lagu di judul.
+- [ ] Sync lyrics: sorotan baris "next" agak samar di atas latar cover, perlu dibuat
+      lebih jelas atau tidak?
+- [ ] Add translation: lirik asli di kiri, kotak terjemahan di kanan; status per bait
+      berupa kalimat ("4 of 4 lines", "4 lines, the translation has 3").
+- [ ] Belum dicek di monitor besar sungguhan; ukuran monitor dan skala Windows akan
+      diinfokan nanti.
+
+## 2026-12-09 (malam) · Your versions dan Featuring (build release laptop, belum di-commit)
+
+Dicek sambil pakai aplikasi:
+- [ ] Edit song › Version: bagian YOUR VERSIONS. Version custom tetap ada setelah lagunya
+      diganti ke None dan di-Save. ✕ hanya muncul di version yang tidak dipakai lagu mana pun.
+- [ ] Edit song › Featuring (hanya file MP3): isi "Pitbull", Save, lalu daftar lagu,
+      mini player, Now Playing, menu lagu, dan kartu Home menampilkan "Artis ft. Pitbull".
+- [ ] Halaman Artists tetap mengelompokkan lagu itu ke artis utama saja.
+- [ ] Cari "Pitbull" di Library menemukan lagunya.
+- [ ] Featuring ikut terbawa ke HP lewat Sync (tersimpan di file MP3).
+- [ ] Featuring dan Version di lagu M4A (hasil unduhan) tersimpan, tetap ada setelah
+      OffBeat dibuka ulang, dan lagunya masih bisa diputar sampai habis.
+- [ ] Featuring di lagu WAV.
+- [ ] Version di lagu FLAC terbaca lagi setelah di-Save (sebelumnya terlihat hilang).
+- Catatan: Featuring di FLAC belum bisa (ditunda).
+
+## 2026-12-09 (malam) · Uji ketahanan di laptop (build release)
+
+Semua data dibackup dulu ke `E:\OffBeat_backup_2026-12-09`, lalu dipulihkan setelah uji (musik dicek checksum, identik).
+
+Lolos:
+- Spam: 200x pindah halaman, 120x skip, 100x play/pause, 210x seek, 40x buka/tutup Now Playing, 400 tombol acak, 64x ubah ukuran jendela.
+- Edit lagu yang sedang diputar (MP3 dan M4A): tersimpan, lagu tetap jalan, audio identik byte per byte.
+- Teks aneh di Featuring/Album (emoji, Jepang, Arab, 500 huruf): tersimpan dan tampil benar.
+- Hapus lagu yang sedang diputar: pindah ke lagu berikutnya.
+- File rusak (0 byte, acak, teks, terpotong, tag ID3 rusak): masuk library, dilewati saat diputar dengan pesan, tidak loop.
+- File read-only: "Couldn't save. The file may be in use or read-only."
+- Rescan 5x beruntun, folder 25 tingkat, nama file emoji panjang.
+- Playlist nama aneh + 172 lagu, hapus playlist saat diputar.
+- Mati paksa saat memutar: database utuh, lagu terakhir dan posisi diingat.
+- Equalizer, speed, pitch, karaoke dispam: aman. Sleep timer aman.
+- 10 menit, 30 lagu di Now Playing + lirik: memori stabil ~270 MB (puncak 391 MB). Tidak bocor.
+
+Temuan:
+- [x] Next/Previous tidak pindah lagu saat repeat-one aktif (lagu cuma diulang).
+- [x] Save diklik cepat beruntun: tersimpan, tapi muncul pesan palsu "Couldn't save".
+- [x] Nama playlist panjang tidak dipotong di menu dan dialog hapus.
+- [x] Semua lagu disembunyikan: Home menampilkan "Welcome / Scan my music", Library bilang "No songs match. Try another word".
+- [x] Undo setelah Hide hilang tertimpa notifikasi lain.
+  (Diperbaiki 2026-12-09, dicek di build release: Next pindah lagu dan repeat-one tetap aktif, lagu diulang saat habis; semua lagu disembunyikan → "All your songs are hidden" + tombol "Show hidden songs"; Undo tidak tertimpa.)
+- [ ] File dengan tag ID3 rusak dapat judul sampah ("helloTXXX").
+- [ ] Year menerima 99999.
+- Catatan: spam tombol sempat membuat memori ~1 GB, turun lagi sendiri ke ~470-730 MB.
