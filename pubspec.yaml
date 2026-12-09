@@ -40,6 +40,7 @@ dependencies:
   file_picker: ^13.1.0
   just_audio: ^0.10.6
   just_audio_media_kit: ^2.1.0
+  media_kit: ^1.2.6
   media_kit_libs_windows_audio: ^1.0.9
   audio_metadata_reader: ^1.8.1
   crypto: ^3.0.7
@@ -68,6 +69,11 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.4
   flutter_native_splash: ^2.4.8
   fake_async: ^1.3.3
+
+dependency_overrides:
+  # Local copy with one hook for the Windows equalizer; see its OFFBEAT_PATCH.md.
+  just_audio_media_kit:
+    path: packages/just_audio_media_kit
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

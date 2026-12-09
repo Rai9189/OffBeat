@@ -216,6 +216,12 @@ class _Equalizer extends ConsumerWidget {
     final sound = ref.watch(soundSettingsProvider);
     final notifier = ref.read(soundSettingsProvider.notifier);
     final changed = sound.bass != 0 || sound.bands.any((b) => b != 0);
+    // The preset lit: the one chosen; Flat when nothing is changed; none
+    // (Custom instead) after moving a band.
+    final flat = eq.presets.indexOf('Flat');
+    final lit =
+        sound.preset ??
+        (sound.bands.every((b) => b == 0) && flat >= 0 ? flat : null);
 
     // Shows why a change failed instead of failing quietly.
     void run(Future<void> Function() change) =>
@@ -246,24 +252,27 @@ class _Equalizer extends ConsumerWidget {
             ),
           ],
         ),
-        SizedBox(
-          height: 40,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              for (final (i, name) in eq.presets.indexed)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(name),
-                    selected: sound.preset == i,
-                    onSelected: sound.equalizer
-                        ? (_) => run(() => notifier.usePreset(i))
-                        : null,
-                  ),
-                ),
-            ],
-          ),
+        // Every preset in sight, wrapping onto more lines: a sideways row
+        // hid the last ones, and a mouse can't scroll it at all.
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (i, name) in eq.presets.indexed)
+              ChoiceChip(
+                label: Text(name),
+                selected: lit == i,
+                onSelected: sound.equalizer
+                    ? (_) => run(() => notifier.usePreset(i))
+                    : null,
+              ),
+            if (lit == null)
+              ChoiceChip(
+                label: const Text('Custom'),
+                selected: true,
+                onSelected: sound.equalizer ? (_) {} : null,
+              ),
+          ],
         ),
         const SizedBox(height: 12),
         Row(

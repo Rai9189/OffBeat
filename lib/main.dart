@@ -13,6 +13,7 @@ import 'core/theme.dart';
 import 'providers/player_provider.dart';
 import 'services/audio_handler.dart';
 import 'services/audio_permission.dart';
+import 'services/mpv_equalizer.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +28,8 @@ Future<void> main() async {
   // just_audio has no Windows support of its own; media_kit provides it.
   // Android keeps using just_audio's built-in player.
   JustAudioMediaKit.ensureInitialized(linux: false, windows: true);
+  // The laptop's equalizer goes on each player media_kit makes.
+  JustAudioMediaKit.onPlayerCreated = mpvEqualizer.attach;
 
   // Tell the OS we play music. just_audio then pauses automatically for
   // phone calls and when headphones are unplugged, and resumes after a call.

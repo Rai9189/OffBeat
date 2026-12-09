@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../services/mpv_equalizer.dart';
 import '../services/sound_effects.dart';
 import 'database_provider.dart';
 import 'player_provider.dart';
@@ -67,10 +68,18 @@ List<int> effectiveBands(SoundSettings sound, EqualizerInfo eq) => [
         .clamp(eq.minLevel, eq.maxLevel),
 ];
 
-/// The phone's equalizer, after putting the saved settings on the player's
-/// audio session. Null on Windows, on phones without one and before a song
-/// is loaded. Watched by HomeScreen, so the sound is right from the start.
+/// The equalizer, after putting the saved settings on it: the phone's on
+/// the player's audio session (null on phones without one and before a
+/// song is loaded), or the laptop's in mpv. Watched by HomeScreen, so the
+/// sound is right from the start.
 final soundEffectsProvider = StreamProvider<EqualizerInfo?>((ref) {
+  if (Platform.isWindows) {
+    ref
+        .read(soundSettingsProvider.notifier)
+        .applyAll(MpvEqualizer.info)
+        .ignore();
+    return Stream.value(MpvEqualizer.info);
+  }
   if (!Platform.isAndroid) return Stream.value(null);
   final notifier = ref.read(soundSettingsProvider.notifier);
   final handler = ref.watch(audioHandlerProvider);
@@ -129,6 +138,7 @@ class SoundNotifier extends Notifier<SoundSettings> {
     if (state.bands.length != eq.frequencies.length) {
       state = state.copyWith(bands: eq.levels, preset: () => null);
     }
+    if (_isMpv(eq)) return _apply(eq);
     // Samsung's equalizer skips a band set to the level it already has, and
     // after Android moves it to a new output that leaves the old filters on.
     // Moving each band by 1 mB first makes the real level go through.
@@ -150,8 +160,11 @@ class SoundNotifier extends Notifier<SoundSettings> {
   );
 
   Future<void> usePreset(int preset) async {
-    if (_equalizer == null) return;
-    final bands = await equalizerPresetLevels(preset);
+    final eq = _equalizer;
+    if (eq == null) return;
+    final bands = _isMpv(eq)
+        ? MpvEqualizer.presetLevels[preset]
+        : await equalizerPresetLevels(preset);
     await _change(state.copyWith(preset: () => preset, bands: bands));
   }
 
@@ -167,6 +180,9 @@ class SoundNotifier extends Notifier<SoundSettings> {
   );
 
   EqualizerInfo? get _equalizer => ref.read(soundEffectsProvider).value;
+
+  /// The laptop's equalizer, rather than the phone's.
+  static bool _isMpv(EqualizerInfo eq) => identical(eq, MpvEqualizer.info);
 
   /// Shows [next] at once, puts it on the player, then saves it.
   Future<void> _change(SoundSettings next) async {
@@ -184,6 +200,8 @@ class SoundNotifier extends Notifier<SoundSettings> {
   /// preset) is eased in over about 100 ms: a sudden one clicks.
   Future<void> _apply(EqualizerInfo eq) async {
     final target = effectiveBands(state, eq);
+    // mpv sets its whole filter chain again for each change: no easing.
+    if (_isMpv(eq)) return mpvEqualizer.setLevels(target);
     // Unknown (a new session, after the nudge in applyAll): set every band.
     final known = _applied;
     final from = known != null && known.length == target.length ? known : null;
