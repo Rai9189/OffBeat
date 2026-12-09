@@ -330,6 +330,12 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     if (change != null) _lyrics.text = change.text;
   }
 
+  /// Digits only; a year at most 4 of them, so 99999 can't be typed.
+  List<TextInputFormatter> _digits(TextEditingController controller) => [
+    FilteringTextInputFormatter.digitsOnly,
+    if (controller == _year) LengthLimitingTextInputFormatter(4),
+  ];
+
   Future<void> _save() async {
     // A second click before the button greys out would save again and
     // report the clash as a failure.
@@ -338,7 +344,11 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     final navigator = Navigator.of(context);
     String? text(TextEditingController c) =>
         c.text.trim().isEmpty ? null : c.text.trim();
-    int? number(TextEditingController c) => int.tryParse(c.text.trim());
+    // 0 means none, as in the file: a year, track or disc can't be 0.
+    int? number(TextEditingController c) => switch (int.tryParse(c.text)) {
+      0 => null,
+      final n => n,
+    };
 
     final fileName = _fileName.text.trim();
     setState(() => _saving = true);
@@ -859,7 +869,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
             controller: controller,
             readOnly: !_writable,
             keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            inputFormatters: _digits(controller),
             decoration: InputDecoration(
               isDense: true,
               hintText: 'Add',
@@ -1266,9 +1276,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
               // On the laptop the value sits right by its name.
               textAlign: context.isWideLayout ? TextAlign.start : TextAlign.end,
               keyboardType: numeric ? TextInputType.number : null,
-              inputFormatters: numeric
-                  ? [FilteringTextInputFormatter.digitsOnly]
-                  : null,
+              inputFormatters: numeric ? _digits(controller) : null,
               decoration: InputDecoration(
                 hintText: hint,
                 filled: false,
