@@ -199,34 +199,39 @@ class _PlayerBar extends ConsumerWidget {
                       onTap: openNowPlaying,
                       child: Padding(
                         padding: const EdgeInsets.all(4),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CoverArt(
-                              coverPath: song.coverPath,
-                              title: song.title,
-                              artist: song.artist,
-                              size: 56,
-                            ),
-                            const SizedBox(width: 12),
-                            Flexible(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  SongTitle(song: song),
-                                  Text(
-                                    song.artist,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
+                        // The next song slides in softly, not all at once.
+                        child: SongSwap(
+                          rise: 0.3,
+                          child: Row(
+                            key: ValueKey(song.path),
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CoverArt(
+                                coverPath: song.coverPath,
+                                title: song.title,
+                                artist: song.artist,
+                                size: 56,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 12),
+                              Flexible(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    SongTitle(song: song),
+                                    Text(
+                                      song.artist,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

@@ -13,6 +13,7 @@ import '../providers/layout_provider.dart';
 import '../services/lyrics_loader.dart';
 import 'cover_art.dart';
 import 'lyrics_view.dart';
+import 'song_swap.dart';
 import 'volume_control.dart';
 import 'player_controls.dart';
 import 'seek_bar.dart';
@@ -78,9 +79,19 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
         child: Hero(
           tag: nowPlayingCoverTag,
           flightShuttleBuilder: coverFlightShuttle,
-          // The next song's cover fades in over the last.
+          // The next song's cover fades in over the last, growing a
+          // touch into place, so a new song is seen arriving.
           child: AnimatedSwitcher(
-            duration: context.motion(const Duration(milliseconds: 250)),
+            duration: context.motion(const Duration(milliseconds: 450)),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: ScaleTransition(
+                scale: Tween(begin: 0.94, end: 1.0).animate(animation),
+                child: child,
+              ),
+            ),
             child: CoverArt(
               key: ValueKey(song.path),
               coverPath: song.coverPath,
@@ -102,12 +113,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
         Expanded(
           // The next song's title and artist fade in, kept at
           // the left edge while both are showing.
-          child: AnimatedSwitcher(
-            duration: context.motion(const Duration(milliseconds: 250)),
-            layoutBuilder: (current, previous) => Stack(
-              alignment: Alignment.centerLeft,
-              children: [...previous, ?current],
-            ),
+          child: SongSwap(
             child: Column(
               key: ValueKey(song.path),
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -205,7 +211,16 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
                   ),
                 ),
                 const SizedBox(width: 56),
-                Expanded(flex: 5, child: lyricsView),
+                Expanded(
+                  flex: 5,
+                  // The next song's lyrics rise in as the last fade.
+                  child: SongSwap(
+                    alignment: Alignment.topLeft,
+                    rise: 0.03,
+                    duration: const Duration(milliseconds: 450),
+                    child: lyricsView,
+                  ),
+                ),
               ],
             ),
           ),
@@ -296,11 +311,15 @@ class PlayingSeekBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final position = ref.watch(positionProvider).value ?? Duration.zero;
     final duration = ref.watch(durationProvider).value ?? fallback;
-    return SeekBar(
-      position: position,
-      duration: duration ?? Duration.zero,
-      onSeek: ref.read(audioHandlerProvider).seek,
-      inline: inline,
+    // Its own layer: it moves every moment a song plays, and the screen
+    // around it (blurred lyrics, the cover) needn't be redrawn with it.
+    return RepaintBoundary(
+      child: SeekBar(
+        position: position,
+        duration: duration ?? Duration.zero,
+        onSeek: ref.read(audioHandlerProvider).seek,
+        inline: inline,
+      ),
     );
   }
 }

@@ -29,6 +29,7 @@ import '../widgets/player_controls.dart';
 import '../widgets/queue_sheet.dart';
 import '../widgets/sleep_timer_button.dart';
 import '../widgets/song_list.dart';
+import '../widgets/song_swap.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/sound_sheet.dart';
 import '../widgets/sync_status.dart';

@@ -15,6 +15,7 @@ import '../providers/player_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/lyrics_loader.dart';
 import '../services/romanizer.dart';
+import 'cover_art.dart';
 import 'glass.dart';
 import 'lyric_share_sheet.dart';
 
@@ -62,6 +63,9 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
   /// Scrolled by hand: every line lit, nothing follows the song.
   bool _browsing = false;
   Timer? _resume;
+
+  /// Brings the sung line back once lines have their new heights.
+  Timer? _settle;
 
   /// The words of each line (or of each row, for plain lyrics).
   late final List<String> _texts = _lines.isEmpty
@@ -113,6 +117,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
   @override
   void dispose() {
     _resume?.cancel();
+    _settle?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -156,7 +161,9 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
     final view = (script, _showTranslation, _roman);
     if (view != _view) {
       _view = view;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _follow(_current));
+      // After the lines have eased to their new heights (_Line._switch).
+      _settle?.cancel();
+      _settle = Timer(context.motion(_Line._switch), () => _follow(_current));
     }
     final content = _lines.isEmpty ? _plain(context, script) : _synced(script);
     if (!_foreign && !_translated) return content;
@@ -286,8 +293,15 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
   }
 
   Widget _synced(LyricsScript script) {
-    final position = ref.watch(positionProvider).value ?? Duration.zero;
-    final current = currentLyricIndex(_lines, position);
+    // Rebuilt only when the sung line changes, not with every tick of the
+    // position: every line, blurred, was being redrawn several times a
+    // second, which kept a laptop's graphics chip busy.
+    final lines = _lines;
+    final current = ref.watch(
+      positionProvider.select(
+        (position) => currentLyricIndex(lines, position.value ?? Duration.zero),
+      ),
+    );
     if (current != _current) {
       _current = current;
       WidgetsBinding.instance.addPostFrameCallback((_) => _follow(current));
@@ -302,55 +316,63 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
     );
 
     return LayoutBuilder(
-      builder: (context, box) => NotificationListener<ScrollNotification>(
-        onNotification: _onScroll,
-        // Lines fade out at the top and bottom edges instead of being cut.
-        child: ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (rect) => const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Colors.transparent,
-              Colors.black,
-              Colors.black,
-              Colors.transparent,
-            ],
-            stops: [0, 0.06, 0.82, 1],
-          ).createShader(rect),
-          child: SingleChildScrollView(
-            controller: _scroll,
-            // Room below, so the last line can still come up to the top.
-            padding: EdgeInsets.only(top: 16, bottom: box.maxHeight * 0.7),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (index, line) in _lines.indexed)
-                  KeyedSubtree(
-                    key: _keys[index],
-                    child: _Line(
-                      line: line,
-                      shown: _shown(index, script),
-                      translation: _showTranslation ? line.translation : null,
-                      // Distance from the sung line; while browsing all
-                      // lines sit just behind it, readable and sharp.
-                      distance: _browsing
-                          ? (index == current ? 0 : 0.6)
-                          : (index - current).abs().toDouble(),
-                      blur: !_browsing && !noBlur,
-                      style: style,
-                      gapProgress: line.text.isEmpty && index == current
-                          ? _gapProgress(index, position)
-                          : null,
-                      onTap: () =>
-                          ref.read(audioHandlerProvider).seek(line.time),
-                      // Long-press: share this line and the next as a picture.
-                      onLongPress: line.text.isEmpty
-                          ? null
-                          : () => _lineActions(index),
-                    ),
-                  ),
+      builder: (context, box) => RepaintBoundary(
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          // Lines fade out at the top and bottom edges instead of being cut.
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (rect) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.transparent,
+                Colors.black,
+                Colors.black,
+                Colors.transparent,
               ],
+              stops: [0, 0.06, 0.82, 1],
+            ).createShader(rect),
+            child: SingleChildScrollView(
+              controller: _scroll,
+              // Room below, so the last line can still come up to the top.
+              padding: EdgeInsets.only(top: 16, bottom: box.maxHeight * 0.7),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (index, line) in _lines.indexed)
+                    KeyedSubtree(
+                      key: _keys[index],
+                      child: _Line(
+                        line: line,
+                        shown: _shown(index, script),
+                        translation: _showTranslation ? line.translation : null,
+                        // Distance from the sung line; while browsing all
+                        // lines sit just behind it, readable and sharp.
+                        distance: _browsing
+                            ? (index == current ? 0 : 0.6)
+                            : (index - current).abs().toDouble(),
+                        blur: !_browsing && !noBlur,
+                        style: style,
+                        gap: line.text.isEmpty && index == current
+                            ? _gap(index)
+                            : null,
+                        onTap: () =>
+                            ref.read(audioHandlerProvider).seek(line.time),
+                        // Long-press: share this line and the next as a picture.
+                        onLongPress: line.text.isEmpty
+                            ? null
+                            : () => _lineActions(index),
+                      ),
+                    ),
+                  // After the last line, what plays next, instead of
+                  // empty space as the song ends.
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(8, 32, 8, 0),
+                    child: _UpNext(),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -358,14 +380,13 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
     );
   }
 
-  /// How far through an instrumental break (an empty line) the song is.
-  double _gapProgress(int index, Duration position) {
+  /// When the instrumental break (an empty line) at [index] starts and
+  /// ends.
+  (Duration, Duration) _gap(int index) {
     final start = _lines[index].time;
     final end = index + 1 < _lines.length
         ? _lines[index + 1].time
         : start + const Duration(seconds: 5);
-    final length = (end - start).inMilliseconds;
-    if (length <= 0) return 1;
-    return ((position - start).inMilliseconds / length).clamp(0.0, 1.0);
+    return (start, end);
   }
 }

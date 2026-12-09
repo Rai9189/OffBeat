@@ -8,7 +8,7 @@ class _Line extends StatelessWidget {
     required this.distance,
     required this.blur,
     required this.style,
-    required this.gapProgress,
+    required this.gap,
     required this.onTap,
     this.onLongPress,
   });
@@ -24,8 +24,9 @@ class _Line extends StatelessWidget {
   final bool blur;
   final TextStyle style;
 
-  /// For the break being played: how far through it, to light the dots.
-  final double? gapProgress;
+  /// For the break being played: when it starts and ends, to light the
+  /// dots as it passes.
+  final (Duration, Duration)? gap;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
@@ -36,6 +37,21 @@ class _Line extends StatelessWidget {
     final t = (at - i).clamp(0.0, 1.0);
     return values[i] + (values[next] - values[i]) * t;
   }
+
+  /// How long switching あ / A / あA or 文A takes: the words cross-fade
+  /// and the line grows or shrinks to its new height.
+  static const _switch = Duration(milliseconds: 220);
+
+  /// [child] fading in over what it replaces, from the top left, where
+  /// the words start. [child] needs a key that changes with what it shows.
+  static Widget _fade(BuildContext context, Widget child) => AnimatedSwitcher(
+    duration: context.motion(_switch),
+    switchInCurve: Curves.easeOut,
+    switchOutCurve: Curves.easeIn,
+    layoutBuilder: (current, previous) =>
+        Stack(alignment: Alignment.topLeft, children: [...previous, ?current]),
+    child: child,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -52,45 +68,80 @@ class _Line extends StatelessWidget {
           final sigma = blur ? _at(_falloffBlur, d) : 0.0;
           final (text, sub) = shown;
           Widget content = line.text.isEmpty
-              ? _GapDots(progress: gapProgress, color: style.color!)
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      text,
-                      style: style.copyWith(
-                        color: style.color!.withValues(alpha: alpha),
-                      ),
-                    ),
-                    // The romanization, smaller, under the original.
-                    if (sub != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          sub,
+              ? (gap == null
+                    ? _GapDots(progress: null, color: style.color!)
+                    // Its own layer: the dots follow the position, and
+                    // the blurred lines around them needn't be redrawn.
+                    : RepaintBoundary(
+                        child: _PlayingGap(gap: gap!, color: style.color!),
+                      ))
+              // Switching what the line shows fades the words and eases
+              // the line to its new height, so the eye keeps its place.
+              : AnimatedSize(
+                  duration: context.motion(_switch),
+                  curve: Curves.easeInOutCubic,
+                  alignment: Alignment.topLeft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _fade(
+                        context,
+                        Text(
+                          text,
+                          key: ValueKey(text),
                           style: style.copyWith(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                            height: 1.25,
-                            color: style.color!.withValues(alpha: alpha * 0.7),
+                            color: style.color!.withValues(alpha: alpha),
                           ),
                         ),
                       ),
-                    // The translation, quieter still, so the sung words lead.
-                    if (translation case final translation?)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          translation,
-                          style: style.copyWith(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                            height: 1.3,
-                            color: style.color!.withValues(alpha: alpha * 0.6),
-                          ),
-                        ),
+                      // The romanization, smaller, under the original.
+                      _fade(
+                        context,
+                        sub == null
+                            ? const SizedBox(key: ValueKey('no-sub'), width: 0)
+                            : Padding(
+                                key: ValueKey(sub),
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  sub,
+                                  style: style.copyWith(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.25,
+                                    color: style.color!.withValues(
+                                      alpha: alpha * 0.7,
+                                    ),
+                                  ),
+                                ),
+                              ),
                       ),
-                  ],
+                      // The translation, quieter still, so the sung words
+                      // lead.
+                      _fade(
+                        context,
+                        translation == null
+                            ? const SizedBox(
+                                key: ValueKey('no-translation'),
+                                width: 0,
+                              )
+                            : Padding(
+                                key: ValueKey(translation),
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  translation!,
+                                  style: style.copyWith(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w500,
+                                    height: 1.3,
+                                    color: style.color!.withValues(
+                                      alpha: alpha * 0.6,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
                 );
           if (line.text.isEmpty) {
             content = Opacity(opacity: alpha, child: content);
@@ -114,6 +165,30 @@ class _Line extends StatelessWidget {
         },
       ),
     );
+  }
+}
+
+/// The dots of the break being played, lit as the position passes.
+class _PlayingGap extends ConsumerWidget {
+  const _PlayingGap({required this.gap, required this.color});
+
+  final (Duration, Duration) gap;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (start, end) = gap;
+    final length = (end - start).inMilliseconds;
+    // Only the third the position is in matters to the dots.
+    final progress = ref.watch(
+      positionProvider.select((position) {
+        if (length <= 0) return 1.0;
+        final at = (position.value ?? Duration.zero) - start;
+        final done = (at.inMilliseconds / length).clamp(0.0, 1.0);
+        return (done * 3).floor() / 3 + 0.001;
+      }),
+    );
+    return _GapDots(progress: progress, color: color);
   }
 }
 
@@ -235,6 +310,88 @@ class _Pill extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The song that plays next, under the lyrics' last line; a tap skips to
+/// it. Nothing when the queue ends here.
+class _UpNext extends ConsumerWidget {
+  const _UpNext();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queue = ref.watch(queueProvider).value;
+    final index = queue?.index;
+    if (queue == null || index == null || index + 1 >= queue.entries.length) {
+      return const SizedBox.shrink();
+    }
+    final song = queue.entries[index + 1].song;
+    final colors = context.colors;
+    final text = Theme.of(context).textTheme;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Material(
+          color: colors.onSurface.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(Radii.medium),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: ref.read(audioHandlerProvider).skipToNext,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  CoverArt(
+                    coverPath: song.coverPath,
+                    title: song.title,
+                    artist: song.artist,
+                    size: 48,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'UP NEXT',
+                          style: text.labelSmall?.copyWith(
+                            color: colors.onSurface.withValues(alpha: 0.6),
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          song.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          song.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodySmall?.copyWith(
+                            color: colors.onSurface.withValues(alpha: 0.7),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.skip_next_rounded,
+                    color: colors.onSurface.withValues(alpha: 0.7),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
