@@ -39,8 +39,8 @@ Future<void> choose(WidgetTester tester, String label) async {
 }
 
 void main() {
-  // No reading dictionary in tests (Kuromoji on Android, Windows' analyzer
-  // on Windows): kana-only lines still get their romaji.
+  // No reading dictionary in tests (Kuromoji on Android, MeCab on
+  // Windows): kana-only lines still get their romaji.
   setUp(
     () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(

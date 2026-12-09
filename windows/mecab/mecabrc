@@ -1,0 +1,2 @@
+; MeCab settings: the dictionary is the folder this file is in.
+dicdir = $(rcpath)

@@ -37,6 +37,10 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+# MeCab reads the kanji in Japanese lyrics (japanese.cpp); its dictionary
+# is compiled along with it.
+target_link_libraries(${BINARY_NAME} PRIVATE libmecab)
+add_dependencies(${BINARY_NAME} mecab-ipadic)
 # Windows Runtime APIs (C++/WinRT), e.g. the Japanese reading analyzer.
 target_link_libraries(${BINARY_NAME} PRIVATE "WindowsApp.lib")
 # Media Foundation, for fixing M4A files saved as .mp3 (remux.cpp).

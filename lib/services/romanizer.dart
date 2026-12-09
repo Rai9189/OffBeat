@@ -34,9 +34,10 @@ bool hasForeignScript(Iterable<String> lines) {
 /// in the Revised Romanization, Russian and Greek letter by letter. Lines
 /// already in Latin letters come back as they were.
 ///
-/// Kanji need a dictionary to be read; that runs on Android (Kuromoji,
-/// android/.../Japanese.kt). Elsewhere kanji stay as written and only the
-/// kana around them are romanized.
+/// Kanji need a dictionary to be read: Kuromoji on Android
+/// (android/.../Japanese.kt), MeCab with the same dictionary on Windows
+/// (windows/runner/japanese.cpp). Elsewhere kanji stay as written and only
+/// the kana around them are romanized.
 ///
 /// [fixes] (word as written → romaji) override the dictionary: on Android
 /// for whole words as the dictionary splits them; elsewhere the word is
@@ -81,7 +82,7 @@ typedef ReadingStore = ({
 
 /// The words of [line] with the romaji the dictionary gives each, for
 /// picking the one the song sings differently. Null without the dictionary
-/// (it runs on Android only).
+/// (Android and Windows have one).
 Future<List<({String word, String romaji})>?> romajiWords(
   String line, {
   ReadingStore? store,
@@ -97,12 +98,21 @@ Future<List<({String word, String romaji})>?> romajiWords(
 }
 
 /// Each line split into words, each with its reading in kana: Kuromoji on
-/// Android (android/.../Japanese.kt), Windows' reading analyzer on Windows
-/// (windows/runner/japanese.cpp). Null where neither is there.
+/// Android (android/.../Japanese.kt), MeCab with the same dictionary on
+/// Windows (windows/runner/japanese.cpp). Null where neither is there.
 Future<List<List<({String word, String reading})>?>?> _japaneseWords(
   List<String> lines,
   ReadingStore? store,
 ) async {
+  // On the laptop the phone's synced readings come first, so both show
+  // the same; the laptop's own dictionary reads lines the phone never read.
+  if (!Platform.isAndroid) {
+    final saved = await _savedWords(lines, store);
+    if (saved != null && saved.every((line) => line != null)) return saved;
+    final read = await _dictionaryWords(lines);
+    if (read == null) return saved;
+    return [for (final (i, line) in read.indexed) saved?[i] ?? line];
+  }
   final read = await _dictionaryWords(lines);
   if (read != null) {
     // Kept for devices without a dictionary (and to sync to them).
@@ -115,6 +125,15 @@ Future<List<List<({String word, String reading})>?>?> _japaneseWords(
     });
     return read;
   }
+  return _savedWords(lines, store);
+}
+
+/// The readings kept in [store] for [lines] (null for a line without
+/// one), or null when none of them has one.
+Future<List<List<({String word, String reading})>?>?> _savedWords(
+  List<String> lines,
+  ReadingStore? store,
+) async {
   if (store == null) return null;
   final saved = await store.get(lines);
   if (saved.isEmpty) return null;

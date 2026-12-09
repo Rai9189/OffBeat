@@ -2,10 +2,12 @@
 
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
+#include <mecab.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Globalization.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,11 +18,71 @@ using winrt::Windows::Globalization::JapanesePhoneticAnalyzer;
 
 namespace {
 
+// MeCab with the IPADIC dictionary (data\mecab-ipadic, see
+// windows/mecab/CMakeLists.txt): the dictionary Kuromoji uses on the
+// phone, so lyrics read the same on both. Loaded when first needed; null
+// when it can't be, and then Windows' own analyzer reads instead.
+mecab_t* Mecab() {
+  static mecab_t* const mecab = []() -> mecab_t* {
+    wchar_t exe[MAX_PATH];
+    const DWORD length = ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (length == 0 || length == MAX_PATH) return nullptr;
+    std::wstring folder(exe, length);
+    folder.resize(folder.find_last_of(L'\\'));
+    const std::string dictionary =
+        winrt::to_string(folder + L"\\data\\mecab-ipadic");
+    const std::string settings = dictionary + "\\mecabrc";
+    const char* args[] = {"mecab", "-r", settings.c_str(), "-d",
+                          dictionary.c_str()};
+    return mecab_new(5, const_cast<char**>(args));
+  }();
+  return mecab;
+}
+
+// The words of [line] as MeCab reads them, each followed by its reading in
+// katakana, as Japanese.kt sends them. None without MeCab.
+std::optional<EncodableList> MecabWords(const std::string& line) {
+  mecab_t* mecab = Mecab();
+  if (mecab == nullptr) return std::nullopt;
+  EncodableList out;
+  for (const mecab_node_t* node = mecab_sparse_tonode(mecab, line.c_str());
+       node != nullptr; node = node->next) {
+    if (node->stat == MECAB_BOS_NODE || node->stat == MECAB_EOS_NODE) {
+      continue;
+    }
+    const std::string written(node->surface, node->length);
+    // Part of speech, three finer kinds, conjugation, form, base form,
+    // reading, pronunciation; unknown words stop before the reading.
+    std::vector<std::string> fields;
+    const std::string feature(node->feature);
+    for (size_t at = 0;;) {
+      const size_t comma = feature.find(',', at);
+      fields.push_back(feature.substr(at, comma - at));
+      if (comma == std::string::npos) break;
+      at = comma + 1;
+    }
+    std::string reading = fields.size() > 7 ? fields[7] : "";
+    // Particles are said differently from how they're written.
+    // (UTF-8 bytes: MeCab speaks UTF-8, and u8"" isn't std::string in C++20.)
+    if (fields[0] == "\xE5\x8A\xA9\xE8\xA9\x9E") {                // 助詞
+      if (written == "\xE3\x81\xAF") reading = "\xE3\x83\xAF";       // は → ワ
+      else if (written == "\xE3\x81\xB8") reading = "\xE3\x82\xA8";  // へ → エ
+      else if (written == "\xE3\x82\x92") reading = "\xE3\x82\xAA";  // を → オ
+    }
+    // Unknown words (names, English) keep how they're written.
+    if (reading.empty() || reading == "*") reading = written;
+    out.emplace_back(written);
+    out.emplace_back(reading);
+  }
+  return out;
+}
+
 // The analyzer takes at most 100 characters at a time.
 constexpr size_t kMaxInput = 100;
 
-// The words of [line], each followed by its reading in hiragana, as
-// Japanese.kt sends them: written form, reading, written form, ...
+// The words of [line] as Windows' analyzer reads them (it needs Windows'
+// Japanese language), each followed by its reading in hiragana: written
+// form, reading, written form, ...
 EncodableList Words(const std::string& line) {
   EncodableList out;
   const std::wstring text(winrt::to_hstring(line));
@@ -64,7 +126,9 @@ void RegisterJapaneseChannel(flutter::BinaryMessenger* messenger) {
         const auto found = args->find(EncodableValue("lines"));
         if (found != args->end()) {
           for (const auto& line : std::get<EncodableList>(found->second)) {
-            lines.emplace_back(Words(std::get<std::string>(line)));
+            const auto& text = std::get<std::string>(line);
+            auto words = MecabWords(text);
+            lines.emplace_back(words ? std::move(*words) : Words(text));
           }
         }
       }
