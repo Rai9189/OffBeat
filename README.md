@@ -9,14 +9,14 @@
 ![Flutter](https://img.shields.io/badge/Flutter-161a19?style=flat-square&logo=flutter&logoColor=47d4a9)
 ![Android](https://img.shields.io/badge/Android-161a19?style=flat-square&logo=android&logoColor=47d4a9)
 ![Windows](https://img.shields.io/badge/Windows-161a19?style=flat-square&logo=windows11&logoColor=47d4a9)
-![Version](https://img.shields.io/badge/version-1.2.0-47d4a9?style=flat-square&labelColor=161a19)
+![Version](https://img.shields.io/badge/version-1.2.1-47d4a9?style=flat-square&labelColor=161a19)
 
 </div>
 
 No account, no streaming. OffBeat plays the music files that are already on
 your device: MP3, M4A, FLAC, WAV, OGG and Opus. The internet is only used
 when you ask for it: a cover search (iTunes, Google Images), lyrics
-(LRCLIB), a download on the laptop, or the karaoke model, fetched once.
+(LRCLIB), or the karaoke model, fetched once.
 
 ## Features
 
@@ -52,8 +52,7 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
 - Replay: your time listened, top songs and artists by month and year,
   shareable as a picture
 - Laptop layout (sidebar, song table, player bar) and keyboard shortcuts
-- Download songs on the laptop (yt-dlp) and sync with the phone over
-  Wi-Fi, no internet needed
+- Sync the phone and the laptop over Wi-Fi, no internet needed
 - Ringtone cutter (Android)
 - Dark, light or system theme; skins, an accent color, or one that follows
   the playing song's cover
