@@ -31,6 +31,7 @@ import '../widgets/song_list.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/sound_sheet.dart';
 import '../widgets/sync_status.dart';
+import '../widgets/volume_control.dart';
 import 'favorites_screen.dart';
 import 'home_tab.dart';
 import 'library_screen.dart';

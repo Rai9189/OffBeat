@@ -98,6 +98,11 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   final _fadeChanges = StreamController<Duration>.broadcast();
   StreamSubscription<Duration>? _fadeSubscription;
 
+  /// OffBeat's own volume (the laptop's slider), 0 to 1. The fades work
+  /// under it: the player's volume is this times the fade.
+  double _volume = 1;
+  final _volumeChanges = StreamController<double>.broadcast();
+
   /// True while [_jump] fades out by itself.
   bool _jumping = false;
 
@@ -136,6 +141,24 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   Stream<Duration> get fadeStream async* {
     yield _fade;
     yield* _fadeChanges.stream;
+  }
+
+  Stream<double> get volumeStream async* {
+    yield _volume;
+    yield* _volumeChanges.stream;
+  }
+
+  double get volume => _volume;
+
+  /// Sets OffBeat's own volume, 0 to 1, without touching the system's.
+  Future<void> setVolume(double volume) async {
+    _volume = volume.clamp(0.0, 1.0);
+    _volumeChanges.add(_volume);
+    // While a jump or crossfade runs, the fade sets the volume itself.
+    if (_jumping || _tail != null) return;
+    await _player.setVolume(
+      _volume * fadeVolume(_player.position, _player.duration, _fade),
+    );
   }
 
   Stream<PlayerRepeatMode> get repeatModeStream =>
@@ -503,7 +526,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     _fadeSubscription?.cancel();
     _fadeSubscription = null;
     if (fade == Duration.zero) {
-      _player.setVolume(1);
+      _player.setVolume(_volume);
       return;
     }
     _fadeSubscription = _player
@@ -522,7 +545,9 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
             _crossfade();
             return;
           }
-          _player.setVolume(fadeVolume(position, duration, _fade));
+          // Mid-song the volume stays put; only tell the player changes.
+          final volume = _volume * fadeVolume(position, duration, _fade);
+          if (volume != _player.volume) _player.setVolume(volume);
         });
   }
 
@@ -565,7 +590,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       if (volume <= 0.01 || tail.processingState == ProcessingState.completed) {
         _endTail(tail);
       } else {
-        tail.setVolume(volume);
+        tail.setVolume(_volume * volume);
       }
     });
   }
@@ -589,6 +614,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     await _fadeSubscription?.cancel();
     await _endTail();
     await _fadeChanges.close();
+    await _volumeChanges.close();
     await _player.dispose();
   }
 

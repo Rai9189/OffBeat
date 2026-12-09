@@ -256,6 +256,7 @@ class _PlayerBar extends ConsumerWidget {
                     icon: const Icon(Icons.queue_music_outlined),
                     onPressed: () => onPanel(_Panel.queue),
                   ),
+                  const VolumeControl(),
                   const SleepTimerButton(),
                   IconButton(
                     tooltip: 'Sound',

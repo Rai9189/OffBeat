@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import '../providers/player_provider.dart';
 import '../services/lyrics_loader.dart';
 import 'cover_art.dart';
 import 'lyrics_view.dart';
+import 'volume_control.dart';
 import 'player_controls.dart';
 import 'seek_bar.dart';
 import 'sleep_timer_button.dart';
@@ -156,6 +159,9 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
           icon: const Icon(Icons.queue_music_outlined),
           onPressed: () => showQueue(context),
         ),
+        // The laptop's volume, as the player bar is covered here: a
+        // speaker whose slider pops up under the mouse.
+        if (!Platform.isAndroid) const VolumeControl(popup: true),
       ],
     );
     final controls = [

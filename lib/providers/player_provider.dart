@@ -69,6 +69,11 @@ final fadeProvider = StreamProvider<Duration>(
   (ref) => ref.watch(audioHandlerProvider).fadeStream,
 );
 
+/// OffBeat's own volume, 0 to 1 (the laptop's slider).
+final volumeProvider = StreamProvider<double>(
+  (ref) => ref.watch(audioHandlerProvider).volumeStream,
+);
+
 final playerStateProvider = StreamProvider<PlayerState>(
   (ref) => ref.watch(audioHandlerProvider).playerStateStream,
 );

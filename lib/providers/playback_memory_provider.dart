@@ -14,6 +14,7 @@ final playbackMemoryProvider = Provider<void>((ref) {
   final songRepo = ref.watch(songRepositoryProvider);
   final subscriptions = <StreamSubscription<Object?>>[];
   Timer? timer;
+  Timer? volumeSave;
   var disposed = false;
 
   Future<void> saveNow() async {
@@ -27,6 +28,7 @@ final playbackMemoryProvider = Provider<void>((ref) {
     final speed = await settings.getSpeed();
     final pitch = await settings.getPitch();
     final fade = await settings.getFade();
+    final volume = await settings.getVolume();
     final lastPath = await settings.getLastSongPath();
     final lastPosition = await settings.getLastPosition();
     // The queue comes back as the library, so hidden songs stay out of it.
@@ -51,6 +53,7 @@ final playbackMemoryProvider = Provider<void>((ref) {
     await handler.setSpeed(speed);
     await handler.setPitch(pitch);
     handler.setFade(fade);
+    await handler.setVolume(volume);
     if (disposed) return;
 
     // From now on, save changes.
@@ -60,6 +63,16 @@ final playbackMemoryProvider = Provider<void>((ref) {
       ..add(handler.speedStream.skip(1).listen(settings.setSpeed))
       ..add(handler.pitchStream.skip(1).listen(settings.setPitch))
       ..add(handler.fadeStream.skip(1).listen(settings.setFade))
+      ..add(
+        handler.volumeStream.skip(1).listen((volume) {
+          // Saved once the slider rests, not at every step of a drag.
+          volumeSave?.cancel();
+          volumeSave = Timer(
+            const Duration(milliseconds: 400),
+            () => settings.setVolume(volume),
+          );
+        }),
+      )
       ..add(handler.currentSongStream.listen((_) => saveNow()))
       ..add(
         handler.playerStateStream
@@ -78,6 +91,7 @@ final playbackMemoryProvider = Provider<void>((ref) {
   ref.onDispose(() {
     disposed = true;
     timer?.cancel();
+    volumeSave?.cancel();
     for (final subscription in subscriptions) {
       subscription.cancel();
     }

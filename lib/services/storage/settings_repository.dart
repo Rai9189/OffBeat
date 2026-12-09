@@ -26,6 +26,7 @@ class SettingsRepository {
   static const _speed = 'speed';
   static const _pitch = 'pitch';
   static const _fadeMs = 'fadeMs';
+  static const _volume = 'volume';
   static const _soundEffects = 'soundEffects';
   static const _librarySort = 'librarySort';
   static const _reduceBlur = 'reduceBlur';
@@ -110,6 +111,12 @@ class SettingsRepository {
 
   Future<void> setFade(Duration fade) =>
       _set(_fadeMs, '${fade.inMilliseconds}');
+
+  /// OffBeat's own volume (the laptop's slider), 0 to 1.
+  Future<double> getVolume() async =>
+      double.tryParse(await _get(_volume) ?? '') ?? 1;
+
+  Future<void> setVolume(double volume) => _set(_volume, '$volume');
 
   /// Equalizer and bass boost as JSON (sound_provider.dart).
   Future<String?> getSoundEffects() => _get(_soundEffects);
