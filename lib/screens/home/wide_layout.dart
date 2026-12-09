@@ -254,14 +254,14 @@ class _PlayerBar extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   IconButton(
-                    tooltip: 'Lyrics',
+                    tooltip: 'Lyrics (C)',
                     isSelected: panel == SidePanel.lyrics,
                     icon: const Icon(Icons.lyrics_outlined),
                     selectedIcon: const Icon(Icons.lyrics_rounded),
                     onPressed: () => onPanel(SidePanel.lyrics),
                   ),
                   IconButton(
-                    tooltip: 'Queue',
+                    tooltip: 'Queue (Q)',
                     isSelected: panel == SidePanel.queue,
                     icon: const Icon(Icons.queue_music_outlined),
                     onPressed: () => onPanel(SidePanel.queue),
@@ -274,7 +274,7 @@ class _PlayerBar extends ConsumerWidget {
                     onPressed: () => showSoundSheet(context),
                   ),
                   IconButton(
-                    tooltip: 'Full player',
+                    tooltip: 'Full player (F)',
                     icon: const Icon(Icons.open_in_full_rounded),
                     onPressed: openNowPlaying,
                   ),

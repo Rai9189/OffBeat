@@ -24,6 +24,7 @@ class OffBeatApp extends ConsumerWidget {
 
     return MaterialApp(
       title: 'OffBeat',
+      navigatorKey: rootNavigatorKey,
       debugShowCheckedModeBanner: false,
       theme: theme(Brightness.light),
       darkTheme: theme(Brightness.dark),

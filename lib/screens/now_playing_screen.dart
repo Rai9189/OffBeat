@@ -20,9 +20,13 @@ class NowPlayingScreen extends StatefulWidget {
   /// [wide] is the laptop: no drag to close there, so the screen just
   /// fades and grows a touch into place, and the page below stops being
   /// drawn (a full-screen slide over a live page stuttered on a laptop).
+  /// The name its route carries, so a shortcut can tell it is on top.
+  static const routeName = 'now-playing';
+
   static Route<void> route({NowPlayingPull? pull, bool wide = false}) {
     if (wide) {
       return PageRouteBuilder<void>(
+        settings: const RouteSettings(name: routeName),
         transitionDuration: const Duration(milliseconds: 260),
         reverseTransitionDuration: const Duration(milliseconds: 200),
         pageBuilder: (_, _, _) => const NowPlayingScreen(),
@@ -43,6 +47,7 @@ class NowPlayingScreen extends StatefulWidget {
       );
     }
     return PageRouteBuilder<void>(
+      settings: const RouteSettings(name: routeName),
       // The screen below shows while Now Playing is dragged down.
       opaque: false,
       transitionDuration: pull == null

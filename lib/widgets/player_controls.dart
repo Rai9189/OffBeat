@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../models/repeat_mode.dart';
 import '../providers/player_provider.dart';
+import 'player_shortcuts.dart';
 
 /// Previous, play/pause and next buttons, with optional shuffle and repeat
 /// buttons on the sides.
@@ -29,7 +30,7 @@ class PlayerControls extends ConsumerWidget {
       children: [
         if (showModes) const _ShuffleButton(),
         IconButton(
-          tooltip: 'Previous',
+          tooltip: withShortcut('Previous', 'Shift+P'),
           iconSize: dense ? 28 : 44,
           color: context.colors.onSurface,
           icon: const Icon(Icons.skip_previous_rounded),
@@ -44,7 +45,7 @@ class PlayerControls extends ConsumerWidget {
           // laptop's player bar keeps a filled button among its others.
           child: dense
               ? IconButton.filled(
-                  tooltip: isPlaying ? 'Pause' : 'Play',
+                  tooltip: withShortcut(isPlaying ? 'Pause' : 'Play', 'K'),
                   iconSize: 28,
                   style: IconButton.styleFrom(
                     backgroundColor: context.colors.primary,
@@ -58,7 +59,7 @@ class PlayerControls extends ConsumerWidget {
                   },
                 )
               : IconButton(
-                  tooltip: isPlaying ? 'Pause' : 'Play',
+                  tooltip: withShortcut(isPlaying ? 'Pause' : 'Play', 'K'),
                   iconSize: 64,
                   color: context.colors.onSurface,
                   icon: PlayPauseIcon(isPlaying: isPlaying),
@@ -70,7 +71,7 @@ class PlayerControls extends ConsumerWidget {
         ),
         if (!showModes) const SizedBox(width: 16),
         IconButton(
-          tooltip: 'Next',
+          tooltip: withShortcut('Next', 'Shift+N'),
           iconSize: dense ? 28 : 44,
           color: context.colors.onSurface,
           icon: const Icon(Icons.skip_next_rounded),
@@ -148,7 +149,7 @@ class _ShuffleButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final enabled = ref.watch(shuffleProvider).value ?? false;
     return _ModeButton(
-      tooltip: enabled ? 'Shuffle on' : 'Shuffle off',
+      tooltip: withShortcut(enabled ? 'Shuffle on' : 'Shuffle off', 'S'),
       icon: Icons.shuffle_rounded,
       on: enabled,
       onPressed: ref.read(audioHandlerProvider).toggleShuffle,
@@ -169,7 +170,7 @@ class _RepeatButton extends ConsumerWidget {
     };
     final on = mode != PlayerRepeatMode.off;
     return _ModeButton(
-      tooltip: tooltip,
+      tooltip: withShortcut(tooltip, 'R'),
       icon: icon,
       on: on,
       onPressed: ref.read(audioHandlerProvider).cycleRepeatMode,
