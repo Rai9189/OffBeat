@@ -16,6 +16,7 @@ import '../providers/play_count_provider.dart';
 import '../providers/playback_memory_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
+import '../providers/power_provider.dart';
 import '../providers/sound_provider.dart';
 import '../services/audio_permission.dart';
 import '../services/home_widget.dart';
@@ -108,6 +109,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.watch(mediaFavoriteProvider);
     ref.watch(lyricsAheadProvider);
     ref.watch(hiddenOutOfQueueProvider);
+    ref.watch(keepAwakeProvider);
     _listenForMessages();
     // Ctrl+F jumps to the library, which then opens its search field.
     ref.listen(searchRequestProvider, (_, _) => _selectTab(_libraryTab));

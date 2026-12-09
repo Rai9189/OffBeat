@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../core/utils/lrc_parser.dart';
 import '../models/song.dart';
 import '../providers/player_provider.dart';
+import '../providers/power_provider.dart';
 import '../widgets/seek_bar.dart';
 
 /// Times lyrics by hand: the song plays, and a tap on TAP marks when the
@@ -179,8 +180,11 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
     ].join('\n');
   }
 
+  // Tapping along needs the screen: it stays on while the song plays.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => KeepScreenOn(child: _page(context));
+
+  Widget _page(BuildContext context) {
     final colors = context.colors;
     final textTheme = Theme.of(context).textTheme;
     final units = _units;

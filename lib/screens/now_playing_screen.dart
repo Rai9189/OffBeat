@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
 import '../providers/player_provider.dart';
+import '../providers/power_provider.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/now_playing_view.dart';
 
@@ -133,8 +134,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
     }
   }
 
+  // Watched, not only listened to: the laptop's screen stays on.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => KeepScreenOn(child: _page(context));
+
+  Widget _page(BuildContext context) {
     return GestureDetector(
       onVerticalDragUpdate: _onDragUpdate,
       onVerticalDragEnd: _onDragEnd,

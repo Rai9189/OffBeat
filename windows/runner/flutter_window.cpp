@@ -5,6 +5,7 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "japanese.h"
 #include "media_controls.h"
+#include "power.h"
 #include "remux.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -30,6 +31,7 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   RegisterJapaneseChannel(flutter_controller_->engine()->messenger());
   RegisterRemuxChannel(flutter_controller_->engine()->messenger());
+  RegisterPowerChannel(flutter_controller_->engine()->messenger());
   RegisterMediaControls(flutter_controller_->engine()->messenger(),
                         GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
