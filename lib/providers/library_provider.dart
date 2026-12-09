@@ -27,15 +27,38 @@ final songsProvider = Provider<AsyncValue<List<Song>>>((ref) {
   final hiddenSongs = ref.watch(hiddenSongsProvider);
   return ref
       .watch(allSongsProvider)
-      .whenData(
-        (songs) => hiddenFolders.isEmpty && hiddenSongs.isEmpty
-            ? songs
-            : [
-                for (final song in songs)
-                  if (!hiddenFolders.contains(p.dirname(song.path)) &&
-                      !hiddenSongs.contains(song.path))
-                    song,
-              ],
+      .whenData((songs) => visibleSongs(songs, hiddenSongs, hiddenFolders));
+});
+
+/// [songs] without the hidden ones and those in hidden folders.
+List<Song> visibleSongs(
+  List<Song> songs,
+  Set<String> hiddenSongs,
+  Set<String> hiddenFolders,
+) => hiddenFolders.isEmpty && hiddenSongs.isEmpty
+    ? songs
+    : [
+        for (final song in songs)
+          if (!isHiddenSong(song.path, hiddenSongs, hiddenFolders)) song,
+      ];
+
+bool isHiddenSong(
+  String path,
+  Set<String> hiddenSongs,
+  Set<String> hiddenFolders,
+) => hiddenSongs.contains(path) || hiddenFolders.contains(p.dirname(path));
+
+/// Takes songs out of the queue as soon as they are hidden (the playing
+/// one plays on), so a hidden song never comes up next. Watch it once
+/// (HomeScreen does).
+final hiddenOutOfQueueProvider = Provider<void>((ref) {
+  final hiddenSongs = ref.watch(hiddenSongsProvider);
+  final hiddenFolders = ref.watch(hiddenFoldersProvider);
+  if (hiddenSongs.isEmpty && hiddenFolders.isEmpty) return;
+  ref
+      .read(audioHandlerProvider)
+      .removeUpcomingWhere(
+        (song) => isHiddenSong(song.path, hiddenSongs, hiddenFolders),
       );
 });
 

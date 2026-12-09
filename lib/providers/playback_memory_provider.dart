@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'database_provider.dart';
+import 'library_provider.dart';
 import 'player_provider.dart';
 
 /// Remembers the last song, its position, shuffle and repeat, and restores
@@ -28,7 +29,12 @@ final playbackMemoryProvider = Provider<void>((ref) {
     final fade = await settings.getFade();
     final lastPath = await settings.getLastSongPath();
     final lastPosition = await settings.getLastPosition();
-    final songs = await songRepo.getAll();
+    // The queue comes back as the library, so hidden songs stay out of it.
+    final songs = visibleSongs(
+      await songRepo.getAll(),
+      await settings.getHiddenSongs(),
+      await settings.getHiddenFolders(),
+    );
     if (disposed) return;
 
     // Only restore when nothing was started in the meantime.

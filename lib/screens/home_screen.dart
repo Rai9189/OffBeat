@@ -98,6 +98,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.watch(windowsMediaProvider);
     ref.watch(mediaFavoriteProvider);
     ref.watch(lyricsAheadProvider);
+    ref.watch(hiddenOutOfQueueProvider);
     _listenForMessages();
     // Ctrl+F jumps to the library, which then opens its search field.
     ref.listen(searchRequestProvider, (_, _) => _selectTab(_libraryTab));

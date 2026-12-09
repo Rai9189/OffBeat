@@ -69,46 +69,53 @@ class SongEditor {
             '.offbeat-${DateTime.now().millisecondsSinceEpoch}.m4a',
           )
         : oldPath;
-    if (remux) {
-      await _toM4a(oldPath, target);
-      // The remux copies only the audio; the cover in the old file's tag
-      // goes along unless a new one was picked.
-      // ponytail: covers kept only in the M4A's own tag (no ID3 in front)
-      // are still lost; read them with the M4A reader if that shows up.
-      if (cover == null) {
-        final old = await _readCover(oldPath);
-        if (old != null) cover = CoverChange.image(old, imageMimeType(old));
-      }
-    }
-    try {
-      await _writeAll(oldPath, target, tags, cover, lrcPath);
-    } catch (_) {
-      if (remux) await File(target).delete();
-      rethrow;
-    }
-    final lyricsFile =
-        lrcPath ??
-        (!canWriteTags(target) && (tags.lyrics?.trim().isNotEmpty ?? false)
-            ? p.setExtension(oldPath, '.lrc')
-            : null);
+    // Windows: the player lets go of the file while it's rewritten.
+    final fresh = await _ref.read(audioHandlerProvider).withFileReleased(
+      oldPath,
+      () async {
+        if (remux) {
+          await _toM4a(oldPath, target);
+          // The remux copies only the audio; the cover in the old file's tag
+          // goes along unless a new one was picked.
+          // ponytail: covers kept only in the M4A's own tag (no ID3 in front)
+          // are still lost; read them with the M4A reader if that shows up.
+          if (cover == null) {
+            final old = await _readCover(oldPath);
+            if (old != null) cover = CoverChange.image(old, imageMimeType(old));
+          }
+        }
+        try {
+          await _writeAll(oldPath, target, tags, cover, lrcPath);
+        } catch (_) {
+          if (remux) await File(target).delete();
+          rethrow;
+        }
+        final lyricsFile =
+            lrcPath ??
+            (!canWriteTags(target) && (tags.lyrics?.trim().isNotEmpty ?? false)
+                ? p.setExtension(oldPath, '.lrc')
+                : null);
 
-    if (remux) {
-      await File(target).rename(newPath);
-      await File(oldPath).delete();
-    } else if (newPath != oldPath) {
-      await File(oldPath).rename(newPath);
-    }
-    if (newPath != oldPath) {
-      if (lyricsFile != null) {
-        await File(lyricsFile)
-            .rename(p.setExtension(newPath, p.extension(lyricsFile)));
-      }
-      await moveSongSettings(_ref, oldPath, newPath);
-    }
+        if (remux) {
+          await File(target).rename(newPath);
+          await File(oldPath).delete();
+        } else if (newPath != oldPath) {
+          await File(oldPath).rename(newPath);
+        }
+        if (newPath != oldPath) {
+          if (lyricsFile != null) {
+            await File(lyricsFile)
+                .rename(p.setExtension(newPath, p.extension(lyricsFile)));
+          }
+          await moveSongSettings(_ref, oldPath, newPath);
+        }
 
-    final coverDir = await coverCacheDir();
-    var fresh = await _reread(oldPath, newPath, coverDir);
-    if (cover != null) fresh = await _renameCover(fresh, song.coverPath);
+        final coverDir = await coverCacheDir();
+        var fresh = await _reread(oldPath, newPath, coverDir);
+        if (cover != null) fresh = await _renameCover(fresh, song.coverPath);
+        return fresh;
+      },
+    );
     await _ref.read(songRepositoryProvider).update(fresh, oldPath: oldPath);
     // Now Playing and the queue show the queued copy, not the library's.
     await _ref.read(audioHandlerProvider).replaceSong(oldPath, fresh);

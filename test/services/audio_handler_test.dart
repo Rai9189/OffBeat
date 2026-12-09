@@ -100,4 +100,14 @@ void main() {
     expect(startsCrossfade(const Duration(seconds: 58), null, fade), isFalse);
     expect(at(const Duration(seconds: 4), const Duration(seconds: 5)), isFalse);
   });
+
+  test('a song that fails goes to the exact song after it, 3 times at most',
+      () {
+    expect(nextAfterError(2, 6, 0), 3);
+    expect(nextAfterError(4, 6, 2), 5);
+    // The last song, too many failures in a row, or no index: stop.
+    expect(nextAfterError(5, 6, 0), isNull);
+    expect(nextAfterError(1, 6, 3), isNull);
+    expect(nextAfterError(null, 6, 0), isNull);
+  });
 }

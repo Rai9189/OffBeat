@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:math';
 
@@ -30,11 +31,21 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.sequenceStateStream.listen(_sequenceStates.add);
     // A renamed song that was playing gets its new file once it isn't.
     _player.currentIndexStream.listen((_) => _swapRenamed());
+    _player.errorStream.listen(_skipFailed);
+    _player.processingStateStream.listen((state) {
+      if (state == ProcessingState.ready) _errorSkips = 0;
+    });
   }
 
   /// Songs edited while queued, by their queue entry. What the screens show
   /// changes; the playing file isn't reloaded, so the music doesn't stop.
   final _edits = Expando<Song>();
+
+  /// Queue entries whose file was rewritten (new tags or lyrics) after the
+  /// player opened it. Playing on reads the old open file, but a seek
+  /// reopens it by name and lands at the old byte offsets in the new file,
+  /// which fails or plays noise; so a seek in such a song reloads it first.
+  final _rewritten = Expando<bool>();
 
   /// The player's sequence state, sent again after an edit so the screens
   /// show the new tags.
@@ -48,9 +59,30 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   void _broadcastQueue() =>
       queue.add([for (final s in _player.sequence) _toMediaItem(_song(s))]);
 
-  /// When a file can't be played, skip to the next one (up to 3 in a row)
-  /// instead of stopping.
-  final AudioPlayer _player = AudioPlayer(maxSkipsOnError: 3);
+  final AudioPlayer _player = AudioPlayer();
+
+  /// Files that failed in a row; reset once a song is ready to play.
+  int _errorSkips = 0;
+
+  /// When a file can't be played, goes to the song after it (up to 3 in a
+  /// row) instead of stopping. just_audio's own maxSkipsOnError goes "next
+  /// from wherever the player is now", which could already be one further
+  /// and then skipped a good song: this jumps to an exact index instead.
+  void _skipFailed(PlayerException error) {
+    final next = nextAfterError(
+      error.index ?? _player.currentIndex,
+      _player.sequence.length,
+      _errorSkips,
+    );
+    if (next == null) {
+      _player.pause();
+      return;
+    }
+    _errorSkips++;
+    scheduleMicrotask(
+      () => _player.seek(Duration.zero, index: next).catchError((_) {}),
+    );
+  }
 
   /// Shuffle reorders the queue itself (the current song keeps playing), so
   /// the queue always lists songs in the order they will play.
@@ -143,6 +175,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
     await _jump(() async {
       if (!_shuffle && _sameSongs(songs, this.songs)) {
+        if (index == _player.currentIndex) return _seekInSong(Duration.zero);
         await _player.seek(Duration.zero, index: index);
       } else {
         await loadQueue(songs, index);
@@ -192,9 +225,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> playNext(List<Song> songs) async {
     final index = _player.currentIndex;
     if (index == null) return playQueue(songs, 0);
-    await _player.insertAudioSources(index + 1, [
-      for (final song in songs) _source(song),
-    ]);
+    await _insert(index + 1, [for (final song in songs) _source(song)]);
   }
 
   /// Puts [songs] at the end of the queue.
@@ -207,7 +238,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Puts [song] back into the queue at [index], e.g. to undo a removal.
   Future<void> insertIntoQueue(int index, Song song) =>
-      _player.insertAudioSource(index, _source(song));
+      _insert(index, [_source(song)]);
 
   Future<void> moveInQueue(int from, int to) =>
       _player.moveAudioSource(from, to);
@@ -218,6 +249,61 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     final queued = songs;
     for (var i = queued.length - 1; i >= 0; i--) {
       if (paths.contains(queued[i].path)) await _player.removeAudioSourceAt(i);
+    }
+  }
+
+  /// Takes every song that matches [test] out of the queue, except the one
+  /// playing, e.g. songs that were just hidden.
+  Future<void> removeUpcomingWhere(bool Function(Song song) test) async {
+    _unshuffled = [
+      for (final song in _unshuffled)
+        if (!test(song)) song,
+    ];
+    final queued = songs;
+    for (var i = queued.length - 1; i >= 0; i--) {
+      if (i != _player.currentIndex && test(queued[i])) {
+        await _player.removeAudioSourceAt(i);
+      }
+    }
+  }
+
+  /// Runs [edit], which rewrites [path]'s file and gives the song as it is
+  /// now, with the player's hold on that file let go. Windows can't replace
+  /// or rename a file another program has open, so saving the loaded song
+  /// failed there. The player then opens the new file at the same moment,
+  /// and plays on if it was playing: a short gap instead of a failed save.
+  Future<Song> withFileReleased(
+    String path,
+    Future<Song> Function() edit,
+  ) async {
+    final index = _player.currentIndex;
+    final sequence = _player.sequence;
+    if (!Platform.isWindows ||
+        index == null ||
+        index >= sequence.length ||
+        (sequence[index].tag as Song).path != path) {
+      return edit();
+    }
+    final playing = _player.playing;
+    final position = _player.position;
+    await _player.stop();
+    var renamed = false;
+    try {
+      final song = await edit();
+      if (song.path != path) {
+        // Renamed: the entry gets the file's new name before it reopens.
+        renamed = true;
+        await _player.removeAudioSourceAt(index);
+        await _insert(index, [_source(song)]);
+      }
+      return song;
+    } finally {
+      if (playing) {
+        unawaited(_player.play());
+      } else {
+        await _player.load();
+      }
+      if (renamed) await _player.seek(position, index: index);
     }
   }
 
@@ -232,7 +318,12 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     // when it isn't playing. Tags are written to a new file renamed over
     // the old one, so the playing one stays readable.
     for (final source in sequence) {
-      if (_song(source).path == oldPath) _edits[source] = song;
+      if (_song(source).path == oldPath) {
+        _edits[source] = song;
+        // On Windows the open file was let go and opened anew (see
+        // [withFileReleased]); the rest of the queue isn't open yet.
+        if (!Platform.isWindows) _rewritten[source] = true;
+      }
     }
     await _swapRenamed();
     _sequenceStates.add(_player.sequenceState);
@@ -253,7 +344,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         continue;
       }
       await _player.removeAudioSourceAt(i);
-      await _player.insertAudioSource(i, _source(edited));
+      await _insert(i, [_source(edited)]);
     }
   }
 
@@ -288,7 +379,23 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> seek(Duration position) => _seekInSong(position);
+
+  /// Seeks in the current song, first reloading it if its file was
+  /// rewritten while it played (see [_rewritten]).
+  Future<void> _seekInSong(Duration position) async {
+    final index = _player.currentIndex;
+    final sequence = _player.sequence;
+    if (index == null ||
+        index >= sequence.length ||
+        _rewritten[sequence[index]] != true) {
+      return _player.seek(position);
+    }
+    // A fresh entry right after it, jump there, then drop the old one.
+    await _insert(index + 1, [_source(_song(sequence[index]))]);
+    await _player.seek(position, index: index + 1);
+    await _player.removeAudioSourceAt(index);
+  }
 
   /// Whether the playing song is a favorite, for the media panel's heart.
   bool _favorite = false;
@@ -328,7 +435,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> skipToPrevious() async {
     if (restartsOnPrevious(_player.position) || !_player.hasPrevious) {
-      await _jump(() => _player.seek(Duration.zero));
+      await _jump(() => _seekInSong(Duration.zero));
     } else {
       await _jump(_player.seekToPrevious);
     }
@@ -507,6 +614,21 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Changes the queue to [order] without interrupting the current song:
   /// the songs around it are removed and put back in the new order.
+  /// Puts [sources] into the queue at [index]. On Windows the player's own
+  /// insert leaves them at the end while it reports them in place (a bug in
+  /// just_audio_media_kit 2.1.0), so what showed and what played parted
+  /// ways, e.g. after shuffling: they are added at the end and moved.
+  Future<void> _insert(int index, List<AudioSource> sources) async {
+    final length = _player.sequence.length;
+    if (!Platform.isWindows || index >= length) {
+      return _player.insertAudioSources(index, sources);
+    }
+    await _player.addAudioSources(sources);
+    for (var i = 0; i < sources.length; i++) {
+      await _player.moveAudioSource(length + i, index + i);
+    }
+  }
+
   Future<void> _rearrange(List<Song> order) async {
     final index = _player.currentIndex!;
     final length = _player.sequence.length;
@@ -516,7 +638,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     }
     if (index > 0) await _player.removeAudioSourceRange(0, index);
     if (at > 0) {
-      await _player.insertAudioSources(0, [
+      await _insert(0, [
         for (final song in order.sublist(0, at)) _source(song),
       ]);
     }
@@ -653,6 +775,14 @@ bool startsCrossfade(Duration position, Duration? duration, Duration fade) =>
     duration > fade * 2 &&
     duration - position <= fade &&
     position > fade;
+
+/// The queue index to go to after the song at [failed] couldn't play, in a
+/// queue of [length] songs after [skips] failures in a row; null to stop.
+int? nextAfterError(int? failed, int length, int skips) {
+  if (failed == null || skips >= 3) return null;
+  final next = failed + 1;
+  return next < length ? next : null;
+}
 
 /// Whether pressing Previous at [position] restarts the current song.
 bool restartsOnPrevious(Duration position) =>

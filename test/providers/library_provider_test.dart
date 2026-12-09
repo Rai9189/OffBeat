@@ -29,6 +29,16 @@ class _EmptyScanner extends LibraryScanner {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('hidden songs and songs in hidden folders are left out', () {
+    final songs = [
+      for (final path in ['/a/1.mp3', '/a/2.mp3', '/b/3.mp3', '/c/4.mp3'])
+        Song.fromPath(path),
+    ];
+    final visible = visibleSongs(songs, {'/a/2.mp3'}, {'/b'});
+    expect(visible.map((s) => s.path), ['/a/1.mp3', '/c/4.mp3']);
+    expect(visibleSongs(songs, {}, {}), same(songs));
+  });
+
   test('a quiet rescan that finds nothing keeps the library', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
