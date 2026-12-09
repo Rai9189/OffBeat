@@ -9,6 +9,7 @@ import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
 import 'cover_search.dart';
+import 'mp4_flatten.dart';
 import 'tag_writer.dart';
 
 /// Downloading songs from YouTube (and other sites yt-dlp knows) on the
@@ -182,10 +183,16 @@ class Downloader {
     final ext = p.extension(audio).toLowerCase();
     var source = audio;
     if (ext == '.m4a') {
+      // YouTube's audio sometimes comes in pieces (fragmented), which
+      // Windows can't read: put together first.
+      final whole = p.join(p.dirname(audio), 'whole.m4a');
+      if (await Isolate.run(() => flattenMp4File(audio, whole))) {
+        source = whole;
+      }
       final plain = p.join(p.dirname(audio), 'plain.m4a');
       try {
         await const MethodChannel('offbeat/remux')
-            .invokeMethod<void>('toM4a', {'from': audio, 'to': plain});
+            .invokeMethod<void>('toM4a', {'from': source, 'to': plain});
         source = plain;
       } on PlatformException {
         // Not tidied: it still plays; tags may not go in.
