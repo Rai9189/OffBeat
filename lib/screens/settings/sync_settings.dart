@@ -19,16 +19,30 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
   final _pickedThere = <int>{};
   final _pickedHere = <String>{};
 
+  /// Songs ticked to bring up to date, by the other side's index.
+  final _pickedChanged = <int>{};
+
+  /// Kept for [dispose], where ref can't be used any more.
+  late final SyncSession _sync;
+
   @override
   void initState() {
     super.initState();
-    final sync = ref.read(syncProvider.notifier);
+    _sync = ref.read(syncProvider.notifier);
     final state = ref.read(syncProvider);
     if (_hosts) {
-      if (!state.hosting) sync.startHost();
+      if (!state.hosting) _sync.startHost();
     } else if (state.syncedAt == null) {
-      sync.startSearch();
+      _sync.startSearch();
     }
+  }
+
+  @override
+  void dispose() {
+    // Searching keeps Wi-Fi awake; the laptop's waiting has its own limit.
+    // After the tree settles: providers can't change while it's torn down.
+    if (!_hosts) Future.microtask(_sync.stopSearch);
+    super.dispose();
   }
 
   Future<void> _syncWith(SyncPeer peer) async {
@@ -176,7 +190,10 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
   /// The "only on one side" lists, each with ticks and its button.
   List<Widget> _songsToCopy(BuildContext context, SyncState state) {
     final peer = state.peer;
-    if (peer == null || (state.onlyThere.isEmpty && state.onlyHere.isEmpty)) {
+    if (peer == null ||
+        (state.onlyThere.isEmpty &&
+            state.onlyHere.isEmpty &&
+            state.changed.isEmpty)) {
       return [];
     }
     final sync = ref.read(syncProvider.notifier);
@@ -189,7 +206,66 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
       for (final s in state.onlyHere)
         if (_pickedHere.contains(s.path)) s,
     ];
+    final changed = [
+      for (final s in state.changed)
+        if (_pickedChanged.contains(s.theirs.index)) s,
+    ];
     return [
+      if (state.changed.isNotEmpty) ...[
+        SettingsSectionHeader(
+          'Different on each side · ${state.changed.length}',
+        ),
+        SettingsGroup(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text(
+                'Same file, but edited on one side (tags, cover or lyrics). '
+                'Tick the ones to update: the older copy is replaced by the '
+                'newer one.',
+                style: TextStyle(color: context.colors.onSurfaceVariant),
+              ),
+            ),
+            for (final song in state.changed)
+              CheckboxListTile(
+                dense: true,
+                title: Text(
+                  song.mine.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  song.theirsNewer
+                      ? 'Newer on ${peer.name} · copies here'
+                      : 'Newer here · sends to ${peer.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                value: _pickedChanged.contains(song.theirs.index),
+                onChanged: idle
+                    ? (on) => setState(
+                        () => (on ?? false)
+                            ? _pickedChanged.add(song.theirs.index)
+                            : _pickedChanged.remove(song.theirs.index),
+                      )
+                    : null,
+              ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: FilledButton.icon(
+                onPressed: idle && changed.isNotEmpty
+                    ? () {
+                        setState(_pickedChanged.clear);
+                        sync.update(changed);
+                      }
+                    : null,
+                icon: const Icon(Icons.sync_rounded),
+                label: Text('Update ${_count(changed.length)}'),
+              ),
+            ),
+          ],
+        ),
+      ],
       if (state.onlyThere.isNotEmpty) ...[
         SettingsSectionHeader(
           'Only on ${peer.name} · ${state.onlyThere.length}',
@@ -347,13 +423,19 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
         ..._songsToCopy(context, state),
         _Footnote(
           _hosts
-              ? 'Both need the same Wi-Fi. Songs from the phone go in '
+              ? 'Both need the same Wi-Fi. Sync merges playlists, '
+                    'favorites, plays, hidden songs and romaji both ways; it '
+                    'never deletes anything. Song files only move when you '
+                    'pick them on the phone. Songs from the phone go in '
                     'Music\\OffBeat.'
               : 'Open Settings › Sync with phone on the laptop, on the same '
-                    'Wi-Fi. Playlists, favorites, plays, hidden songs and romaji '
-                    'fixes are merged both ways. Songs only one side has can be '
-                    'copied over; they go in Music/OffBeat. Copies go on while '
-                    'you use the rest of OffBeat.',
+                    'Wi-Fi.\n\n'
+                    'Sync merges playlists, favorites, plays, hidden songs '
+                    'and romaji both ways; it never deletes anything.\n\n'
+                    'Song files only move when you pick them: copy songs only '
+                    'one side has (they go in Music/OffBeat), or update songs '
+                    'edited on one side. Copies go on while you use the rest '
+                    'of OffBeat.',
         ),
       ],
     );

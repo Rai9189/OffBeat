@@ -88,6 +88,35 @@ void main() {
     );
   });
 
+  test('a newer copy replaces the same song, either way', () async {
+    final offered = (await syncWith(peer(), '0482', '')).library.single;
+    expect(
+      offered.modified.difference(DateTime.now()).abs(),
+      lessThan(const Duration(minutes: 1)),
+    );
+
+    // The laptop's copy goes over the phone's older one.
+    final old = File('${phone.path}/Big In Japan.mp3')
+      ..writeAsBytesSync([1, 2, 3]);
+    await fetchSong(
+      peer(),
+      '0482',
+      offered,
+      phone.path,
+      replacing: old.path,
+    );
+    expect(old.lengthSync(), 300000);
+
+    // The phone's edited copy goes over the laptop's.
+    final edited = File('${phone.path}/edited.mp3')
+      ..writeAsBytesSync(List.generate(1000, (i) => i % 3));
+    await sendSong(peer(), '0482', edited.path, replaces: offered);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final there = File('${laptop.path}/Big In Japan.mp3');
+    expect(there.readAsBytesSync(), edited.readAsBytesSync());
+    expect(arrived.map(p.normalize), [p.normalize(there.path)]);
+  });
+
   test('a wrong code is refused and nothing is taken', () async {
     await expectLater(
       syncWith(peer(), '1111', 'phone data'),

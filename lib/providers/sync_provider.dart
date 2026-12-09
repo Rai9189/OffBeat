@@ -11,6 +11,7 @@ import '../services/sync.dart';
 import '../services/sync.dart' as sync show syncWith;
 import 'database_provider.dart';
 import 'library_provider.dart';
+import 'player_provider.dart';
 import 'restore_provider.dart';
 
 /// Where songs from the other device go: Music/OffBeat.
@@ -32,6 +33,7 @@ class SyncState {
     this.message,
     this.onlyThere = const [],
     this.onlyHere = const [],
+    this.changed = const [],
     this.progress,
   });
 
@@ -53,6 +55,10 @@ class SyncState {
   final List<RemoteSong> onlyThere;
   final List<Song> onlyHere;
 
+  /// Songs both sides have under the same file name, but different (edited
+  /// on one side). Nothing is replaced until the user picks them.
+  final List<ChangedSong> changed;
+
   /// "Copying 2 of 5 · Sign 40%" while songs move, else null.
   final String? progress;
 
@@ -68,6 +74,7 @@ class SyncState {
     String? Function()? message,
     List<RemoteSong>? onlyThere,
     List<Song>? onlyHere,
+    List<ChangedSong>? changed,
     String? Function()? progress,
   }) => SyncState(
     code: code == null ? this.code : code(),
@@ -79,7 +86,55 @@ class SyncState {
     message: message == null ? this.message : message(),
     onlyThere: onlyThere ?? this.onlyThere,
     onlyHere: onlyHere ?? this.onlyHere,
+    changed: changed ?? this.changed,
     progress: progress == null ? this.progress : progress(),
+  );
+}
+
+/// A song both sides have, but not the same file: [theirsNewer] tells
+/// which copy was changed last, and so which way an update goes.
+typedef ChangedSong = ({Song mine, RemoteSong theirs, bool theirsNewer});
+
+/// Which songs only one side has, and which both have but differ. The same
+/// song is the same file name, or the same title and artist (as a sync
+/// matches them); a song differs when the same file name has another size.
+/// [mine] holds each song's file size and last change.
+({List<RemoteSong> onlyThere, List<Song> onlyHere, List<ChangedSong> changed})
+compareLibraries(
+  List<({Song song, int size, DateTime modified})> mine,
+  List<RemoteSong> theirs,
+) {
+  String byTags(String title, String artist) =>
+      '${title.trim().toLowerCase()}\u0000${artist.trim().toLowerCase()}';
+  final myFiles = {
+    for (final m in mine) p.basename(m.song.path).toLowerCase(): m,
+  };
+  final myTags = {for (final m in mine) byTags(m.song.title, m.song.artist)};
+  final theirFiles = {for (final s in theirs) s.file.toLowerCase()};
+  final theirTags = {for (final s in theirs) byTags(s.title, s.artist)};
+  return (
+    onlyThere: [
+      for (final s in theirs)
+        if (!myFiles.containsKey(s.file.toLowerCase()) &&
+            !myTags.contains(byTags(s.title, s.artist)))
+          s,
+    ],
+    onlyHere: [
+      for (final m in mine)
+        if (!theirFiles.contains(p.basename(m.song.path).toLowerCase()) &&
+            !theirTags.contains(byTags(m.song.title, m.song.artist)))
+          m.song,
+    ],
+    changed: [
+      for (final s in theirs)
+        if (myFiles[s.file.toLowerCase()] case final m?
+            when m.size != s.size && s.size > 0)
+          (
+            mine: m.song,
+            theirs: s,
+            theirsNewer: s.modified.isAfter(m.modified),
+          ),
+    ],
   );
 }
 
@@ -88,8 +143,15 @@ final syncProvider = NotifierProvider<SyncSession, SyncState>(SyncSession.new);
 class SyncSession extends Notifier<SyncState> {
   SyncHost? _host;
   StreamSubscription<SyncPeer>? _search;
+
+  /// Ends the search, which keeps Wi-Fi awake, if nothing comes of it.
+  Timer? _searchLimit;
+
+  /// How long the phone looks for laptops before giving up.
+  static const searchLimit = Duration(minutes: 2);
   Timer? _idle;
   Timer? _rescan;
+  final _received = <String>{};
 
   /// The code that last worked, so "Sync again" doesn't ask for it.
   String? _code;
@@ -102,6 +164,7 @@ class SyncSession extends Notifier<SyncState> {
     ref.onDispose(() {
       _host?.stop();
       _search?.cancel();
+      _searchLimit?.cancel();
       _idle?.cancel();
       _rescan?.cancel();
     });
@@ -122,17 +185,32 @@ class SyncSession extends Notifier<SyncState> {
   );
 
   /// The library as shown, read fresh from the database (right after a
-  /// copy the shown list may not have caught up).
+  /// copy the shown list may not have caught up), without songs whose file
+  /// is gone (e.g. deleted in a file manager since the last scan), so the
+  /// other side offers to send them again.
   Future<List<Song>> _library() async {
-    final all = await ref.read(songRepositoryProvider).getAll();
-    final hiddenSongs = ref.read(hiddenSongsProvider);
-    final hiddenFolders = ref.read(hiddenFoldersProvider);
+    final shown = visibleSongs(
+      await ref.read(songRepositoryProvider).getAll(),
+      ref.read(hiddenSongsProvider),
+      ref.read(hiddenFoldersProvider),
+    );
+    final there = await Future.wait(shown.map((s) => File(s.path).exists()));
     return [
-      for (final song in all)
-        if (!hiddenSongs.contains(song.path) &&
-            !hiddenFolders.contains(p.dirname(song.path)))
-          song,
+      for (final (i, song) in shown.indexed)
+        if (there[i]) song,
     ];
+  }
+
+  /// After files were replaced by newer copies: reads their tags again, and
+  /// lets the player know when one of them is queued.
+  Future<void> _reread(Iterable<String> paths) async {
+    await ref.read(libraryProvider.notifier).rescan();
+    final songs = await ref.read(songRepositoryProvider).getAll();
+    final handler = ref.read(audioHandlerProvider);
+    for (final path in paths) {
+      final fresh = songs.where((s) => s.path == path).firstOrNull;
+      if (fresh != null) await handler.replaceSong(path, fresh);
+    }
   }
 
   // The laptop side.
@@ -156,12 +234,16 @@ class SyncSession extends Notifier<SyncState> {
         inbox: syncInbox,
         received: (path) {
           _say('Got ${p.basename(path)} from the phone');
-          // Once the songs stop coming, they join the library.
+          _received.add(path);
+          // Once the songs stop coming, they join the library (and
+          // replaced ones are read again).
           _rescan?.cancel();
-          _rescan = Timer(
-            const Duration(seconds: 2),
-            () => ref.read(libraryProvider.notifier).includeFolder(syncInbox),
-          );
+          _rescan = Timer(const Duration(seconds: 2), () async {
+            final paths = {..._received};
+            _received.clear();
+            await ref.read(libraryProvider.notifier).includeFolder(syncInbox);
+            await _reread(paths);
+          });
         },
         activity: _stayOn,
       );
@@ -204,7 +286,8 @@ class SyncSession extends Notifier<SyncState> {
 
   // The phone side.
 
-  /// Looks for laptops until one has synced (or [stopSearch]).
+  /// Looks for laptops until one has synced, [stopSearch], or
+  /// [searchLimit] passes.
   void startSearch() {
     if (_search != null) return;
     state = state.copyWith(searching: true, peers: const []);
@@ -212,9 +295,12 @@ class SyncSession extends Notifier<SyncState> {
       (peer) => state = state.copyWith(peers: [...state.peers, peer]),
       onError: (_) => _say("Can't search this network. Is Wi-Fi on?"),
     );
+    _searchLimit = Timer(searchLimit, stopSearch);
   }
 
   void stopSearch() {
+    _searchLimit?.cancel();
+    _searchLimit = null;
     _search?.cancel();
     _search = null;
     state = state.copyWith(searching: false);
@@ -248,29 +334,84 @@ class SyncSession extends Notifier<SyncState> {
     state = state.copyWith(busy: false);
   }
 
-  /// Which songs only one side has: the same song is the same file name,
-  /// or the same title and artist (as a sync matches them).
+  /// Fills in which songs only one side has, and which differ.
   Future<void> _compare(List<RemoteSong> theirs) async {
-    String byTags(String title, String artist) =>
-        '${title.trim().toLowerCase()}\u0000${artist.trim().toLowerCase()}';
-    final mine = await _library();
-    final myFiles = {for (final s in mine) p.basename(s.path).toLowerCase()};
-    final myTags = {for (final s in mine) byTags(s.title, s.artist)};
-    final theirFiles = {for (final s in theirs) s.file.toLowerCase()};
-    final theirTags = {for (final s in theirs) byTags(s.title, s.artist)};
+    final mine = [
+      for (final song in await _library())
+        (
+          song: song,
+          size: await File(song.path).length(),
+          modified: await File(song.path).lastModified(),
+        ),
+    ];
+    final result = compareLibraries(mine, theirs);
     state = state.copyWith(
-      onlyThere: [
-        for (final s in theirs)
-          if (!myFiles.contains(s.file.toLowerCase()) &&
-              !myTags.contains(byTags(s.title, s.artist)))
-            s,
-      ],
-      onlyHere: [
-        for (final s in mine)
-          if (!theirFiles.contains(p.basename(s.path).toLowerCase()) &&
-              !theirTags.contains(byTags(s.title, s.artist)))
-            s,
-      ],
+      onlyThere: result.onlyThere,
+      onlyHere: result.onlyHere,
+      changed: result.changed,
+    );
+  }
+
+  /// "2 skipped (Sign.mp3 is already there)": how many failed, and why the
+  /// first one did.
+  static String _skipped(int n, Object? why) =>
+      '${_count(n)} skipped'
+      '${why is SyncException ? ' (${why.message})' : ''}';
+
+  /// Brings each of [songs] up to date: the older copy is replaced by the
+  /// newer one, whichever side it is on. Then syncs again.
+  Future<void> update(List<ChangedSong> songs) async {
+    final peer = state.peer, code = _code;
+    if (peer == null || code == null || state.progress != null) return;
+    if (!await requestWriteAccess()) {
+      _say('OffBeat needs access to your files first.');
+      return;
+    }
+    var updated = 0;
+    var skipped = 0;
+    Object? why;
+    final replacedHere = <String>[];
+    for (final (i, song) in songs.indexed) {
+      void show(int done, int total) => state = state.copyWith(
+        progress: () =>
+            'Updating ${i + 1} of ${songs.length} · ${song.mine.title} '
+            '${(done * 100 / total).floor()}%',
+      );
+      try {
+        if (song.theirsNewer) {
+          await fetchSong(
+            peer,
+            code,
+            song.theirs,
+            p.dirname(song.mine.path),
+            replacing: song.mine.path,
+            progress: show,
+          );
+          replacedHere.add(song.mine.path);
+        } else {
+          await sendSong(
+            peer,
+            code,
+            song.mine.path,
+            replaces: song.theirs,
+            progress: show,
+          );
+        }
+        updated++;
+      } catch (error) {
+        skipped++;
+        why ??= error;
+      }
+    }
+    state = state.copyWith(progress: () => null);
+    if (replacedHere.isNotEmpty) await _reread(replacedHere);
+    await syncWith(peer);
+    _say(
+      [
+        'Updated ${_count(updated)}',
+        if (skipped > 0) _skipped(skipped, why),
+        ?state.message,
+      ].join(' · '),
     );
   }
 
@@ -287,6 +428,7 @@ class SyncSession extends Notifier<SyncState> {
     }
     var copied = 0;
     var skipped = 0;
+    Object? why;
     for (final (i, song) in songs.indexed) {
       try {
         await fetchSong(
@@ -301,8 +443,9 @@ class SyncSession extends Notifier<SyncState> {
           ),
         );
         copied++;
-      } catch (_) {
+      } catch (error) {
         skipped++;
+        why ??= error;
       }
     }
     state = state.copyWith(progress: () => null);
@@ -311,7 +454,7 @@ class SyncSession extends Notifier<SyncState> {
     _say(
       [
         'Copied ${_count(copied)} here',
-        if (skipped > 0) '${_count(skipped)} skipped',
+        if (skipped > 0) _skipped(skipped, why),
         ?state.message,
       ].join(' · '),
     );
@@ -324,6 +467,7 @@ class SyncSession extends Notifier<SyncState> {
     if (peer == null || code == null || state.progress != null) return;
     var sent = 0;
     var skipped = 0;
+    Object? why;
     final done = <Song>{};
     for (final (i, song) in songs.indexed) {
       try {
@@ -339,8 +483,9 @@ class SyncSession extends Notifier<SyncState> {
         );
         sent++;
         done.add(song);
-      } catch (_) {
+      } catch (error) {
         skipped++;
+        why ??= error;
       }
     }
     state = state.copyWith(
@@ -351,7 +496,7 @@ class SyncSession extends Notifier<SyncState> {
       ],
       message: () => [
         'Sent ${_count(sent)} to ${peer.name}',
-        if (skipped > 0) '${_count(skipped)} skipped',
+        if (skipped > 0) _skipped(skipped, why),
       ].join(' · '),
     );
   }

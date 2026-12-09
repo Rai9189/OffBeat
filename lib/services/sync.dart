@@ -27,6 +27,7 @@ typedef RemoteSong = ({
   String title,
   String artist,
   int size,
+  DateTime modified,
 });
 
 /// A song this device offers: its file and what it's called.
@@ -167,6 +168,24 @@ class SyncHost {
           final file = File(_offered[index].path);
           conn.write({'size': await file.length()});
           await socket.addStream(file.openRead());
+        // The phone sends a newer copy of one of the offered songs.
+        case {'replace': final int index, 'size': final int size}:
+          if (index < 0 || index >= _offered.length) {
+            conn.write({'error': 'That song is gone'});
+            return;
+          }
+          try {
+            final saved = await conn.receiveOver(_offered[index].path, size);
+            conn.write({'ok': true});
+            _received?.call(saved);
+          } on FileSystemException {
+            // Windows won't replace a file that is open, e.g. playing.
+            conn.write({
+              'error':
+                  "${_baseName(_offered[index].path)} is in use there; "
+                  'stop it and try again',
+            });
+          }
         // The phone sends a song.
         case {'put': final String name, 'size': final int size}:
           final inbox = _inbox;
@@ -175,7 +194,11 @@ class SyncHost {
             return;
           }
           final saved = await conn.receiveFile(inbox, name, size);
-          conn.write(saved == null ? {'error': 'Already there'} : {'ok': true});
+          conn.write(
+            saved == null
+                ? {'error': '$name is already there, under that name'}
+                : {'ok': true},
+          );
           if (saved != null) _received?.call(saved);
         default:
           _offered = await _library();
@@ -189,6 +212,7 @@ class SyncHost {
                   'title': song.title,
                   'artist': song.artist,
                   'size': await _sizeOf(song.path),
+                  'modified': await _modifiedOf(song.path),
                 },
             ],
           });
@@ -280,6 +304,9 @@ Future<({String data, List<RemoteSong> library})> syncWith(
           title: item['title'] as String,
           artist: item['artist'] as String,
           size: item['size'] as int,
+          modified: DateTime.fromMillisecondsSinceEpoch(
+            item['modified'] as int? ?? 0,
+          ),
         ),
     ],
   );
@@ -287,35 +314,50 @@ Future<({String data, List<RemoteSong> library})> syncWith(
 
 /// Copies [song] from [peer] into [folder]; returns where it was saved.
 /// Throws a [SyncException] when a file of that name is already there.
+/// With [replacing], the copy goes over that file instead (a newer
+/// version of the same song).
 Future<String> fetchSong(
   SyncPeer peer,
   String code,
   RemoteSong song,
   String folder, {
+  String? replacing,
   void Function(int done, int total)? progress,
 }) => _talk(peer, (conn) async {
   conn.write({'code': code, 'get': song.index});
   final reply = await conn.readMessage();
+  final size = reply['size'] as int;
+  if (replacing != null) {
+    return conn.receiveOver(replacing, size, progress: progress);
+  }
   final saved = await conn.receiveFile(
     folder,
     song.file,
-    reply['size'] as int,
+    size,
     progress: progress,
   );
-  if (saved == null) throw SyncException('${song.file} is already there');
+  if (saved == null) {
+    throw SyncException('${song.file} is already there, under that name');
+  }
   return saved;
 });
 
-/// Sends the song at [path] to [peer], which saves it in its inbox.
+/// Sends the song at [path] to [peer], which saves it in its inbox, or
+/// over its offered song [replaces] (a newer version of the same song).
 Future<void> sendSong(
   SyncPeer peer,
   String code,
   String path, {
+  RemoteSong? replaces,
   void Function(int done, int total)? progress,
 }) => _talk(peer, (conn) async {
   final file = File(path);
   final size = await file.length();
-  conn.write({'code': code, 'put': _baseName(path), 'size': size});
+  conn.write({
+    'code': code,
+    if (replaces != null) 'replace': replaces.index else 'put': _baseName(path),
+    'size': size,
+  });
   var done = 0;
   await conn.socket.addStream(
     file.openRead().map((chunk) {
@@ -387,6 +429,14 @@ Future<List<InternetAddress>> _probeAddresses() async {
 
 String _baseName(String path) => path.split(RegExp(r'[\\/]')).last;
 
+Future<int> _modifiedOf(String path) async {
+  try {
+    return (await File(path).lastModified()).millisecondsSinceEpoch;
+  } on FileSystemException {
+    return 0;
+  }
+}
+
 Future<int> _sizeOf(String path) async {
   try {
     return await File(path).length();
@@ -452,6 +502,16 @@ class _Connection {
       return null;
     }
     await Directory(folder).create(recursive: true);
+    return receiveOver(target.path, size, progress: progress);
+  }
+
+  /// Saves the next [size] bytes at [path], over the file there if any.
+  Future<String> receiveOver(
+    String path,
+    int size, {
+    void Function(int done, int total)? progress,
+  }) async {
+    final target = File(path);
     final part = File('${target.path}.part');
     final sink = part.openWrite();
     var done = 0;
