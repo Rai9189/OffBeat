@@ -191,7 +191,7 @@ class AboutScreen extends StatelessWidget {
           style: textTheme.headlineSmall,
         ),
         Text(
-          'Version $appVersion',
+          'Version $appVersionLabel',
           textAlign: TextAlign.center,
           style: TextStyle(color: muted),
         ),
@@ -217,7 +217,7 @@ class AboutScreen extends StatelessWidget {
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: 'OffBeat',
-                applicationVersion: appVersion,
+                applicationVersion: appVersionLabel,
               ),
             ),
           ],

@@ -127,7 +127,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 selected: shown(AboutScreen),
                 icon: Icons.info_rounded,
                 title: 'About OffBeat',
-                value: 'Version $appVersion',
+                value: 'Version $appVersionLabel',
                 onTap: () => open(const AboutScreen()),
               ),
             ],
