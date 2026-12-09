@@ -15,6 +15,7 @@ class SettingsRepository {
   static const _hiddenFolders = 'hiddenFolders';
   static const _hiddenSongs = 'hiddenSongs';
   static const _romajiHintOff = 'romajiHintOff';
+  static const _editAfterDownload = 'editAfterDownload';
   static const _lastSongPath = 'lastSongPath';
   static const _lastPositionMs = 'lastPositionMs';
   static const _shuffle = 'shuffle';
@@ -223,6 +224,13 @@ class SettingsRepository {
       _db.settings,
     )..where((s) => s.key.equals('$_romajiFixes$from'))).go();
   }
+
+  /// Open Edit song when a download finishes (laptop).
+  Future<bool> getEditAfterDownload() async =>
+      await _get(_editAfterDownload) == 'true';
+
+  Future<void> setEditAfterDownload(bool enabled) =>
+      _set(_editAfterDownload, '$enabled');
 
   /// Solid bars and menus instead of frosted glass, for slower phones.
   Future<bool> getReduceBlur() async => await _get(_reduceBlur) == 'true';

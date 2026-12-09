@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +9,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../core/layout.dart';
 import '../core/theme.dart';
 import '../models/playlist.dart';
+import '../providers/download_provider.dart';
 import '../providers/layout_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/play_count_provider.dart';
@@ -34,6 +37,8 @@ import '../widgets/song_tile.dart';
 import '../widgets/sound_sheet.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/volume_control.dart';
+import 'download_screen.dart';
+import 'edit_song_screen.dart';
 import 'favorites_screen.dart';
 import 'home_tab.dart';
 import 'library_screen.dart';
@@ -106,6 +111,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _listenForMessages();
     // Ctrl+F jumps to the library, which then opens its search field.
     ref.listen(searchRequestProvider, (_, _) => _selectTab(_libraryTab));
+    // A finished download to edit (Download & edit, or the setting): opens
+    // where pages open on the laptop.
+    ref.listen(downloadToEditProvider, (_, song) {
+      if (song == null) return;
+      ref.read(downloadToEditProvider.notifier).set(null);
+      _content.currentState?.push(EditSongScreen.route(song));
+    });
 
     // On a phone the tabs also follow a swipe, except while songs are
     // being selected (a stray swipe would lose the selection).
@@ -403,6 +415,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             PlaylistDetailScreen.route(id),
                           );
                         },
+                        onOpenDownload: () =>
+                            _content.currentState?.push(DownloadScreen.route()),
                       ),
                     ),
                     const VerticalDivider(width: 1),

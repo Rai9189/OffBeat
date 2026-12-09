@@ -9,6 +9,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../core/app_info.dart';
 import '../core/layout.dart';
 import '../core/theme.dart';
+import '../providers/download_provider.dart';
 import '../providers/sync_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';

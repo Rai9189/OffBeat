@@ -8,12 +8,16 @@ class _Sidebar extends ConsumerWidget {
     required this.selected,
     required this.onSelect,
     required this.onOpenPlaylist,
+    required this.onOpenDownload,
   });
 
   final bool extended;
   final int selected;
   final ValueChanged<int> onSelect;
   final ValueChanged<int> onOpenPlaylist;
+
+  /// Opens the Download page (Windows only: yt-dlp runs there).
+  final VoidCallback onOpenDownload;
 
   static const _tabs = _HomeScreenState._tabs;
 
@@ -30,6 +34,13 @@ class _Sidebar extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: logo,
         ),
+        trailing: Platform.isWindows
+            ? IconButton(
+                tooltip: 'Download',
+                icon: const Icon(Icons.download_rounded),
+                onPressed: onOpenDownload,
+              )
+            : null,
         destinations: [
           for (final tab in _tabs)
             NavigationRailDestination(
@@ -87,6 +98,15 @@ class _Sidebar extends ConsumerWidget {
                   title: Text(tab.label),
                   onTap: () => onSelect(index),
                 ),
+              ),
+            if (Platform.isWindows)
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(Radii.medium),
+                ),
+                leading: const Icon(Icons.download_rounded),
+                title: const Text('Download'),
+                onTap: onOpenDownload,
               ),
             // Always there, so the column is never just empty space: the
             // playlists, and a way to start one.

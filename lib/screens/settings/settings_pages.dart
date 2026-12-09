@@ -70,6 +70,22 @@ class LibrarySettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
+        // Downloading runs on the laptop only.
+        if (Platform.isWindows)
+          SettingsGroup(
+            children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.edit_note_rounded),
+                title: const Text('Edit after downloading'),
+                subtitle: const Text(
+                  'Open Edit song when a download finishes, to fix its '
+                  'title, artist or cover',
+                ),
+                value: ref.watch(editAfterDownloadProvider),
+                onChanged: ref.read(editAfterDownloadProvider.notifier).set,
+              ),
+            ],
+          ),
       ],
     );
   }
