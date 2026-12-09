@@ -52,20 +52,28 @@ class _DownloadScreenState extends ConsumerState<DownloadScreen> {
   @override
   Widget build(BuildContext context) {
     final status = ref.watch(downloadProvider.select((s) => s.status));
+    // Not wider than a long link needs: on a big monitor a box running
+    // across the whole screen is hard to take in.
     final search = Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: TextField(
-        controller: _query,
-        autofocus: true,
-        textInputAction: TextInputAction.search,
-        onSubmitted: (_) => _go(),
-        decoration: InputDecoration(
-          hintText: 'Paste a link, or search YouTube',
-          prefixIcon: const Icon(Icons.search_rounded),
-          suffixIcon: IconButton(
-            tooltip: 'Go',
-            icon: const Icon(Icons.arrow_forward_rounded),
-            onPressed: _go,
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: TextField(
+            controller: _query,
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _go(),
+            decoration: InputDecoration(
+              hintText: 'Paste a link, or search YouTube',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: IconButton(
+                tooltip: 'Go',
+                icon: const Icon(Icons.arrow_forward_rounded),
+                onPressed: _go,
+              ),
+            ),
           ),
         ),
       ),

@@ -29,6 +29,7 @@ import '../widgets/dialogs.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/loading.dart';
 import '../widgets/lyrics_search_sheet.dart';
+import '../widgets/song_page.dart';
 import 'crop_cover_screen.dart';
 import 'add_translation_screen.dart';
 import 'sync_lyrics_screen.dart';
@@ -819,18 +820,17 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   /// Lyrics get a page of their own, with room to read and type.
   void _openLyrics() => Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (context) => Scaffold(
-        appBar: AppBar(
-          title: const Text('Lyrics'),
-          actions: [
-            TextButton.icon(
-              onPressed: _searchLyrics,
-              icon: const Icon(Icons.manage_search_rounded),
-              label: const Text('Search'),
-            ),
-            const SizedBox(width: 8),
-          ],
-        ),
+      builder: (context) => SongPage(
+        title: 'Lyrics',
+        song: _song,
+        actions: [
+          TextButton.icon(
+            onPressed: _searchLyrics,
+            icon: const Icon(Icons.manage_search_rounded),
+            label: const Text('Search'),
+          ),
+          const SizedBox(width: 8),
+        ],
         // Keeps the buttons above Android's back/home bar.
         body: SafeArea(
           top: false,
@@ -939,7 +939,7 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
 
   Future<void> _addTranslation() async {
     final lyrics = await Navigator.of(context)
-        .push(AddTranslationScreen.route(_lyrics.text));
+        .push(AddTranslationScreen.route(_lyrics.text, song: _song));
     if (lyrics == null) return;
     _alternating = parseLrc(lyrics).isEmpty;
     _lyrics.text = lyrics;

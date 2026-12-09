@@ -163,7 +163,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 /// The settings top bar, with a thin progress line while scanning.
 PreferredSizeWidget settingsAppBar(String title, {required bool busy}) =>
     AppBar(
-      title: Text(title),
+      // Lined up with the settings column, which is centred on a big monitor.
+      title: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: settingsMaxWidth),
+          child: SizedBox(width: double.infinity, child: Text(title)),
+        ),
+      ),
       backgroundColor: Colors.transparent,
       flexibleSpace: const Glass(),
       bottom: busy

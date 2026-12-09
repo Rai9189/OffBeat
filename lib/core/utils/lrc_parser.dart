@@ -179,7 +179,7 @@ void _eachLrcRow(
 
 /// The lyric lines a translation pairs with, verse by verse. Synced lyrics
 /// are one verse: LRC doesn't mark where verses end.
-List<List<String>> _toTranslate(String lyrics) {
+List<List<String>> versesToTranslate(String lyrics) {
   if (parseLrc(lyrics).isEmpty) return lyricVerses(lyrics);
   final lines = <String>[];
   _eachLrcRow(lyrics, line: (_, _, words) => lines.add(words));
@@ -198,7 +198,7 @@ List<({String label, int lines, int translated})> translationFit(
   String lyrics,
   String translation,
 ) {
-  final ours = _toTranslate(lyrics);
+  final ours = versesToTranslate(lyrics);
   final theirs = _translationVerses(lyrics, translation);
   return [
     for (var i = 0; i < max(ours.length, theirs.length); i++)
@@ -263,7 +263,7 @@ List<String>? lyricTranslations(String lyrics) {
 /// number of lines, or a line left untranslated.
 String? withTranslations(String lyrics, List<String> translations) {
   if (translations.any((t) => t.isEmpty)) return null;
-  final verses = _toTranslate(lyrics);
+  final verses = versesToTranslate(lyrics);
   if (verses.fold(0, (n, v) => n + v.length) != translations.length) {
     return null;
   }

@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/layout.dart';
 import '../core/theme.dart';
 import '../providers/player_provider.dart';
 import '../providers/power_provider.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/now_playing_view.dart';
+import '../widgets/song_actions.dart';
 
 /// Full-screen player, opened from the mini player. It slides up from the
 /// bottom and goes back down the same way: with the ⌄ button, Back, or by
@@ -159,14 +161,37 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
             centerTitle: true,
             actions: const [NowPlayingActions()],
           ),
-          body: const Stack(
-            children: [
-              Positioned.fill(child: _CoverBackdrop()),
-              SafeArea(child: NowPlayingView()),
-            ],
+          body: const _RightClickMenu(
+            child: Stack(
+              children: [
+                Positioned.fill(child: _CoverBackdrop()),
+                SafeArea(child: NowPlayingView()),
+              ],
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A right click anywhere on the page opens the song's menu at the pointer,
+/// the same menu as ⋮ in the corner, as songs in the lists do. Laptop only.
+class _RightClickMenu extends ConsumerWidget {
+  const _RightClickMenu({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onSecondaryTapUp: (details) {
+        final song = ref.read(currentSongProvider).value;
+        if (song == null || !context.isWideLayout) return;
+        showSongActions(context, ref, song, at: details.globalPosition);
+      },
+      child: child,
     );
   }
 }

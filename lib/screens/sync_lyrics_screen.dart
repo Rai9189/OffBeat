@@ -10,6 +10,7 @@ import '../models/song.dart';
 import '../providers/player_provider.dart';
 import '../providers/power_provider.dart';
 import '../widgets/seek_bar.dart';
+import '../widgets/song_page.dart';
 
 /// Times lyrics by hand: the song plays, and a tap on TAP marks when the
 /// next line starts. Returns the lyrics as LRC, or null when left.
@@ -197,19 +198,18 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
         Duration.zero;
     final handler = ref.read(audioHandlerProvider);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Sync lyrics'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilledButton(
-              onPressed: done ? () => Navigator.of(context).pop(_lrc()) : null,
-              child: const Text('Done'),
-            ),
+    return SongPage(
+      title: 'Sync lyrics',
+      song: widget.song,
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: FilledButton(
+            onPressed: done ? () => Navigator.of(context).pop(_lrc()) : null,
+            child: const Text('Done'),
           ),
-        ],
-      ),
+        ),
+      ],
       body: units.isEmpty
           ? Center(
               child: Padding(

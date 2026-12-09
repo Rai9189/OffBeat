@@ -69,12 +69,13 @@ class _CategoryRow extends StatelessWidget {
 
 /// Rows that belong together, on one rounded card.
 /// Settings read as one column, at most this wide on a laptop (lined up
-/// under the page title), so a value on the right stays close to its name.
-const settingsMaxWidth = 720.0;
+/// under the page title). Wide enough to fill the settings pane on a laptop;
+/// on a big monitor the column sits in the middle of the pane, so the room
+/// left over is shared out on both sides instead of piling up on the right.
+const settingsMaxWidth = 960.0;
 
-/// [child] kept within [settingsMaxWidth] (plus its side margins).
+/// [child] kept within [settingsMaxWidth] (plus its side margins), centred.
 Widget settingsColumn(Widget child) => Align(
-  alignment: AlignmentDirectional.centerStart,
   child: ConstrainedBox(
     constraints: const BoxConstraints(maxWidth: settingsMaxWidth + 32),
     child: child,
