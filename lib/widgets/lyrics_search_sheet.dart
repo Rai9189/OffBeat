@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../core/utils/lrc_parser.dart';
+import 'dialogs.dart';
 import 'empty_state.dart';
 import 'glass.dart';
 import 'loading.dart';
@@ -12,26 +14,62 @@ import '../screens/google_lyrics_screen.dart';
 import '../services/audio_permission.dart';
 import '../services/lyrics_search.dart';
 
-/// Searches lyrics online and returns the picked text, or null.
+/// Searches lyrics online and returns the picked text, or null. With
+/// [original], only lyrics in the song's own script (not romaji) show, as
+/// when replacing romaji with the original lyrics; it can be switched.
 Future<String?> showLyricsSearch(
   BuildContext context,
   String query, {
   Duration? songDuration,
+  bool original = false,
 }) => showGlassSheet<String>(
   context: context,
   builder: (_) => SizedBox(
     height: MediaQuery.sizeOf(context).height * 0.85,
-    child: _LyricsSearch(initialQuery: query, songDuration: songDuration),
+    child: _LyricsSearch(
+      initialQuery: query,
+      songDuration: songDuration,
+      original: original,
+    ),
   ),
 );
 
+/// [picked] lyrics to replace [old] with, keeping the translation [old]
+/// has when it fits line for line. When it doesn't, asks first; null when
+/// left. [droppedTranslation]: the translation didn't come along.
+Future<({String text, bool droppedTranslation})?> replaceLyrics(
+  BuildContext context, {
+  required String old,
+  required String picked,
+}) async {
+  final translations = lyricTranslations(old);
+  if (translations == null) return (text: picked, droppedTranslation: false);
+  final carried = withTranslations(picked, translations);
+  if (carried != null) return (text: carried, droppedTranslation: false);
+  final replace = await showConfirmDialog(
+    context,
+    title: "Translation won't fit",
+    message:
+        'These lyrics have a different number of lines, so your translation '
+        "can't move over. You can add it again with Add translation.",
+    confirmLabel: 'Replace anyway',
+  );
+  return replace ? (text: picked, droppedTranslation: true) : null;
+}
+
 class _LyricsSearch extends StatefulWidget {
-  const _LyricsSearch({required this.initialQuery, this.songDuration});
+  const _LyricsSearch({
+    required this.initialQuery,
+    this.songDuration,
+    this.original = false,
+  });
 
   final String initialQuery;
 
   /// Results within a few seconds of it are marked as a match.
   final Duration? songDuration;
+
+  final bool original;
 
   @override
   State<_LyricsSearch> createState() => _LyricsSearchState();
@@ -40,6 +78,9 @@ class _LyricsSearch extends StatefulWidget {
 class _LyricsSearchState extends State<_LyricsSearch> {
   late final _query = TextEditingController(text: widget.initialQuery);
   late Future<List<LyricsResult>> _results = searchLyrics(widget.initialQuery);
+
+  /// Only lyrics in the song's own script, for replacing romaji.
+  late bool _original = widget.original;
 
   @override
   void dispose() {
@@ -75,6 +116,19 @@ class _LyricsSearchState extends State<_LyricsSearch> {
     return Column(
       children: [
         SheetSearchField(controller: _query, onSearch: _search),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FilterChip(
+              label: const Text('Original script'),
+              tooltip:
+                  'Only lyrics in Japanese, Korean, ... letters, not romaji',
+              selected: _original,
+              onSelected: (on) => setState(() => _original = on),
+            ),
+          ),
+        ),
         Expanded(
           child: FutureBuilder(
             future: _results,
@@ -96,11 +150,15 @@ class _LyricsSearchState extends State<_LyricsSearch> {
                   ),
                 );
               }
-              final results = snapshot.data!;
+              final results = _original
+                  ? originalScriptResults(snapshot.data!, widget.songDuration)
+                  : snapshot.data!;
               if (results.isEmpty) {
-                return const EmptyState(
+                return EmptyState(
                   icon: Icons.lyrics_outlined,
-                  title: 'No lyrics found',
+                  title: _original
+                      ? 'No original lyrics found'
+                      : 'No lyrics found',
                   hint: 'Try other words, or look on Google.',
                 );
               }
@@ -120,9 +178,17 @@ class _LyricsSearchState extends State<_LyricsSearch> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    // In the song's own script, its first line shows which
+                    // version it is.
                     subtitle: Text(
-                      details,
-                      maxLines: 1,
+                      [
+                        details,
+                        if (_original)
+                          ?stripLrc(result.lyrics)
+                              .where((l) => l.isNotEmpty)
+                              .firstOrNull,
+                      ].join('\n'),
+                      maxLines: _original ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     trailing: Column(

@@ -125,6 +125,32 @@ class SongEditor {
     return fresh;
   }
 
+  /// Replaces only the lyrics of [song], where they are kept: [lrcPath]
+  /// when they came from an .lrc file, else inside the song file. The other
+  /// tags stay as they are (as Edit song shows them).
+  Future<Song> saveLyrics(Song song, String lyrics, {String? lrcPath}) async {
+    final path = song.path;
+    final tags = await Isolate.run(() => readTags(path));
+    return save(
+      song,
+      SongTags(
+        title: tags.title ?? song.title,
+        version: tags.version,
+        artist:
+            tags.artist ??
+            (song.artist == Song.unknownArtist ? null : song.artist),
+        album: tags.album ?? song.album,
+        albumArtist: tags.albumArtist,
+        genre: tags.genre,
+        year: tags.year,
+        track: tags.track,
+        disc: tags.disc,
+        lyrics: lyrics,
+      ),
+      lrcPath: lrcPath,
+    );
+  }
+
   /// Deletes the files of [songs] from the device and removes them from the
   /// library, playlists and queue. Returns how many could not be deleted.
   Future<int> delete(List<Song> songs) async {

@@ -87,13 +87,23 @@ final hiddenSongsProvider = NotifierProvider<HiddenPaths, Set<String>>(
   ),
 );
 
+/// Songs whose "These lyrics look like romaji" hint was closed (LyricsView).
+final romajiHintOffProvider = NotifierProvider<HiddenPaths, Set<String>>(
+  () => HiddenPaths(
+    (settings) => settings.getRomajiHintOff(),
+    (settings, paths) => settings.setRomajiHintOff(paths),
+  ),
+);
+
 /// Moves what's kept by file path outside the songs table (hidden flag,
-/// romaji fixes) from [from] to [to], after a rename or move.
+/// romaji fixes and hint) from [from] to [to], after a rename or move.
 Future<void> moveSongSettings(Ref ref, String from, String to) async {
-  if (ref.read(hiddenSongsProvider).contains(from)) {
-    final hidden = ref.read(hiddenSongsProvider.notifier);
-    await hidden.show([from]);
-    await hidden.hide([to]);
+  for (final provider in [hiddenSongsProvider, romajiHintOffProvider]) {
+    if (ref.read(provider).contains(from)) {
+      final paths = ref.read(provider.notifier);
+      await paths.show([from]);
+      await paths.hide([to]);
+    }
   }
   await ref.read(settingsRepositoryProvider).moveRomajiFixes(from, to);
   ref

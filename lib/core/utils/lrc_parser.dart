@@ -239,3 +239,39 @@ String addTranslation(String lyrics, String translation) {
   );
   return out.join('\n');
 }
+
+/// The translation of each line of [lyrics], in order, for moving it onto
+/// other lyrics of the same song ([withTranslations]); '' for a line
+/// without one. Null when nothing is translated. Synced lyrics only: plain
+/// ones don't mark which lines are the translation.
+List<String>? lyricTranslations(String lyrics) {
+  final rows = <String, String?>{};
+  _eachLrcRow(
+    lyrics,
+    line: (_, tags, _) => rows[tags] = null,
+    old: (raw) {
+      final match = _timedRow.firstMatch(raw.trim())!;
+      rows[match[1]!] ??= match[2]!.trim();
+    },
+  );
+  if (rows.values.every((t) => t == null)) return null;
+  return [for (final t in rows.values) t ?? ''];
+}
+
+/// [lyrics] with [translations] (from [lyricTranslations]) under their
+/// lines, one each, in order. Null when they don't line up: a different
+/// number of lines, or a line left untranslated.
+String? withTranslations(String lyrics, List<String> translations) {
+  if (translations.any((t) => t.isEmpty)) return null;
+  final verses = _toTranslate(lyrics);
+  if (verses.fold(0, (n, v) => n + v.length) != translations.length) {
+    return null;
+  }
+  // Grouped like the lyrics' verses, as addTranslation pairs them.
+  var at = 0;
+  final translation = [
+    for (final verse in verses)
+      translations.sublist(at, at += verse.length).join('\n'),
+  ].join('\n\n');
+  return addTranslation(lyrics, translation);
+}

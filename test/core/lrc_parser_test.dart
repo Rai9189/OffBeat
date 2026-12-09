@@ -116,4 +116,41 @@ void main() {
       'Plain',
     ]);
   });
+
+  group('moving a translation to other lyrics', () {
+    const romaji =
+        '[00:10.00]negai tsuzukeru nara\n[00:10.00]if you keep wishing\n'
+        '[00:14.00]nan demo dekiru sa\n[00:14.00]you can do anything';
+
+    test('lyricTranslations reads them in order', () {
+      expect(lyricTranslations(romaji), [
+        'if you keep wishing',
+        'you can do anything',
+      ]);
+      expect(lyricTranslations('[00:01.00]a\n[00:02.00]b'), isNull);
+    });
+
+    test('they go under synced lyrics with as many lines', () {
+      expect(
+        withTranslations('[00:10.50]願い続けるなら\n[00:14.20]何でも出来るさ', [
+          'if you keep wishing',
+          'you can do anything',
+        ]),
+        '[00:10.50]願い続けるなら\n[00:10.50]if you keep wishing\n'
+        '[00:14.20]何でも出来るさ\n[00:14.20]you can do anything',
+      );
+    });
+
+    test('and under plain lyrics, verse by verse', () {
+      expect(
+        withTranslations('一\n二\n\n三', ['one', 'two', 'three']),
+        '一\none\n二\ntwo\n\n三\nthree',
+      );
+    });
+
+    test("not when the lines don't line up", () {
+      expect(withTranslations('[00:01.00]一', ['one', 'two']), isNull);
+      expect(withTranslations('[00:01.00]一\n[00:02.00]二', ['one', '']), isNull);
+    });
+  });
 }

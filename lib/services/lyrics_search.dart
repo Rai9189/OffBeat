@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../core/utils/lrc_parser.dart';
 import 'cover_search.dart';
+import 'romanizer.dart';
 
 /// Lyrics found online for one song.
 typedef LyricsResult = ({
@@ -53,3 +55,26 @@ List<LyricsResult> parseLrclibResults(String json) => [
 
 String? _text(Object? value) =>
     value is String && value.trim().isNotEmpty ? value.trim() : null;
+
+/// Only [results] written in the song's own script (Japanese, Korean, ...)
+/// rather than in Latin letters, the closest to [songDuration] first, then
+/// synced before plain: for replacing romaji with the original lyrics.
+List<LyricsResult> originalScriptResults(
+  List<LyricsResult> results,
+  Duration? songDuration,
+) {
+  int off(LyricsResult r) => songDuration == null || r.duration == null
+      ? 1 << 30
+      : (songDuration - r.duration!).abs().inSeconds;
+  return [
+    for (final result in results)
+      if (hasForeignScript(stripLrc(result.lyrics))) result,
+  ]..sort((a, b) {
+    // Within a few seconds counts as the same length.
+    int length(LyricsResult r) => off(r) <= 3 ? 0 : off(r);
+    final byLength = length(a).compareTo(length(b));
+    if (byLength != 0) return byLength;
+    if (a.synced != b.synced) return a.synced ? -1 : 1;
+    return off(a).compareTo(off(b));
+  });
+}

@@ -28,4 +28,27 @@ void main() {
     expect(results[1].synced, isFalse);
     expect(results[1].album, isNull);
   });
+
+  test('original lyrics: only the own script, closest length first', () {
+    LyricsResult result(
+      String title,
+      String lyrics,
+      int seconds,
+      bool synced,
+    ) => (
+      title: title,
+      artist: 'Ricky',
+      album: null,
+      duration: Duration(seconds: seconds),
+      lyrics: lyrics,
+      synced: synced,
+    );
+    final results = originalScriptResults([
+      result('Romaji', 'negai tsuzukeru nara', 268, true),
+      result('TV size', '願い続けるなら', 90, true),
+      result('Plain', '願い続けるなら', 267, false),
+      result('Synced', '[00:10.00]願い続けるなら', 270, true),
+    ], const Duration(seconds: 268));
+    expect([for (final r in results) r.title], ['Synced', 'Plain', 'TV size']);
+  });
 }

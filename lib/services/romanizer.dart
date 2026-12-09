@@ -30,6 +30,27 @@ bool hasForeignScript(Iterable<String> lines) {
   return worded.isNotEmpty && foreign.length * 5 >= worded.length;
 }
 
+/// One word of Hepburn romaji: syllables like ka, shi, tsu, kyo, a lone n,
+/// and a doubled consonant before its syllable (kitto, issho, matcha).
+final _romajiWord = RegExp(
+  r'^(?:(?:[kgsztdnhbpmyrwfjc]?y|sh|ch|ts|[kgsztdnhbpmyrwfj])?'
+  r"[aiueoāīūēō]+|n'?|([kgsztdbpmcf])(?=\1|ch))+$",
+);
+
+/// Whether [lines] look like Japanese written in Latin letters (romaji)
+/// rather than English: nearly every word is made of romaji syllables.
+/// English has too many words like "the", "and" or "love" that aren't.
+bool looksLikeRomaji(Iterable<String> lines) {
+  final words = [
+    for (final line in lines)
+      for (final word in line.toLowerCase().split(RegExp(r"[^a-zāīūēō']+")))
+        if (word.replaceAll("'", '').isNotEmpty) word.replaceAll("'", ''),
+  ];
+  if (words.length < 20 || hasForeignScript(lines)) return false;
+  final romaji = words.where(_romajiWord.hasMatch).length;
+  return romaji >= words.length * 0.9;
+}
+
 /// Lyrics in Latin letters: Japanese as romaji, Chinese as pinyin, Korean
 /// in the Revised Romanization, Russian and Greek letter by letter. Lines
 /// already in Latin letters come back as they were.

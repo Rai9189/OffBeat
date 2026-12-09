@@ -19,6 +19,7 @@ import '../providers/song_editor_provider.dart';
 import '../services/audio_permission.dart';
 import '../services/cover_search.dart';
 import '../services/lyrics_loader.dart';
+import '../services/romanizer.dart';
 import '../services/tag_writer.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/cover_backdrop.dart';
@@ -257,12 +258,18 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   /// Finds lyrics online (LRCLIB, or Google in the app).
   Future<void> _searchLyrics() async {
     final query = searchQuery(_artist.text, _title.text);
-    final lyrics = await showLyricsSearch(
+    final old = _lyrics.text;
+    final picked = await showLyricsSearch(
       context,
       query,
       songDuration: _song.duration,
+      // Romaji lyrics: look for them in the song's own script.
+      original: looksLikeRomaji(stripLrc(old)),
     );
-    if (lyrics != null) _lyrics.text = lyrics;
+    if (picked == null || !mounted) return;
+    // A translation already added comes along when it fits.
+    final change = await replaceLyrics(context, old: old, picked: picked);
+    if (change != null) _lyrics.text = change.text;
   }
 
   Future<void> _save() async {

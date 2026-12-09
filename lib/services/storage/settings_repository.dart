@@ -14,6 +14,7 @@ class SettingsRepository {
   static const _musicFolders = 'musicFolders';
   static const _hiddenFolders = 'hiddenFolders';
   static const _hiddenSongs = 'hiddenSongs';
+  static const _romajiHintOff = 'romajiHintOff';
   static const _lastSongPath = 'lastSongPath';
   static const _lastPositionMs = 'lastPositionMs';
   static const _shuffle = 'shuffle';
@@ -61,6 +62,16 @@ class SettingsRepository {
 
   Future<void> setHiddenSongs(Set<String> paths) =>
       _set(_hiddenSongs, jsonEncode(paths.toList()));
+
+  /// Songs whose "These lyrics look like romaji" hint was closed.
+  Future<Set<String>> getRomajiHintOff() async {
+    final raw = await _get(_romajiHintOff);
+    if (raw == null) return const {};
+    return (jsonDecode(raw) as List).cast<String>().toSet();
+  }
+
+  Future<void> setRomajiHintOff(Set<String> paths) =>
+      _set(_romajiHintOff, jsonEncode(paths.toList()));
 
   Future<String?> getLastSongPath() => _get(_lastSongPath);
 

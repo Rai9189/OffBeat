@@ -75,6 +75,37 @@ void main() {
     await db.close();
   });
 
+  testWidgets('romaji lyrics offer the original until closed', (tester) async {
+    const romaji = [
+      'Negai tsuzukeru nara nan demo dekiru sa',
+      'Tatakai no kazu dake sono chikara te ni ireru',
+      'Nando datte tachiagare',
+      'Asai nemuri sameta you ni kizuku',
+    ];
+    final lrc = [for (final (i, line) in romaji.indexed) '[00:0$i.00]$line']
+        .join(String.fromCharCode(10));
+    final db = await pumpLyrics(tester, lrc, songPath: 'C:/Music/Kakusei.mp3');
+    expect(find.text('Find original'), findsOneWidget);
+
+    await tester.tap(find.byTooltip("Don't show for this song"));
+    await tester.pumpAndSettle();
+    expect(find.text('Find original'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+  });
+
+  testWidgets('English lyrics get no romaji hint', (tester) async {
+    final lrc = [
+      for (var i = 0; i < 6; i++)
+        '[00:0$i.00]And every light was fading on the road back home',
+    ].join(String.fromCharCode(10));
+    final db = await pumpLyrics(tester, lrc, songPath: 'C:/Music/Song.mp3');
+    expect(find.text('Find original'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+  });
+
   testWidgets('a translation shows under its line until 文A hides it', (
     tester,
   ) async {
