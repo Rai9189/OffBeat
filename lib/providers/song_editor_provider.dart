@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/utils/friendly_error.dart';
 import '../models/song.dart';
 import '../services/audio_permission.dart';
 import '../services/cover_search.dart';
@@ -15,11 +16,14 @@ import 'library_provider.dart';
 import 'player_provider.dart';
 
 /// Thrown when the user didn't allow OffBeat to change files.
-class WriteAccessDenied implements Exception {
+class WriteAccessDenied implements Exception, UserFacingError {
   const WriteAccessDenied();
 
   @override
-  String toString() => 'Allow "All files access" for OffBeat to change files';
+  String get message => 'Allow "All files access" for OffBeat to change files.';
+
+  @override
+  String toString() => message;
 }
 
 final songEditorProvider = Provider(SongEditor.new);

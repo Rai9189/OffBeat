@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:image/image.dart' as img;
 
 import '../core/theme.dart';
+import '../core/utils/friendly_error.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/loading.dart';
 import '../widgets/toast.dart';
@@ -66,8 +67,9 @@ class _CropCoverScreenState extends State<CropCoverScreen> {
       // Without this the button stayed off and the screen was stuck.
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(toast("Couldn't save the cover: $error"));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(toast(failureMessage("Couldn't save the cover.", error)));
     }
   }
 

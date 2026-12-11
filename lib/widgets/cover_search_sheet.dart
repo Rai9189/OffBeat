@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../core/utils/friendly_error.dart';
 import 'empty_state.dart';
 import 'glass.dart';
 import 'loading.dart';
@@ -55,8 +56,9 @@ class _CoverSearchState extends State<_CoverSearch> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _downloading = null);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(toast("Couldn't download the cover: $error"));
+      ScaffoldMessenger.of(context).showSnackBar(
+        toast(failureMessage("Couldn't download the cover.", error)),
+      );
     }
   }
 

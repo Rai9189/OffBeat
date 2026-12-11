@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/utils/friendly_error.dart';
 import '../models/song.dart';
 import '../services/audio_permission.dart';
 import '../services/playlist_transfer.dart';
@@ -328,8 +329,13 @@ class SyncSession extends Notifier<SyncState> {
       );
     } on SyncException catch (error) {
       _say(error.message);
+    } on SocketException {
+      _say(
+        "Couldn't reach the other device. Make sure both are on the same "
+        'Wi-Fi.',
+      );
     } catch (error) {
-      _say('Sync failed: $error');
+      _say(failureMessage("Couldn't sync.", error));
     }
     state = state.copyWith(busy: false);
   }

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/utils/friendly_error.dart';
 import '../models/song.dart';
 import '../services/downloader.dart';
 import 'database_provider.dart';
@@ -237,7 +238,11 @@ class Downloads extends Notifier<DownloadState> {
           }
         } catch (error) {
           // Stopped with remove(): it's gone already.
-          _update(job.id, (j) => j.copyWith(error: '$error'));
+          _update(
+            job.id,
+            (j) =>
+                j.copyWith(error: failureMessage("Couldn't download.", error)),
+          );
         } finally {
           _running = null;
           _runningId = null;

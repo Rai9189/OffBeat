@@ -4,9 +4,12 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
+
+import '../core/utils/friendly_error.dart';
 
 import 'cover_search.dart';
 import 'mp4_flatten.dart';
@@ -62,7 +65,7 @@ class Downloader {
       final unzip = await Process.run('tar', ['-xf', zip, '-C', toolsDir]);
       await File(zip).delete();
       if (unzip.exitCode != 0 || !await File(deno).exists()) {
-        throw const DownloadException("Couldn't unpack deno.");
+        throw const DownloadException("The download tools couldn't be set up.");
       }
     }
     final stamp = File(_updated);
@@ -102,6 +105,7 @@ class Downloader {
       stderrEncoding: utf8,
     );
     if (result.exitCode != 0) {
+      debugPrint('yt-dlp search: ${result.stderr}');
       throw DownloadException(errorOf(result.stderr as String));
     }
     return rankResults(parseSearch(result.stdout as String));
@@ -160,11 +164,12 @@ class Downloader {
       await err;
       final code = await process.exitCode;
       if (code != 0 || info == null) {
+        debugPrint('yt-dlp download: $errors');
         throw DownloadException(errorOf(errors.toString()));
       }
       final audio = temp.listSync().whereType<File>().firstOrNull;
       if (audio == null) {
-        throw const DownloadException('yt-dlp saved no audio.');
+        throw const DownloadException('No audio was found at this link.');
       }
       return await _finish(audio.path, info!, folder);
     } finally {
@@ -234,9 +239,10 @@ class Downloader {
 }
 
 /// Something went wrong downloading; [message] is shown as it is.
-class DownloadException implements Exception {
+class DownloadException implements Exception, UserFacingError {
   const DownloadException(this.message);
 
+  @override
   final String message;
 
   @override
@@ -331,17 +337,46 @@ double? parsePercent(String line) {
   return (double.parse(match[1]!) / 100).clamp(0.0, 1.0);
 }
 
-/// yt-dlp's last "ERROR:" line, without the prefix, or a general message.
+/// Why yt-dlp failed, from its "ERROR:" lines, in words for the user.
+/// Its own text is often technical (`<urlopen error …>` and the like),
+/// so only known cases get their own sentence.
 String errorOf(String stderr) {
-  final lines = const LineSplitter()
+  final error = const LineSplitter()
       .convert(stderr)
-      .where((l) => l.startsWith('ERROR:'));
-  if (lines.isEmpty) {
-    return "Couldn't download. Check the link and your internet.";
+      .where((l) => l.startsWith('ERROR:'))
+      .join('\n')
+      .toLowerCase();
+  bool has(List<String> words) => words.any(error.contains);
+
+  if (has([
+    'getaddrinfo',
+    'urlopen error',
+    'transporterror',
+    'timed out',
+    'connection',
+    'network is unreachable',
+    'name resolution',
+  ])) {
+    return offlineReason;
   }
-  return lines.last
-      .replaceFirst('ERROR: ', '')
-      .replaceFirst(RegExp(r'^\[[^\]]+\] [\w-]+: '), '');
+  if (has([
+    'sign in to confirm your age',
+    'age-restricted',
+    'age restricted',
+  ])) {
+    return "This video is age-restricted, so it can't be downloaded.";
+  }
+  if (has(['private video', 'video unavailable', 'not available', 'removed'])) {
+    return "This video isn't available.";
+  }
+  if (has(['unsupported url', 'is not a valid url'])) {
+    return "This link isn't supported. Paste a YouTube, YouTube Music or "
+        'SoundCloud link.';
+  }
+  if (has(['http error 403', 'http error 429', 'sign in to confirm'])) {
+    return 'YouTube refused the download. Try again later.';
+  }
+  return 'Check the link and your internet, then try again.';
 }
 
 /// Title, artist and album for a downloaded video: the song's own details

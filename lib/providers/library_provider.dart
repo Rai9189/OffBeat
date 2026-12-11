@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/utils/friendly_error.dart';
 import '../core/utils/song_filter.dart';
 import '../models/song.dart';
 import '../services/audio_permission.dart';
@@ -445,7 +446,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
     } catch (error) {
       state = state.copyWith(
         isScanning: false,
-        message: quiet ? null : 'Scan failed: $error',
+        message: quiet
+            ? null
+            : failureMessage("Couldn't scan the music folders.", error),
       );
     }
   }

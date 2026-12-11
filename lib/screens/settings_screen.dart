@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../core/app_info.dart';
 import '../core/layout.dart';
 import '../core/theme.dart';
+import '../core/utils/friendly_error.dart';
 import '../providers/download_provider.dart';
 import '../providers/sync_provider.dart';
 import '../providers/karaoke_provider.dart';

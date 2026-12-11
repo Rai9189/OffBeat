@@ -47,7 +47,15 @@ class _AppearanceSettingsScreenState
     try {
       await job();
     } catch (error) {
-      messenger.showSnackBar(toast("Couldn't use this photo: $error"));
+      messenger.showSnackBar(
+        toast(
+          failureMessage(
+            "Couldn't use this photo.",
+            error,
+            otherwise: 'Pick a JPEG or PNG picture.',
+          ),
+        ),
+      );
     } finally {
       if (mounted) {
         setState(() {

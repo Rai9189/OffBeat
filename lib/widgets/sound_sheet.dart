@@ -1,10 +1,10 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import '../core/utils/friendly_error.dart';
 import '../providers/karaoke_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/sound_provider.dart';
@@ -59,7 +59,11 @@ class SoundSettings extends ConsumerWidget {
         ? switch (info) {
             AsyncData(value: final eq?) => _Equalizer(eq: eq),
             AsyncError(:final error) => Text(
-              "Couldn't start the sound effects: $error",
+              failureMessage(
+                "Couldn't start the sound effects.",
+                error,
+                otherwise: 'Play a song, then open this again.',
+              ),
             ),
             AsyncData() => const Text(
               'Play a song to change the equalizer and bass.',
@@ -330,10 +334,7 @@ class _Equalizer extends ConsumerWidget {
         change().catchError((Object error) {
           if (!context.mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            toast(
-              "Couldn't change the sound: "
-              '${error is PlatformException ? error.message : error}',
-            ),
+            toast(failureMessage("Couldn't change the sound.", error)),
           );
         });
 

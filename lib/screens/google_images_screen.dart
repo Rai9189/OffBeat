@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/theme.dart';
+import '../core/utils/friendly_error.dart';
 import '../widgets/dialogs.dart';
 import '../services/cover_search.dart';
 import '../widgets/toast.dart';
@@ -94,8 +95,9 @@ class _GoogleImagesScreenState extends State<GoogleImagesScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _downloading = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(toast("Couldn't download this picture: $error"));
+      ScaffoldMessenger.of(context).showSnackBar(
+        toast(failureMessage("Couldn't download this picture.", error)),
+      );
     }
   }
 

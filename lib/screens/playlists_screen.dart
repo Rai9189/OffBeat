@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
+import '../core/utils/friendly_error.dart';
 import '../models/playlist.dart';
 import '../providers/database_provider.dart';
 import '../providers/restore_provider.dart';
@@ -122,7 +123,7 @@ Future<void> exportPlaylists(
       _show(messenger, everything ? 'Backup saved' : 'Playlists exported');
     }
   } catch (error) {
-    _show(messenger, 'Export failed: $error');
+    _show(messenger, failureMessage("Couldn't save the file.", error));
   }
 }
 
@@ -143,7 +144,7 @@ Future<void> importPlaylists(BuildContext context, WidgetRef ref) async {
   } on FormatException catch (error) {
     _show(messenger, error.message);
   } catch (error) {
-    _show(messenger, 'Restore failed: $error');
+    _show(messenger, failureMessage("Couldn't restore.", error));
   }
 }
 

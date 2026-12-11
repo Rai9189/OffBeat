@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/theme.dart';
+import '../core/utils/friendly_error.dart';
 import '../models/song.dart';
 import '../services/share_image.dart';
 import 'cover_art.dart';
@@ -90,7 +91,7 @@ class _LyricShareSheetState extends State<_LyricShareSheet> {
       if (!mounted) return;
       setState(() => _sharing = false);
       ScaffoldMessenger.of(context)
-          .showSnackBar(toast("Couldn't share: $error"));
+          .showSnackBar(toast(failureMessage("Couldn't share.", error)));
     }
   }
 

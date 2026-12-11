@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/utils/friendly_error.dart';
 import '../models/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/song_editor_provider.dart';
@@ -95,7 +96,7 @@ class _LibraryCheckState extends ConsumerState<LibraryCheckScreen> {
       setState(() => _working.remove(check.path));
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(toast("Couldn't fix it: $error"));
+        ..showSnackBar(toast(failureMessage("Couldn't fix it.", error)));
     }
   }
 

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../core/utils/friendly_error.dart';
+
 /// Syncing two OffBeat apps on the same Wi-Fi, without internet.
 ///
 /// The laptop hosts: it answers "who's there?" broadcasts on [syncPort] and
@@ -34,9 +36,10 @@ typedef RemoteSong = ({
 typedef LocalSong = ({String path, String title, String artist});
 
 /// Something went wrong while syncing; [message] is for the user.
-class SyncException implements Exception {
+class SyncException implements Exception, UserFacingError {
   const SyncException(this.message);
 
+  @override
   final String message;
 
   @override

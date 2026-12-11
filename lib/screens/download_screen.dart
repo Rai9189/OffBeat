@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/theme.dart';
 import '../core/utils/format_duration.dart';
+import '../core/utils/friendly_error.dart';
 import '../models/song.dart';
 import '../providers/download_provider.dart';
 import '../providers/player_provider.dart';
@@ -162,7 +163,7 @@ class _DownloadScreenState extends ConsumerState<DownloadScreen> {
             child: EmptyState(
               icon: Icons.wifi_off_outlined,
               title: "Couldn't search",
-              hint: '${snapshot.error}',
+              hint: errorReason(snapshot.error!) ?? 'Try again.',
               action: FilledButton.tonal(
                 onPressed: _go,
                 child: const Text('Try again'),

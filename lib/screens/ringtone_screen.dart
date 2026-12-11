@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/theme.dart';
 import '../core/utils/format_duration.dart';
+import '../core/utils/friendly_error.dart';
 import '../models/song.dart';
 import '../providers/player_provider.dart';
 import '../services/ringtone.dart';
@@ -74,7 +75,7 @@ class _RingtoneScreenState extends ConsumerState<RingtoneScreen> {
         toast(
           e.code == 'denied'
               ? 'Allow "Modify system settings" to change the sound'
-              : "Couldn't save the sound: ${e.message}",
+              : failureMessage("Couldn't save the sound.", e),
         ),
       );
     } finally {

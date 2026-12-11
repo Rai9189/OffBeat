@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offbeat/core/utils/friendly_error.dart';
 import 'package:offbeat/services/downloader.dart';
 
 void main() {
@@ -55,12 +56,49 @@ void main() {
     expect(parsePercent('[youtube] Extracting URL'), isNull);
   });
 
-  test("yt-dlp's error is shown without its prefix", () {
+  test("yt-dlp's errors read as words for the user", () {
+    // What yt-dlp says with the Wi-Fi off.
+    expect(
+      errorOf(
+        'ERROR: [youtube] abc123: Unable to download API page: <urlopen '
+        'error [Errno 11001] getaddrinfo failed> (caused by '
+        "TransportError('<urlopen error [Errno 11001] getaddrinfo "
+        "failed>'))",
+      ),
+      offlineReason,
+    );
     expect(
       errorOf('WARNING: x\nERROR: [youtube] abc123: Video unavailable'),
-      'Video unavailable',
+      "This video isn't available.",
     );
-    expect(errorOf(''), contains("Couldn't download"));
+    expect(
+      errorOf(
+        'ERROR: [youtube] abc: Private video. Sign in if you\'ve been '
+        'granted access to this video',
+      ),
+      "This video isn't available.",
+    );
+    expect(
+      errorOf('ERROR: [youtube] abc: Sign in to confirm your age.'),
+      contains('age-restricted'),
+    );
+    expect(
+      errorOf("ERROR: Unsupported URL: https://example.com/"),
+      contains("isn't supported"),
+    );
+    expect(
+      errorOf(
+        'ERROR: unable to download video data: HTTP Error 403: '
+        'Forbidden',
+      ),
+      contains('refused'),
+    );
+    // Unknown, or nothing said: never the raw text.
+    expect(
+      errorOf('ERROR: [generic] weird internal KeyError: x'),
+      startsWith('Check the link'),
+    );
+    expect(errorOf(''), startsWith('Check the link'));
   });
 
   group('tags', () {
