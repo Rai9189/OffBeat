@@ -7,9 +7,11 @@ import '../core/utils/format_duration.dart';
 import '../core/utils/friendly_error.dart';
 import '../models/song.dart';
 import '../providers/download_provider.dart';
+import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../services/audio_permission.dart';
 import '../services/downloader.dart';
+import '../widgets/cover_art.dart';
 import '../widgets/empty_state.dart';
 import 'edit_song_screen.dart';
 
@@ -54,11 +56,11 @@ class _DownloadScreenState extends ConsumerState<DownloadScreen> {
   Widget build(BuildContext context) {
     final status = ref.watch(downloadProvider.select((s) => s.status));
     // Not wider than a long link needs: on a big monitor a box running
-    // across the whole screen is hard to take in.
+    // across the whole screen is hard to take in. In the middle, over the
+    // results and "Find a song".
     final search = Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
+      child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
           child: TextField(
@@ -186,7 +188,13 @@ class _DownloadScreenState extends ConsumerState<DownloadScreen> {
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
           sliver: SliverList.builder(
             itemCount: videos.length,
-            itemBuilder: (context, index) => _Result(video: videos[index]),
+            // Under the search box: as wide, and in the middle too.
+            itemBuilder: (context, index) => Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 916),
+                child: _Result(video: videos[index]),
+              ),
+            ),
           ),
         );
       },
@@ -395,6 +403,15 @@ class _JobTile extends ConsumerWidget {
     final file = job.file;
     final quiet = textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant);
 
+    final saved = file == null
+        ? null
+        : ref.watch(
+            allSongsProvider.select(
+              (songs) => songs.value
+                  ?.where((song) => p.equals(song.path, file))
+                  .firstOrNull,
+            ),
+          );
     Future<void> withSong(void Function(Song song) use) async {
       final song = await downloads.songAt(file!);
       if (song != null) use(song);
@@ -435,7 +452,17 @@ class _JobTile extends ConsumerWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Thumbnail(url: job.thumbnail, width: 72),
+          // Once saved it's a song of the library: its own cover, as
+          // everywhere else.
+          if (saved != null)
+            CoverArt(
+              coverPath: saved.coverPath,
+              title: saved.title,
+              artist: saved.artist,
+              size: 56,
+            )
+          else
+            _Thumbnail(url: job.thumbnail, width: 72),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

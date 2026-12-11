@@ -408,46 +408,54 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
               ],
               stops: [0, 0.06, 0.82, 1],
             ).createShader(rect),
-            child: SingleChildScrollView(
-              controller: _scroll,
-              // Some room below: the last lines stop mid-panel with Up next
-              // under them, instead of rising over half a panel of nothing.
-              padding: EdgeInsets.only(top: 16, bottom: box.maxHeight * 0.3),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (index, line) in _lines.indexed)
-                    KeyedSubtree(
-                      key: _keys[index],
-                      child: _Line(
-                        line: line,
-                        shown: _shown(index, script),
-                        translation: _showTranslation ? line.translation : null,
-                        // Distance from the sung line; while browsing all
-                        // lines sit just behind it, readable and sharp.
-                        distance: _browsing
-                            ? (index == current ? 0 : 0.6)
-                            : (index - current).abs().toDouble(),
-                        blur: !_browsing && !noBlur,
-                        style: style,
-                        gap: line.text.isEmpty && index == current
-                            ? _gap(index)
-                            : null,
-                        onTap: () =>
-                            ref.read(audioHandlerProvider).seek(line.time),
-                        // Long-press: share this line and the next as a picture.
-                        onLongPress: line.text.isEmpty
-                            ? null
-                            : () => _lineActions(index),
+            // No scrollbar: the lines move along with the song, and a bar
+            // beside them only looks like a stray line.
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(scrollbars: false),
+              child: SingleChildScrollView(
+                controller: _scroll,
+                // Some room below: the last lines stop mid-panel with Up next
+                // under them, instead of rising over half a panel of nothing.
+                padding: EdgeInsets.only(top: 16, bottom: box.maxHeight * 0.3),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (index, line) in _lines.indexed)
+                      KeyedSubtree(
+                        key: _keys[index],
+                        child: _Line(
+                          line: line,
+                          shown: _shown(index, script),
+                          translation: _showTranslation
+                              ? line.translation
+                              : null,
+                          // Distance from the sung line; while browsing all
+                          // lines sit just behind it, readable and sharp.
+                          distance: _browsing
+                              ? (index == current ? 0 : 0.6)
+                              : (index - current).abs().toDouble(),
+                          blur: !_browsing && !noBlur,
+                          style: style,
+                          gap: line.text.isEmpty && index == current
+                              ? _gap(index)
+                              : null,
+                          onTap: () =>
+                              ref.read(audioHandlerProvider).seek(line.time),
+                          // Long-press: share this line and the next as a picture.
+                          onLongPress: line.text.isEmpty
+                              ? null
+                              : () => _lineActions(index),
+                        ),
                       ),
+                    // After the last line, what plays next, instead of
+                    // empty space as the song ends.
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(8, 32, 8, 0),
+                      child: _UpNext(),
                     ),
-                  // After the last line, what plays next, instead of
-                  // empty space as the song ends.
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(8, 32, 8, 0),
-                    child: _UpNext(),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

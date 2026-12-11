@@ -1030,44 +1030,102 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     _lyrics.text = lyrics;
   }
 
-  /// The file name to edit, and what the file is.
+  /// The file name to edit, and what the file is. On the laptop it sits in
+  /// the middle on the song's cover, in panels like Edit song's, with the
+  /// extension right after the name.
   void _openFile(_Loaded loaded) => Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (context) => Scaffold(
-        appBar: AppBar(title: const Text('File')),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            TextField(
-              controller: _fileName,
-              inputFormatters: [
-                // Characters a file name can't contain.
-                FilteringTextInputFormatter.deny(RegExp(r'[\\/:*?"<>|]')),
-              ],
-              decoration: InputDecoration(
-                labelText: 'File name',
-                suffixText: p.extension(_song.path),
+      builder: (context) {
+        final wide = context.isWideLayout;
+        final extension = p.extension(_song.path);
+        final nameField = TextField(
+          controller: _fileName,
+          inputFormatters: [
+            // Characters a file name can't contain.
+            FilteringTextInputFormatter.deny(RegExp(r'[\\/:*?"<>|]')),
+          ],
+          decoration: wide
+              ? InputDecoration(
+                  suffixText: extension,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                )
+              : InputDecoration(labelText: 'File name', suffixText: extension),
+        );
+        final details = [
+          _detail('Location', p.dirname(_song.path)),
+          _detail(
+            'Size',
+            '${(loaded.size / (1024 * 1024)).toStringAsFixed(1)} MB',
+          ),
+          if (_song.duration case final duration?)
+            _detail('Duration', formatDuration(duration)),
+          if (loaded.bitrate case final bitrate?)
+            _detail('Bitrate', '${(bitrate / 1000).round()} kbps'),
+          if (loaded.sampleRate case final rate?)
+            _detail('Sample rate', '${(rate / 1000).toStringAsFixed(1)} kHz'),
+          _detail('Format', extension.substring(1).toUpperCase()),
+        ];
+        return SongPage(
+          title: 'File',
+          song: _song,
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: wide
+                    ? [
+                        SettingsGroup(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 110,
+                                    child: Text(
+                                      'File name',
+                                      style: TextStyle(
+                                        color: context.colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Semantics(
+                                      label: 'File name',
+                                      child: nameField,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        SettingsGroup(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                              child: Column(children: details),
+                            ),
+                          ],
+                        ),
+                      ]
+                    : [nameField, const SizedBox(height: 16), ...details],
               ),
             ),
-            const SizedBox(height: 16),
-            _detail('Location', p.dirname(_song.path)),
-            _detail(
-              'Size',
-              '${(loaded.size / (1024 * 1024)).toStringAsFixed(1)} MB',
-            ),
-            if (_song.duration case final duration?)
-              _detail('Duration', formatDuration(duration)),
-            if (loaded.bitrate case final bitrate?)
-              _detail('Bitrate', '${(bitrate / 1000).round()} kbps'),
-            if (loaded.sampleRate case final rate?)
-              _detail('Sample rate', '${(rate / 1000).toStringAsFixed(1)} kHz'),
-            _detail(
-              'Format',
-              p.extension(_song.path).substring(1).toUpperCase(),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     ),
   );
 
