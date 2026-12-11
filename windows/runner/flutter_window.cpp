@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "clipboard.h"
 #include "decode.h"
 #include "japanese.h"
 #include "media_controls.h"
@@ -34,6 +35,7 @@ bool FlutterWindow::OnCreate() {
   RegisterJapaneseChannel(flutter_controller_->engine()->messenger());
   RegisterRemuxChannel(flutter_controller_->engine()->messenger());
   RegisterPowerChannel(flutter_controller_->engine()->messenger());
+  RegisterClipboardChannel(flutter_controller_->engine()->messenger());
   RegisterDecodeChannel(flutter_controller_->engine()->messenger(),
                         GetHandle());
   RegisterSeparateChannel(flutter_controller_->engine()->messenger(),
