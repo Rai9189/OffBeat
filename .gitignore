@@ -49,3 +49,7 @@ app.*.map.json
 
 # graphify knowledge graph output
 graphify-out/
+
+# Notes stay on this PC: only the README goes to GitHub
+/*.md
+!/README.md
