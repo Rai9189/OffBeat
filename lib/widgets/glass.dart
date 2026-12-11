@@ -1,11 +1,13 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/layout.dart';
 import '../core/theme.dart';
 import '../providers/theme_provider.dart';
+import 'app_backdrop.dart';
 
 /// Frosted glass: whatever scrolls behind shows through, blurred and
 /// tinted. Used for the top bars, the mini player and the tab bar.
@@ -36,6 +38,31 @@ class Glass extends ConsumerWidget {
     final colors = context.colors;
     final tint = color ?? colors.surface.withValues(alpha: 0.72);
     final solid = ref.watch(reduceBlurProvider);
+    // A top bar over a picture background, with Less blur on: a solid bar
+    // cut a band out of the picture. It shows its own piece of the same
+    // picture instead, so the page runs on under it.
+    if (solid &&
+        color == null &&
+        borderRadius == BorderRadius.zero &&
+        ref.watch(appearanceProvider.select((a) => a.backdrop.isPicture))) {
+      return ClipRRect(
+        borderRadius: borderRadius,
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: _ScreenAligned(
+                  screen: MediaQuery.sizeOf(context),
+                  child: const AppBackdrop(),
+                ),
+              ),
+            ),
+            child,
+          ],
+        ),
+      );
+    }
     final box = DecoratedBox(
       decoration: BoxDecoration(
         // Without the blur, see-through would just look muddled: the tint
@@ -61,6 +88,54 @@ class Glass extends ConsumerWidget {
               filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
               child: box,
             ),
+    );
+  }
+}
+
+/// Lays [child] out at the size of the [screen] and paints the part of it
+/// under this box, as if the box were a window onto it.
+class _ScreenAligned extends SingleChildRenderObjectWidget {
+  const _ScreenAligned({required this.screen, required super.child});
+
+  final Size screen;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderScreenAligned(screen);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderScreenAligned renderObject,
+  ) => renderObject.screen = screen;
+}
+
+class _RenderScreenAligned extends RenderProxyBox {
+  _RenderScreenAligned(this._screen);
+
+  Size _screen;
+  set screen(Size value) {
+    if (value == _screen) return;
+    _screen = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    child?.layout(BoxConstraints.tight(_screen));
+    size = constraints.biggest;
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null) return;
+    final onScreen = localToGlobal(Offset.zero);
+    context.pushClipRect(
+      needsCompositing,
+      offset,
+      Offset.zero & size,
+      (context, offset) => context.paintChild(child, offset - onScreen),
     );
   }
 }
@@ -141,7 +216,10 @@ Future<T?> showGlassSheet<T>({
       // Keeps the theme of the page it opened from: Now Playing is always
       // dark, also in light mode.
       pageBuilder: (dialogContext, _, _) => themes.wrap(
-        GlassDialogBox(maxWidth: maxWidth, child: Builder(builder: builder)),
+        GlassDialogBox(
+          maxWidth: maxWidth,
+          child: Builder(builder: builder),
+        ),
       ),
     );
   }
