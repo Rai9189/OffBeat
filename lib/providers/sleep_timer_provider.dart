@@ -10,34 +10,67 @@ final sleepActionProvider = Provider<void Function()>(
       () => ref.read(audioHandlerProvider).pause(),
 );
 
-/// When the music will stop, or null when the sleep timer is off.
-final sleepTimerProvider = NotifierProvider<SleepTimer, DateTime?>(
-  SleepTimer.new,
-);
+/// The player's "pause when this song ends": [arm] calls back once it has,
+/// [disarm] calls it off. Tests replace it.
+final songEndStopProvider =
+    Provider<
+      ({void Function(void Function() onStopped) arm, void Function() disarm})
+    >((ref) {
+      final handler = ref.read(audioHandlerProvider);
+      return (arm: handler.stopAtSongEnd, disarm: handler.cancelStopAtSongEnd);
+    });
 
-class SleepTimer extends Notifier<DateTime?> {
+/// A sleep timer that is on: until a time, or until the playing song ends.
+class Sleep {
+  const Sleep.at(DateTime this.endsAt);
+  const Sleep.afterSong() : endsAt = null;
+
+  /// When the music stops; null for "after this song".
+  final DateTime? endsAt;
+
+  bool get afterSong => endsAt == null;
+}
+
+/// The sleep timer, or null when it is off.
+final sleepTimerProvider = NotifierProvider<SleepTimer, Sleep?>(SleepTimer.new);
+
+class SleepTimer extends Notifier<Sleep?> {
   Timer? _timer;
 
   @override
-  DateTime? build() {
+  Sleep? build() {
     ref.onDispose(() => _timer?.cancel());
     return null;
   }
 
   /// Pauses playback after [duration].
   void start(Duration duration) {
-    _timer?.cancel();
+    _stop();
     _timer = Timer(duration, () {
       _timer = null;
       state = null;
       ref.read(sleepActionProvider)();
     });
-    state = DateTime.now().add(duration);
+    state = Sleep.at(DateTime.now().add(duration));
+  }
+
+  /// Pauses playback when the playing song ends.
+  void afterThisSong() {
+    _stop();
+    ref.read(songEndStopProvider).arm(() {
+      if (ref.mounted) state = null;
+    });
+    state = const Sleep.afterSong();
   }
 
   void cancel() {
+    _stop();
+    state = null;
+  }
+
+  void _stop() {
     _timer?.cancel();
     _timer = null;
-    state = null;
+    if (state?.afterSong ?? false) ref.read(songEndStopProvider).disarm();
   }
 }

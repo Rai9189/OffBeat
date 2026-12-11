@@ -516,6 +516,66 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  /// Runs once the sleep timer's "after this song" has paused the music;
+  /// null when that isn't set.
+  void Function()? _onSongEnd;
+  StreamSubscription<Duration>? _songEndPosition;
+  StreamSubscription<PositionDiscontinuity>? _songEndAdvance;
+
+  /// Pauses when the playing song ends (whichever song plays by then), and
+  /// moves to the start of the next one, so Play goes on from there. Then
+  /// calls [onStopped]. For the sleep timer's "after this song".
+  void stopAtSongEnd(void Function() onStopped) {
+    cancelStopAtSongEnd();
+    _onSongEnd = onStopped;
+    // A moment before the end, so not a beat of the next song plays.
+    _songEndPosition = _player
+        .createPositionStream(
+          minPeriod: const Duration(milliseconds: 50),
+          maxPeriod: const Duration(milliseconds: 100),
+        )
+        .listen((position) {
+          final duration = _player.duration;
+          if (_player.playing &&
+              !_jumping &&
+              duration != null &&
+              duration - position <= const Duration(milliseconds: 250)) {
+            _stopAtSongEnd(movedOn: false);
+          }
+        });
+    // In case the player got to the next song first.
+    _songEndAdvance = _player.positionDiscontinuityStream.listen((change) {
+      if (change.reason == PositionDiscontinuityReason.autoAdvance) {
+        _stopAtSongEnd(movedOn: true);
+      }
+    });
+  }
+
+  void cancelStopAtSongEnd() {
+    _songEndPosition?.cancel();
+    _songEndAdvance?.cancel();
+    _songEndPosition = null;
+    _songEndAdvance = null;
+    _onSongEnd = null;
+  }
+
+  Future<void> _stopAtSongEnd({required bool movedOn}) async {
+    final onStopped = _onSongEnd;
+    if (onStopped == null) return;
+    cancelStopAtSongEnd();
+    await pause();
+    if (movedOn && _player.loopMode != LoopMode.one) {
+      // Already on the next song: from its start.
+      await _player.seek(Duration.zero);
+    } else if (_player.hasNext || _player.loopMode == LoopMode.one) {
+      await skipToNext();
+    } else {
+      // The last song: Play starts it over.
+      await _player.seek(Duration.zero);
+    }
+    onStopped();
+  }
+
   /// Goes to the next song. On the last song (with repeat off) nothing
   /// happens; with repeat all, it wraps around to the first song.
   @override
@@ -623,6 +683,9 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
           final duration = _player.duration;
           if (startsCrossfade(position, duration, _fade) &&
               _tail == null &&
+              // The sleep timer stops at this song's end: no next song
+              // fading in, this one just fades out.
+              _onSongEnd == null &&
               _player.playing &&
               _player.hasNext &&
               _player.loopMode != LoopMode.one) {
