@@ -5,6 +5,7 @@ import '../core/utils/format_duration.dart';
 import '../models/song.dart';
 import 'cover_art.dart';
 import 'equalizer_indicator.dart';
+import 'search_highlight.dart';
 
 /// One row in a song list: cover, title, artist, duration and a small heart
 /// for favorites (they are added and removed from the ⋮ menu).
@@ -43,11 +44,6 @@ class SongTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final duration = song.duration;
-    final subtitle = [
-      song.artistLine,
-      if (duration != null) formatDuration(duration),
-    ].join(' · ');
-
     final Widget leading = number == null
         ? CoverArt(
             coverPath: song.coverPath,
@@ -89,8 +85,14 @@ class SongTile extends StatelessWidget {
               ],
             ),
       title: SongTitle(song: song),
-      subtitle: Text(
-        subtitle,
+      subtitle: Text.rich(
+        TextSpan(
+          children: [
+            highlightedSpan(context, song.artistLine),
+            if (duration != null)
+              TextSpan(text: ' · ${formatDuration(duration)}'),
+          ],
+        ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(color: context.colors.onSurfaceVariant),
@@ -166,8 +168,8 @@ class SongTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text.rich(
       TextSpan(
-        text: song.title,
         children: [
+          highlightedSpan(context, song.title),
           if (song.version case final version?)
             TextSpan(
               text: '  $version',
@@ -322,10 +324,10 @@ class _SongTableRowState extends State<SongTableRow> {
                 const SizedBox(width: 16),
                 Expanded(
                   flex: SongTableColumns.textFlex(album: widget.showAlbum),
-                  child: Text(
+                  child: Text.rich(
                     widget.song.artist == Song.unknownArtist
-                        ? '—'
-                        : widget.song.artistLine,
+                        ? const TextSpan(text: '—')
+                        : highlightedSpan(context, widget.song.artistLine),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     // The title's size, so the two read as one line.
@@ -336,10 +338,10 @@ class _SongTableRowState extends State<SongTableRow> {
                   const SizedBox(width: 16),
                   Expanded(
                     flex: SongTableColumns.textFlex(album: widget.showAlbum),
-                    child: Text(
+                    child: Text.rich(
                       (widget.song.album?.trim().isEmpty ?? true)
-                          ? '—'
-                          : widget.song.album!,
+                          ? const TextSpan(text: '—')
+                          : highlightedSpan(context, widget.song.album!),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: muted, fontSize: 14),

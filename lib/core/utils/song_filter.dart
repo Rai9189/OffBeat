@@ -228,6 +228,26 @@ String _searchKey(Song song) => _searchKeys[song] ??= _foldAccents(
 
 /// Whether [text] contains [query], ignoring case and accents, the same way
 /// songs are searched.
+/// Where [query] shows up in [text], ignoring case and accents as the
+/// search does: start and end of each match. Empty when it doesn't, or
+/// when lowercasing changed the text's length (a few letters like `İ` do),
+/// as the positions would no longer line up with [text].
+List<(int, int)> searchMatches(String text, String query) {
+  final needle = _foldAccents(query.trim().toLowerCase());
+  if (needle.isEmpty) return const [];
+  final lower = text.toLowerCase();
+  if (lower.length != text.length) return const [];
+  final haystack = _foldAccents(lower);
+  return [
+    for (
+      var at = haystack.indexOf(needle);
+      at >= 0;
+      at = haystack.indexOf(needle, at + needle.length)
+    )
+      (at, at + needle.length),
+  ];
+}
+
 bool matchesSearch(String text, String query) =>
     _foldAccents(text.toLowerCase())
         .contains(_foldAccents(query.trim().toLowerCase()));

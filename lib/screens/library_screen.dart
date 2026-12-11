@@ -16,6 +16,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/glass.dart';
 import '../widgets/shelf.dart';
 import '../widgets/song_list.dart';
+import '../widgets/search_highlight.dart';
 import '../widgets/sort_sheet.dart';
 import 'album_screen.dart';
 import 'library_settings_screen.dart';
@@ -159,37 +160,40 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     }
 
     return Scaffold(
-      body: SongList(
-        title: 'Library',
-        from: searching ? 'Search “${query.trim()}”' : null,
-        appBarActions: [sortButton, const SizedBox(width: 8)],
-        songs: visibleSongs,
-        countLabel: searching
-            ? songCountLabel(visibleSongs.length, totalSongs)
-            : songsAndLength(visibleSongs),
-        empty: searching
-            ? EmptyState(
-                icon: Icons.search_off_rounded,
-                title: 'No songs match',
-                hint:
-                    'Try another word, or check the hidden folders in '
-                    'Settings.',
-              )
-            : const AllSongsHidden(),
-        scanning: library.isScanning && !_refreshing,
-        onRefresh: _refresh,
-        letterOf: sort.by.isText ? (song) => sortLetter(song, sort)! : null,
-        // Laptop table: a column header orders by it, again reverses.
-        sort: sort,
-        onSort: (by) => ref
-            .read(librarySortProvider.notifier)
-            .set(
-              sort.by == by
-                  ? sort.copyWith(reversed: !sort.reversed)
-                  : sort.copyWith(by: by, reversed: false),
-            ),
-        header: header,
-        enter: true,
+      body: SearchHighlight(
+        query: query,
+        child: SongList(
+          title: 'Library',
+          from: searching ? 'Search “${query.trim()}”' : null,
+          appBarActions: [sortButton, const SizedBox(width: 8)],
+          songs: visibleSongs,
+          countLabel: searching
+              ? songCountLabel(visibleSongs.length, totalSongs)
+              : songsAndLength(visibleSongs),
+          empty: searching
+              ? EmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: 'No songs match',
+                  hint:
+                      'Try another word, or check the hidden folders in '
+                      'Settings.',
+                )
+              : const AllSongsHidden(),
+          scanning: library.isScanning && !_refreshing,
+          onRefresh: _refresh,
+          letterOf: sort.by.isText ? (song) => sortLetter(song, sort)! : null,
+          // Laptop table: a column header orders by it, again reverses.
+          sort: sort,
+          onSort: (by) => ref
+              .read(librarySortProvider.notifier)
+              .set(
+                sort.by == by
+                    ? sort.copyWith(reversed: !sort.reversed)
+                    : sort.copyWith(by: by, reversed: false),
+              ),
+          header: header,
+          enter: true,
+        ),
       ),
     );
   }
@@ -403,7 +407,11 @@ class _GroupedMatches extends ConsumerWidget {
         size: 52,
         borderRadius: round ? 26 : Radii.small,
       ),
-      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text.rich(
+        highlightedSpan(context, name, query: query),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       subtitle: Text(
         detail,
         maxLines: 1,

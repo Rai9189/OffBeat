@@ -225,4 +225,12 @@ void main() {
     expect(sorted(SongSort.size), ['New', 'Unknown', 'Old']);
     expect(sorted(SongSort.playCount), ['New', 'Old', 'Unknown']);
   });
+
+  test('searchMatches finds every match, ignoring case and accents', () {
+    expect(searchMatches('Tulus', 'tul'), [(0, 3)]);
+    expect(searchMatches('Beyoncé', 'yonce'), [(2, 7)]);
+    expect(searchMatches('la la land', 'la'), [(0, 2), (3, 5), (6, 8)]);
+    expect(searchMatches('Gajah', 'tulus'), isEmpty);
+    expect(searchMatches('Gajah', '  '), isEmpty);
+  });
 }
