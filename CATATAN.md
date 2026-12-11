@@ -133,81 +133,38 @@ Batas yang tersisa (dari equalizer Samsung, bukan dari OffBeat):
 
 ## 2026-11-25 · UI/UX yang belum diperbarui (ingatkan)
 
-19 item UI/UX selesai semua (2026-12-11). Tinggal dites di HP:
-- [ ] Equalizer sekarang selalu menyala (agar tidak bunyi "tek"). Catatan lama bilang EQ
-      Samsung membuat suara sedikit "mendem" saat menyala, juga di 0. Bandingkan suara
-      dengan EQ mati sebelum dan sesudah versi ini.
-- [ ] Delete dari menu ⋮, geser antar tab di Home (ada rak geser), crossfade, pilih foto latar.
+19 item UI/UX selesai semua (2026-12-11). Sisa tes HP dipindah ke
+"2026-12-11 · Checklist tes HP".
 
-## 2026-11-26 · Hasil review aplikasi (ingatkan, revisi nanti)
+## 2026-11-26 · Hasil review aplikasi (dicek ulang 2026-12-11)
 
-Kesimpulan: fitur bertambah lebih cepat daripada yang sempat diamankan dan dites.
-Fokus berikutnya menstabilkan, bukan menambah fitur.
+Kesimpulan waktu itu: fitur bertambah lebih cepat daripada yang sempat diamankan dan dites.
+Fokus: menstabilkan, bukan menambah fitur.
 
-Paling mendesak:
-- [ ] Sekitar 140 file (±7.500 baris) belum di-commit, dari banyak sesi. Commit per tema lalu
-      push sebelum fitur baru.
-- [ ] Daftar tes HP di NOTES.md masih terbuka: layar mati 30 menit, telepon masuk, headset
-      dicabut, tutup paksa, 500+ lagu, tanpa internet. Ditambah 19 butir UI, light mode, dan
-      cek EQ "mendem" di catatan 2026-11-25.
+Sudah beres (dicek 2026-12-11):
+- [x] Commit backlog: semua sudah di-commit dan di-push, working tree bersih.
+- [x] Data ikut saat file di-rename/dipindah (dikenali dari ukuran + durasi).
+- [x] Backup lengkap ("Back up everything").
+- [x] Check library (file rusak/menyamar, tombol Fix).
+- [x] Kode YouTube: dihapus dari HP, diganti fitur Download di laptop.
+- [x] Windows jadi target sungguhan (romaji, remux, kontrol media, EQ, karaoke, sync).
+- [x] "Playing from" di Now Playing.
+- [x] Sync HP ↔ laptop sungguhan, kirim file dua arah (dites 2026-11-26 malam).
+- [x] 3 lagu .mp3 palsu jadi .m4a; tombol ♡ dan ✕ di panel media.
+- [x] File besar: settings_screen 907→182, lyrics_view 851→476, home_screen 909→693.
 
-Masalah desain:
-- [ ] Favorit, playlist, jumlah putar, koreksi romaji, dan lagu tersembunyi terikat pada
-      path file. Ganti nama/pindah file di luar OffBeat = datanya hilang. Koreksi romaji
-      sudah hilang saat .mp3 berubah jadi .m4a.
-- [ ] Backup hanya playlist. Favorit, riwayat, Replay, koreksi romaji, dan pengaturan tidak
-      ikut.
-- [ ] Tidak ada cek kesehatan library. File rusak/menyamar baru ketahuan kebetulan. File
-      cadangan XMusic (.wav berisi ZIP) ikut terdaftar sebagai lagu.
-
-Kode:
-- [ ] File besar: edit_song_screen (981 baris), home_screen (909), settings_screen (907),
-      lyrics_view (851).
-- [ ] Kode YouTube tertanam tapi dimatikan (onlineFeaturesReady = false): hapus atau biarkan.
-- [ ] Windows tertinggal: romaji kanji dan perbaikan .mp3 palsu hanya di Android, banyak fitur
-      belum dites di Windows. Putuskan Windows target sungguhan atau tidak.
-
-Fitur yang layak (urut): identitas lagu yang stabil, backup & restore lengkap, cek library,
-"Playing from …" di Now Playing. Belum disarankan: sinkronisasi HP ↔ laptop, equalizer
-sendiri, fitur online.
+Masih terbuka:
+- [ ] Tes di HP: lihat checklist gabungan "2026-12-11 · Checklist tes HP" di bawah.
+- [ ] edit_song_screen.dart membesar jadi 1430 baris; dipecah setelah tes edit tag di HP
+      lolos. File besar lain: song_list.dart (1191), audio_handler.dart (1011).
+- [ ] Rilis 1.3.0 setelah tes HP.
 
 Kebiasaan: fitur yang menyentuh file lagu dicek dari HP (cadangkan dulu, bandingkan hash
 audio) sebelum dianggap selesai.
 
-Belum dites di HP dari sesi 2026-11-26:
-- [ ] Edit 3 lagu .mp3 palsu sisanya (ONE OK ROCK, Super Sentai VS, In This Shirt) → jadi
-      .m4a, tag tidak dobel.
-- [ ] "Up" masih ada di library setelah scan ulang.
-- [ ] Fix romaji pilih per kata (剣 → tsurugi).
-- [ ] Mode lirik pindah lagu tanpa cover berkedip.
-- [ ] Tombol ♡ dan ✕ di panel media.
-- [ ] MachineGun Kiss bisa diputar setelah scan ulang.
+## 2026-11-26 · Sesi sore (sudah selesai dan di-commit)
 
-## 2026-11-26 · Sesi sore, berhenti di tengah (ingatkan, lanjutkan)
-
-Selesai hari ini (belum di-commit, sekitar 45 file): data tetap ikut saat file di-rename atau
-dipindah, backup & restore lengkap, pemecahan file besar, kode YouTube dihapus, sync Wi-Fi
-HP ↔ laptop, Check library, edit tag WAV, "Playing from" di Now Playing, pengaturan hasil
-restore langsung berlaku.
-
-Sedang dikerjakan saat berhenti:
-- [x] (beres, dites 2026-11-26) Fix di Check library gagal: "RangeError (end) … 4293838". Remux di HP berhasil; yang
-      gagal penulisan tag ke .m4a hasil remux. Penyebab sudah ketemu dan sudah diperbaiki di
-      kode, tes yang meniru kasusnya sudah ditulis. Tinggal: betulkan angka offset di tes itu,
-      jalankan semua tes, build APK, lalu Fix lagi di HP. File asli 3 lagu .mp3 palsu belum
-      berubah; cadangan "In This Shirt" ada di scratchpad sesi.
-- [x] (beres, dites dengan laptop tiruan) Sync: HP tidak menemukan laptop karena laptop tersambung ke hotspot HP, sementara HP
-      memakai data seluler. Sudah diperbaiki di APK yang terpasang sekarang, belum dicoba.
-
-Belum dites di HP:
-- [ ] Sync dengan OffBeat laptop sungguhan (dengan laptop tiruan sudah OK).
-- [x] Fix 3 lagu .mp3 palsu: jadi .m4a, cover dan judul tetap ada, bisa diputar.
-- [ ] Hide file AutoBackup/AutoPlaylist (.wav berisi ZIP dari XMusic) lewat Check library.
-- [ ] Edit tag satu lagu WAV, cek di OffBeat dan di player Samsung.
-- [x] "Playing from" tampil (dicek dari pencarian; playlist dan album belum).
-- [ ] Back up everything lalu restore.
-- [ ] Rename lagu favorit lewat file manager, scan ulang: favorit, playlist, Replay tetap ada.
-- [ ] Versi laptop masih build lama (sebelum Check library, WAV, Playing from).
+Sisa tes HP dari sesi ini dipindah ke "2026-12-11 · Checklist tes HP".
 
 ## 2026-11-26 · EQ di laptop (dilewati dulu)
 
@@ -390,3 +347,50 @@ Perbedaan Windows dan HP:
 - Hanya Windows: Download (YouTube/SoundCloud) + "Edit after downloading", Karaoke AI, slider volume, shortcut keyboard, klik kanan, satu jendela saja, layar/laptop tetap menyala saat memutar, Open data folder, laptop yang menampilkan kode Sync.
 - Hanya HP: Set as ringtone, widget layar utama, browser di dalam aplikasi untuk Google cover/lirik, HP yang memasukkan kode Sync.
 - Beda cara: equalizer (mpv di laptop, Android di HP), romaji (MeCab di laptop, bawaan Android di HP), tata letak (sidebar + tabel di laptop, tab bawah di HP).
+
+## 2026-12-11 · Checklist tes HP (gabungan)
+
+Semua tes HP yang masih terbuka, dari NOTES.md, review 2026-11-26, dan catatan 2026-11-25.
+Pakai APK terbaru (sudah terpasang di A34). Cadangkan musik dulu sebelum tes yang mengubah file.
+
+Pemutaran sehari-hari:
+- [ ] Layar mati 30 menit, musik tetap jalan. (aman)
+- [ ] Telepon masuk → musik berhenti → selesai telepon, musik lanjut. (aman)
+- [ ] Headset/Bluetooth dicabut → musik berhenti. (aman)
+- [ ] Tutup paksa aplikasi → buka lagi: lagu dan posisi terakhir kembali. (aman)
+- [ ] Mode pesawat: semua jalan; cari cover/lirik memberi pesan "No internet connection…". (aman)
+- [ ] Crossfade terdengar halus antar lagu.(aman)
+- [ ] EQ selalu menyala: bandingkan suara EQ mati vs menyala di 0, apakah "mendem".(aman)
+
+Library:
+- [ ] 500+ lagu: scroll dan pencarian tetap lancar. (aduh gak banyak yah lagi saya)
+- [ ] Tambah MP3 → Rescan → muncul. Hapus MP3 → Rescan → hilang dari daftar dan playlist.(malas)
+- [ ] Rename lagu favorit lewat file manager → scan ulang: favorit, playlist, Replay tetap ada. (gak bisa scan dan lagu bermasalah jadi nya)
+- [ ] Check library: hide file AutoBackup/AutoPlaylist (.wav berisi ZIP dari XMusic). ( malas)
+- [ ] Delete dari menu ⋮. aman sih mestinya
+
+Edit lagu (cadangkan file dulu):
+- [ ] Edit tag satu lagu WAV, cek di OffBeat dan di player Samsung. (malas)
+- [ ] Fix romaji pilih per kata (剣 → tsurugi). (aman)
+
+Backup:
+- [ ] Back up everything → restore: favorit, playlist, riwayat, romaji, pengaturan kembali. (malas)
+
+Tampilan:
+- [ ] Geser rak di Home, pilih foto latar. (bagian atas nya ada yang ketutup jadi kek keliatan aneh)
+- [ ] Mode lirik: pindah lagu tanpa cover tidak berkedip. (aman)
+
+
+## 2026-12-12 · Catatan revisi
+
+- [ ] Sync lirik (tempel lirik tanpa waktu lalu disinkronkan): lirik kanji susah dibaca sambil
+      mengetuk TAP. Ingin tiap baris tampil 3 baris: bahasa asli, romaji, lalu terjemahan
+      (kalau ada).
+- [ ] Usulan dari pencoba (didiskusikan setelah masalah Download/scan beres):
+      - Vocal Shifter: ubah pitch tanpa suara cempreng, pitch instrumen tetap. Perlu diperjelas:
+        nada vokal saja, atau nada musik untuk karaoke.
+      - Simpan pitch untuk tiap lagu (sekarang satu pitch untuk semua lagu).
+      - Bisa ubah folder simpanan unduhan di Settings (sekarang selalu Music\OffBeat, juga
+        dipakai Sync).
+      - Sistem seperti savefrom.net. Tempel link dari banyak situs sebenarnya sudah bisa
+        (yt-dlp); tanyakan situs apa yang sering dipakai.
