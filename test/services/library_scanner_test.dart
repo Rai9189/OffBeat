@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -84,10 +85,9 @@ void main() {
     touch('c.mp3');
     final heard = <(int, int)>[];
 
-    LibraryScanner.scanSync(
-      [root.path],
-      onProgress: (done, total) => heard.add((done, total)),
-    );
+    LibraryScanner.scanSync([
+      root.path,
+    ], onProgress: (done, total) => heard.add((done, total)));
 
     expect(heard.first, (0, 3));
     expect(heard.last, (3, 3));
@@ -100,13 +100,26 @@ void main() {
     touch('b.mp3');
     final heard = <(int, int)>[];
 
-    final songs = await const LibraryScanner().scan(
-      [root.path],
-      onProgress: (done, total) => heard.add((done, total)),
-    );
+    final songs = await const LibraryScanner().scan([
+      root.path,
+    ], onProgress: (done, total) => heard.add((done, total)));
 
     expect(songs, hasLength(2));
     expect(heard.every((p) => p.$1 <= p.$2 && p.$2 == 2), isTrue);
+  });
+
+  // The library's onProgress holds the notifier, which can't cross to an
+  // isolate; once it went along with the scan and every scan failed.
+  test('the scan works when onProgress holds what can\'t cross', () async {
+    touch('a.mp3');
+    final port = ReceivePort();
+    addTearDown(port.close);
+
+    final songs = await const LibraryScanner().scan([
+      root.path,
+    ], onProgress: (done, total) => port.hashCode);
+
+    expect(songs, hasLength(1));
   });
 
   test('ignores other file types and hidden folders', () {

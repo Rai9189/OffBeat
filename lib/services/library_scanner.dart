@@ -43,22 +43,41 @@ class LibraryScanner {
       final [done, total] = message as List<Object?>;
       onProgress?.call(done! as int, total! as int);
     });
-    final send = progress.sendPort;
     try {
-      return await Isolate.run(
-        () => scanSync(
-          folders,
-          coverDir: coverDir,
-          indexed: indexed,
-          known: known,
-          reread: reread,
-          onProgress: (done, total) => send.send([done, total]),
-        ),
+      return await _inBackground(
+        folders,
+        coverDir,
+        indexed,
+        known,
+        reread,
+        progress.sendPort,
       );
     } finally {
       progress.close();
     }
   }
+
+  /// The isolate's closure is made here, in a static method: one made in
+  /// [scan] shared its variables with [scan]'s other closure, which holds
+  /// the caller's onProgress, and that can't cross to an isolate: every
+  /// scan failed ("object is unsendable").
+  static Future<List<Song>> _inBackground(
+    List<String> folders,
+    String? coverDir,
+    List<String>? indexed,
+    Map<String, Song> known,
+    bool reread,
+    SendPort send,
+  ) => Isolate.run(
+    () => scanSync(
+      folders,
+      coverDir: coverDir,
+      indexed: indexed,
+      known: known,
+      reread: reread,
+      onProgress: (done, total) => send.send([done, total]),
+    ),
+  );
 
   /// Collects every music file (MP3, FLAC, M4A, ...) in [folders], sorted by title: from
   /// [indexed] when given, otherwise by walking the folders.
