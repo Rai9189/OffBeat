@@ -133,38 +133,11 @@ Batas yang tersisa (dari equalizer Samsung, bukan dari OffBeat):
 
 ## 2026-11-25 · UI/UX yang belum diperbarui (ingatkan)
 
-Belum diperbarui:
-- [ ] 1. Mode Light (Kertas): belum dicek sejak ganti ke Fosfor; aksen hijau dan sheet
-      kaca mungkin terlalu pucat di latar terang. (penting)
-- [ ] 2. Settings › Playback: isinya sama dengan sheet Sound, susunan lama.
-- [ ] 3. Sheet Sound / Equalizer: slider panjang berderet; usul fader vertikal + preset pill.
-- [ ] 4. Snackbar: bentuk bawaan, kotak terang; usul pill kaca gelap.
-- [ ] 5. Isi sheet Cari cover / Cari lirik: kotak cari dan tombol Google masih polos.
-- [ ] 6. Crop cover: tombol Done di atas, error hanya teks.
-- [ ] 7. Settings › Backup & restore dan About: belum direview.
-- [ ] 8. Music folders, Hidden folders & songs: daftar polos.
-- [ ] 9. Indikator loading (6 tempat): spinner bawaan.
-- [ ] 10. Pesan error (Crop, Edit tag, Cari): teks polos, belum pakai EmptyState.
-
-Sudah diperbarui tapi belum dicek tampilannya:
-- [ ] 11. Layout laptop/Windows: latar Look, grid Playlists, Replay baru.
-- [ ] 12. Widget layar utama Android: masih desain dasar.
-- [ ] 13. Notifikasi media Android: ikon dan warna sejak logo dan aksen baru.
-- [ ] 14. Now Playing landscape.
-- [ ] 15. Gambar kartu Share lirik di HP.
-
-Fitur kecil yang dilewati:
-- [ ] 16. Sorot kata yang dicari di hasil pencarian.
-- [ ] 17. Jumlah lagu ("Found 120 songs…") saat scan.
-- [ ] 18. Sleep timer "berhenti setelah lagu ini".
-- [ ] 19. Pencarian YouTube online (masih disembunyikan).
-
-Wajib dites di HP:
+19 item UI/UX selesai semua (2026-12-11). Tinggal dites di HP:
 - [ ] Equalizer sekarang selalu menyala (agar tidak bunyi "tek"). Catatan lama bilang EQ
       Samsung membuat suara sedikit "mendem" saat menyala, juga di 0. Bandingkan suara
       dengan EQ mati sebelum dan sesudah versi ini.
-- [ ] Delete dari menu ⋮, geser antar tab di Home (ada rak geser), crossfade, widget,
-      Share, pilih foto latar.
+- [ ] Delete dari menu ⋮, geser antar tab di Home (ada rak geser), crossfade, pilih foto latar.
 
 ## 2026-11-26 · Hasil review aplikasi (ingatkan, revisi nanti)
 
@@ -399,3 +372,21 @@ Temuan:
 - [ ] File dengan tag ID3 rusak dapat judul sampah ("helloTXXX").
 - [ ] Year menerima 99999.
 - Catatan: spam tombol sempat membuat memori ~1 GB, turun lagi sendiri ke ~470-730 MB.
+
+## 2026-12-11 · Pesan error ramah, layar besar 1920x1080 (build release laptop + APK di A34, belum di-commit)
+Untuk direview nanti.
+
+Pesan error:
+- [ ] Wi-Fi mati → download, cari di Download, cari cover, cari lirik: pesannya jelas ("No internet connection…"), tidak ada teks teknis.
+
+Layar besar (monitor 1920x1080, scale 100%): Home, Library, Favorites, Playlists, Now Playing, Edit song, semua Settings, Download sudah dicek, rapi.
+- [ ] Halaman File (Edit song › File): di laptop isinya di tengah dalam panel, latar cover blur, nama lagu di bar atas. Di HP tetap seperti dulu.
+- [ ] Download: kotak cari dan hasil pencarian di tengah, sejajar dengan "Find a song".
+- [ ] Daftar download di kanan: lagu yang sudah "Saved" memakai cover dari library (belum terlihat, perlu download satu lagu).
+- [ ] Now Playing: scrollbar lirik tidak muncul lagi; scroll dan klik baris lirik tetap jalan.
+- [ ] HP: cek halaman File dan lirik di Now Playing tidak berubah/aneh.
+
+Perbedaan Windows dan HP:
+- Hanya Windows: Download (YouTube/SoundCloud) + "Edit after downloading", Karaoke AI, slider volume, shortcut keyboard, klik kanan, satu jendela saja, layar/laptop tetap menyala saat memutar, Open data folder, laptop yang menampilkan kode Sync.
+- Hanya HP: Set as ringtone, widget layar utama, browser di dalam aplikasi untuk Google cover/lirik, HP yang memasukkan kode Sync.
+- Beda cara: equalizer (mpv di laptop, Android di HP), romaji (MeCab di laptop, bawaan Android di HP), tata letak (sidebar + tabel di laptop, tab bawah di HP).
