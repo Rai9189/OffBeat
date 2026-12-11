@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ink panel with the corner size launchers use for widgets. -->
+<!-- The app's raised panel (OffBeatColors.surface) with the corner size
+     launchers use for widgets. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#191714" />
+    <solid android:color="#1E2422" />
     <corners android:radius="22dp" />
 </shape>

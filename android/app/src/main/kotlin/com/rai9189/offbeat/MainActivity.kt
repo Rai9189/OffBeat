@@ -42,6 +42,8 @@ class MainActivity : AudioServiceActivity() {
                         call.argument<String>("artist"),
                         call.argument<String>("cover"),
                         call.argument<Boolean>("playing") ?: false,
+                        call.argument<Number>("accent")?.toInt(),
+                        call.argument<Number>("onAccent")?.toInt(),
                     )
                     result.success(null)
                 } else {
