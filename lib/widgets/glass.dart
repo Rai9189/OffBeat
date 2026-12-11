@@ -16,6 +16,7 @@ class Glass extends ConsumerWidget {
     this.color,
     this.borderRadius = BorderRadius.zero,
     this.outlined = false,
+    this.outlineAlpha = 0.08,
   });
 
   final Widget child;
@@ -26,6 +27,9 @@ class Glass extends ConsumerWidget {
 
   /// A hairline edge, so a floating piece stands apart from what's behind.
   final bool outlined;
+
+  /// How strong the [outlined] edge is.
+  final double outlineAlpha;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,7 +44,9 @@ class Glass extends ConsumerWidget {
         color: solid ? Color.alphaBlend(tint, colors.surface) : tint,
         borderRadius: borderRadius,
         border: outlined
-            ? Border.all(color: colors.onSurface.withValues(alpha: 0.08))
+            ? Border.all(
+                color: colors.onSurface.withValues(alpha: outlineAlpha),
+              )
             : null,
       ),
       child: child,
@@ -60,9 +66,12 @@ class Glass extends ConsumerWidget {
 }
 
 /// Tint for floating glass pieces: a step above the page, so they read as
-/// cards even over an empty background.
+/// cards even over an empty background. Light mode is nearly solid: the
+/// page dimmed behind a sheet showed through and made it a muddy grey.
 extension GlassColors on ColorScheme {
-  Color get glassRaised => surfaceContainerHigh.withValues(alpha: 0.78);
+  Color get glassRaised => surfaceContainerHigh.withValues(
+    alpha: brightness == Brightness.light ? 0.94 : 0.78,
+  );
 }
 
 /// A sheet from the bottom in raised glass with a handle on top, so every
@@ -76,6 +85,10 @@ Future<T?> showGlassSheet<T>({
   double maxWidth = 520,
 }) {
   if (context.isWideLayout) {
+    final themes = InheritedTheme.capture(
+      from: context,
+      to: Navigator.of(context, rootNavigator: true).context,
+    );
     return showGeneralDialog<T>(
       context: context,
       barrierDismissible: true,
@@ -96,9 +109,10 @@ Future<T?> showGlassSheet<T>({
           ),
         );
       },
-      pageBuilder: (dialogContext, _, _) => GlassDialogBox(
-        maxWidth: maxWidth,
-        child: Builder(builder: builder),
+      // Keeps the theme of the page it opened from: Now Playing is always
+      // dark, also in light mode.
+      pageBuilder: (dialogContext, _, _) => themes.wrap(
+        GlassDialogBox(maxWidth: maxWidth, child: Builder(builder: builder)),
       ),
     );
   }

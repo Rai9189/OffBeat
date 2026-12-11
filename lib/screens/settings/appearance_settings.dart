@@ -185,7 +185,8 @@ class _AppearanceSettingsScreenState
               ),
               for (final (i, color) in OffBeatColors.accents.indexed)
                 _AccentDot(
-                  color: color,
+                  // As it will look: the default is ink in light mode.
+                  color: AppTheme.accentFor(color, colors.brightness),
                   label: 'Accent color ${i + 1}',
                   selected:
                       !look.accentFromCover &&
@@ -404,9 +405,12 @@ class _AccentDot extends StatelessWidget {
                   ? Icon(
                       Icons.check_rounded,
                       size: 20,
-                      color: icon == null
-                          ? OffBeatColors.ink
-                          : context.colors.primary,
+                      color: icon != null
+                          ? context.colors.primary
+                          : ThemeData.estimateBrightnessForColor(color) ==
+                                Brightness.dark
+                          ? Colors.white
+                          : OffBeatColors.ink,
                     )
                   : icon == null
                   ? null

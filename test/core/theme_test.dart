@@ -39,6 +39,25 @@ void main() {
     }
   });
 
+  test('the default accent is ink in light mode, others stay', () {
+    const brick = Color(0xFFD9583B);
+    expect(
+      AppTheme.accentFor(OffBeatColors.accent, Brightness.light),
+      OffBeatColors.ink,
+    );
+    expect(
+      AppTheme.accentFor(OffBeatColors.accent, Brightness.dark),
+      OffBeatColors.accent,
+    );
+    expect(AppTheme.accentFor(brick, Brightness.light), brick);
+    final light = AppTheme.build(
+      skin: Skin.standard,
+      brightness: Brightness.light,
+      accent: OffBeatColors.accent,
+    ).colorScheme;
+    expect(light.primary, OffBeatColors.ink);
+  });
+
   test('a readable accent is left as it is', () {
     expect(
       AppTheme.readableOn(OffBeatColors.accent, OffBeatColors.ink),

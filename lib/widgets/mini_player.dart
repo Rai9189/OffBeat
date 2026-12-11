@@ -66,6 +66,7 @@ class _Player extends ConsumerWidget {
     final progress = duration.inMilliseconds > 0
         ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
+    final light = Theme.of(context).brightness == Brightness.light;
 
     // A glass pill over the tab bar: cover, title, play with the song's
     // progress as a thin ring round it, and next. Swipe for the previous
@@ -77,9 +78,17 @@ class _Player extends ConsumerWidget {
             ? EdgeInsets.zero
             : const EdgeInsets.fromLTRB(8, 8, 8, 4),
         child: Glass(
-          color: context.colors.glassRaised,
+          // In light mode a step darker than the page, with a clear edge:
+          // the page's own color made it melt into it.
+          color: light
+              ? Color.alphaBlend(
+                  context.colors.onSurface.withValues(alpha: 0.06),
+                  context.colors.glassRaised,
+                )
+              : context.colors.glassRaised,
           borderRadius: BorderRadius.circular(Radii.pill),
           outlined: true,
+          outlineAlpha: light ? 0.14 : 0.08,
           child: Material(
             type: MaterialType.transparency,
             child: _PullUp(

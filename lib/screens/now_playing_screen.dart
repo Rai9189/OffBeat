@@ -6,6 +6,7 @@ import '../core/layout.dart';
 import '../core/theme.dart';
 import '../providers/player_provider.dart';
 import '../providers/power_provider.dart';
+import '../providers/theme_provider.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/now_playing_view.dart';
 import '../widgets/song_actions.dart';
@@ -138,7 +139,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
 
   // Watched, not only listened to: the laptop's screen stays on.
   @override
-  Widget build(BuildContext context) => KeepScreenOn(child: _page(context));
+  Widget build(BuildContext context) =>
+      KeepScreenOn(child: _AlwaysDark(child: _page(context)));
 
   Widget _page(BuildContext context) {
     return GestureDetector(
@@ -171,6 +173,30 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Now Playing is dark in light mode too: a light veil over the blurred
+/// cover washed its colors out to near white, and a dark cover under dark
+/// text couldn't be read. Sheets opened from here stay dark with it.
+class _AlwaysDark extends ConsumerWidget {
+  const _AlwaysDark({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (Theme.of(context).brightness == Brightness.dark) return child;
+    final look = ref.watch(appearanceProvider);
+    final accent = ref.watch(coverAccentProvider).value ?? look.accent;
+    return Theme(
+      data: AppTheme.build(
+        skin: look.skin,
+        brightness: Brightness.dark,
+        accent: accent,
+      ),
+      child: child,
     );
   }
 }

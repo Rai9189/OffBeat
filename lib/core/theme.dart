@@ -121,6 +121,7 @@ abstract final class AppTheme {
     required Color accent,
     bool seeThrough = false,
   }) {
+    accent = accentFor(accent, brightness);
     final palette = _palette(skin, brightness);
     final dark = brightness == Brightness.dark;
     final primary = readableOn(accent, palette.background);
@@ -191,6 +192,15 @@ abstract final class AppTheme {
               );
     }
   }
+
+  /// The accent as it shows in [brightness]: the default Phosphor green
+  /// glows on dark pages but turns a dull dark green on paper, so light
+  /// mode shows it as ink. Every other accent is the same in both modes.
+  static Color accentFor(Color accent, Brightness brightness) =>
+      brightness == Brightness.light &&
+          accent.toARGB32() == OffBeatColors.accent.toARGB32()
+      ? OffBeatColors.ink
+      : accent;
 
   /// [accent], made lighter or darker until it reads well on [background]
   /// (contrast 4.5:1, the WCAG level for normal text).
