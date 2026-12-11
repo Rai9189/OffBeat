@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../core/utils/song_filter.dart';
 import '../models/song.dart';
 import '../providers/database_provider.dart';
+import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import 'glass.dart';
 import 'letter_scroller.dart';
@@ -645,7 +646,13 @@ class PlayAllBar extends ConsumerWidget {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'Scanning…',
+                          switch (ref.watch(
+                            libraryProvider.select((l) => l.progress),
+                          )) {
+                            (:final done, :final total) when total > 0 =>
+                              'Scanning $done of $total',
+                            _ => 'Scanning…',
+                          },
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
                                 color: context.colors.onSurfaceVariant,

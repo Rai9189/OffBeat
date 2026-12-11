@@ -20,6 +20,7 @@ class _EmptyScanner extends LibraryScanner {
     String? coverDir,
     Map<String, Song> known = const {},
     bool reread = true,
+    ScanProgress? onProgress,
   }) async {
     scans++;
     return [];

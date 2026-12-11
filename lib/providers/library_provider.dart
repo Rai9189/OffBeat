@@ -260,6 +260,7 @@ class LibraryState {
     this.folders = const [],
     this.isScanning = false,
     this.message,
+    this.progress,
   });
 
   /// Folders the user chose. Saved, so the app can rescan them later.
@@ -270,15 +271,23 @@ class LibraryState {
   /// permission or the result of a scan.
   final String? message;
 
+  /// While scanning: songs read out of songs found. Null before the files
+  /// are counted, and when not scanning.
+  final ({int done, int total})? progress;
+
   LibraryState copyWith({
     List<String>? folders,
     bool? isScanning,
     String? message,
+    ({int done, int total})? progress,
   }) {
+    final scanning = isScanning ?? this.isScanning;
     return LibraryState(
       folders: folders ?? this.folders,
-      isScanning: isScanning ?? this.isScanning,
+      isScanning: scanning,
       message: message,
+      // Kept while the scan goes on, dropped when it ends.
+      progress: scanning ? progress ?? this.progress : null,
     );
   }
 }
@@ -413,6 +422,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
             // Pulling to refresh reads every tag again; quiet rescans only
             // read new songs.
             reread: !quiet,
+            onProgress: (done, total) {
+              if (ref.mounted && state.isScanning) {
+                state = state.copyWith(progress: (done: done, total: total));
+              }
+            },
           );
       // Finding nothing at all more likely means the storage wasn't ready
       // than that every song was deleted; keep them and their playlists.

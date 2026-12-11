@@ -78,6 +78,37 @@ void main() {
     expect(songs.map((s) => s.title), ['A Song', 'b song', 'c song']);
   });
 
+  test('tells how far it is: from none read to all of them', () {
+    touch('a.mp3');
+    touch('b.mp3');
+    touch('c.mp3');
+    final heard = <(int, int)>[];
+
+    LibraryScanner.scanSync(
+      [root.path],
+      onProgress: (done, total) => heard.add((done, total)),
+    );
+
+    expect(heard.first, (0, 3));
+    expect(heard.last, (3, 3));
+  });
+
+  // The progress crosses from the background isolate; what arrives after
+  // the songs is not waited for, so only the scan itself is checked here.
+  test('the scan in the background works with progress on', () async {
+    touch('a.mp3');
+    touch('b.mp3');
+    final heard = <(int, int)>[];
+
+    final songs = await const LibraryScanner().scan(
+      [root.path],
+      onProgress: (done, total) => heard.add((done, total)),
+    );
+
+    expect(songs, hasLength(2));
+    expect(heard.every((p) => p.$1 <= p.$2 && p.$2 == 2), isTrue);
+  });
+
   test('ignores other file types and hidden folders', () {
     touch('song.mp3');
     touch('cover.jpg');

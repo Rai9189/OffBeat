@@ -549,7 +549,7 @@ class EmptyLibrary extends ConsumerWidget {
               ),
               const SizedBox(height: 24),
               if (isScanning)
-                const LinearProgressIndicator()
+                const _ScanProgress()
               else ...[
                 _StartCard(
                   icon: Icons.radar_outlined,
@@ -648,6 +648,36 @@ class _StartCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The first scan's bar: moving while the files are counted, then filling
+/// up, with how many songs are read so far.
+class _ScanProgress extends ConsumerWidget {
+  const _ScanProgress();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(libraryProvider.select((l) => l.progress));
+    final total = progress?.total ?? 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LinearProgressIndicator(
+          value: total == 0 ? null : progress!.done / total,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          total == 0
+              ? 'Finding songs…'
+              : 'Reading ${progress!.done} of $total songs',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: context.colors.onSurfaceVariant,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
     );
   }
 }

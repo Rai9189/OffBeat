@@ -10,6 +10,9 @@ import '../models/song.dart';
 import 'audio_permission.dart';
 import 'tag_writer.dart';
 
+/// How far a scan is: songs read so far, out of the songs found.
+typedef ScanProgress = void Function(int done, int total);
+
 /// Finds MP3 files inside the chosen music folders and reads their tags.
 class LibraryScanner {
   const LibraryScanner();
@@ -24,22 +27,37 @@ class LibraryScanner {
   ///
   /// Cover images are saved as files in [coverDir] so lists don't have to
   /// keep every image in memory.
+  ///
+  /// [onProgress] hears how many songs are read out of how many were found,
+  /// a few times a second.
   Future<List<Song>> scan(
     List<String> folders, {
     String? coverDir,
     Map<String, Song> known = const {},
     bool reread = true,
+    ScanProgress? onProgress,
   }) async {
     final indexed = await indexedMp3Files();
-    return Isolate.run(
-      () => scanSync(
-        folders,
-        coverDir: coverDir,
-        indexed: indexed,
-        known: known,
-        reread: reread,
-      ),
-    );
+    final progress = ReceivePort();
+    progress.listen((message) {
+      final [done, total] = message as List<Object?>;
+      onProgress?.call(done! as int, total! as int);
+    });
+    final send = progress.sendPort;
+    try {
+      return await Isolate.run(
+        () => scanSync(
+          folders,
+          coverDir: coverDir,
+          indexed: indexed,
+          known: known,
+          reread: reread,
+          onProgress: (done, total) => send.send([done, total]),
+        ),
+      );
+    } finally {
+      progress.close();
+    }
   }
 
   /// Collects every music file (MP3, FLAC, M4A, ...) in [folders], sorted by title: from
@@ -53,6 +71,7 @@ class LibraryScanner {
     List<String>? indexed,
     Map<String, Song> known = const {},
     bool reread = true,
+    ScanProgress? onProgress,
   }) {
     final paths = <String>{};
     if (indexed == null) {
@@ -87,7 +106,23 @@ class LibraryScanner {
       return !reread && usable ? old : readSong(path, coverDir: coverDir);
     }
 
-    return paths.map(read).toList()
+    // Told when the count is known, then about ten times a second: a call
+    // per file would slow a big scan down.
+    final total = paths.length;
+    onProgress?.call(0, total);
+    final clock = Stopwatch()..start();
+    var done = 0;
+    final songs = <Song>[];
+    for (final path in paths) {
+      songs.add(read(path));
+      done++;
+      if (clock.elapsedMilliseconds >= 100) {
+        onProgress?.call(done, total);
+        clock.reset();
+      }
+    }
+    onProgress?.call(total, total);
+    return songs
       ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
   }
 
