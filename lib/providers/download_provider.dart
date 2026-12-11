@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/utils/friendly_error.dart';
+import '../core/utils/problem_log.dart';
 import '../models/song.dart';
 import '../services/downloader.dart';
 import 'database_provider.dart';
@@ -56,6 +57,7 @@ class DownloadJob {
     this.edit = false,
     this.progress,
     this.error,
+    this.details,
     this.file,
   });
 
@@ -73,6 +75,9 @@ class DownloadJob {
   /// Why it failed, shown as it is.
   final String? error;
 
+  /// What went wrong in full, for Details.
+  final String? details;
+
   /// Where it was saved, once done.
   final String? file;
 
@@ -85,6 +90,7 @@ class DownloadJob {
     String? thumbnail,
     double? progress,
     String? error,
+    String? details,
     String? file,
   }) => DownloadJob(
     id: id,
@@ -94,6 +100,7 @@ class DownloadJob {
     edit: edit,
     progress: progress ?? this.progress,
     error: error ?? this.error,
+    details: details ?? this.details,
     file: file ?? this.file,
   );
 }
@@ -143,8 +150,9 @@ class Downloads extends Notifier<DownloadState> {
     );
     try {
       await (_preparing ??= downloader.prepare(status: _status));
-    } catch (_) {
+    } catch (error) {
       _preparing = null;
+      await logProblem('Download tools setup', error);
       rethrow;
     } finally {
       _status(null);
@@ -153,8 +161,15 @@ class Downloads extends Notifier<DownloadState> {
   }
 
   /// Videos on YouTube for [query].
-  Future<List<VideoResult>> search(String query) async =>
-      (await _tools()).search(query);
+  Future<List<VideoResult>> search(String query) async {
+    final downloader = await _tools();
+    try {
+      return await downloader.search(query);
+    } catch (error) {
+      await logProblem('Download search', error);
+      rethrow;
+    }
+  }
 
   /// Downloads [url] after those already waiting; with [edit], opens it
   /// in Edit song when done.
@@ -238,10 +253,15 @@ class Downloads extends Notifier<DownloadState> {
           }
         } catch (error) {
           // Stopped with remove(): it's gone already.
+          if (state.jobs.any((j) => j.id == job.id)) {
+            await logProblem('Download of ${job.url}', error);
+          }
           _update(
             job.id,
-            (j) =>
-                j.copyWith(error: failureMessage("Couldn't download.", error)),
+            (j) => j.copyWith(
+              error: failureMessage("Couldn't download.", error),
+              details: problemDetails(error),
+            ),
           );
         } finally {
           _running = null;

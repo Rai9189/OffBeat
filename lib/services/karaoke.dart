@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'mp4_flatten.dart';
+import 'windows_curl.dart';
 
 /// The model that hears the singer: UVR-MDX-NET-Inst_HQ_3, from Ultimate
 /// Vocal Remover's model releases on GitHub. It is downloaded once, when
@@ -36,6 +37,27 @@ class KaraokeModel {
   Future<void> download({void Function(double progress)? progress}) async {
     await Directory(folder).create(recursive: true);
     final part = File('$path.part');
+    try {
+      await _get(part, progress);
+    } catch (error) {
+      if (!curlCanHelp(error)) rethrow;
+      await curlToFile(
+        _url,
+        part.path,
+        got: (got) => progress?.call((got / bytes).clamp(0.0, 1.0)),
+      );
+    }
+    final sum = await sha256.bind(part.openRead()).first;
+    if (sum.toString() != _sha256) {
+      await part.delete();
+      throw const HttpException(
+        "The model didn't match its checksum, so it wasn't kept",
+      );
+    }
+    await part.rename(path);
+  }
+
+  Future<void> _get(File part, void Function(double)? progress) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
     try {
@@ -56,14 +78,6 @@ class KaraokeModel {
     } finally {
       client.close();
     }
-    final sum = await sha256.bind(part.openRead()).first;
-    if (sum.toString() != _sha256) {
-      await part.delete();
-      throw const HttpException(
-        "The model didn't match its checksum, so it wasn't kept",
-      );
-    }
-    await part.rename(path);
   }
 }
 

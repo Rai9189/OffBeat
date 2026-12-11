@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/utils/problem_log.dart';
 import '../models/song.dart';
 import '../services/karaoke.dart';
 import 'database_provider.dart';
@@ -20,6 +21,7 @@ class KaraokeState {
     this.progress,
     this.download,
     this.problem,
+    this.details,
   });
 
   /// Always off when the app starts: a song without its singer, with
@@ -43,6 +45,9 @@ class KaraokeState {
   /// Why the last song couldn't go karaoke, for a toast.
   final String? problem;
 
+  /// What went wrong in full, for the toast's Details.
+  final String? details;
+
   KaraokeState copyWith({
     bool? on,
     double? vocals,
@@ -50,6 +55,7 @@ class KaraokeState {
     double? Function()? progress,
     double? Function()? download,
     String? Function()? problem,
+    String? details,
   }) => KaraokeState(
     on: on ?? this.on,
     vocals: vocals ?? this.vocals,
@@ -57,6 +63,7 @@ class KaraokeState {
     progress: progress == null ? this.progress : progress(),
     download: download == null ? this.download : download(),
     problem: problem == null ? this.problem : problem(),
+    details: details ?? this.details,
   );
 }
 
@@ -149,8 +156,9 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
           },
         );
       } catch (error) {
-        _log('model download failed: $error');
+        _log('model download failed: ${problemDetails(error)}');
         state = state.copyWith(
+          details: 'Downloading the karaoke model: ${problemDetails(error)}',
           on: false,
           download: () => null,
           problem: () =>
@@ -218,9 +226,12 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
         await _swap(() => handler.setPlayedFile(song.path, file));
         _log('run $run: playing karaoke of "${song.title}"');
       } catch (error) {
-        _log('run $run: failed "${song.path}": $error');
+        _log('run $run: failed "${song.path}": ${problemDetails(error)}');
         if (i == 0 && run == _run) {
           state = state.copyWith(
+            details:
+                'Making the karaoke version of "${song.path}": '
+                '${problemDetails(error)}',
             problem: () =>
                 'Couldn\'t make a karaoke version of '
                 '"${song.title}"',
@@ -262,5 +273,6 @@ List<Song> karaokeSongs(List<Song> queue, int? current) =>
     ? const []
     : queue.sublist(current, (current + 2).clamp(0, queue.length));
 
-/// What karaoke did, in the debug console only.
-void _log(String line) => debugPrint('Karaoke: $line');
+/// What karaoke did, kept in errors.log too: if the app closes in the
+/// middle of making a version, the last line says where.
+void _log(String line) => writeLog('Karaoke: $line').ignore();

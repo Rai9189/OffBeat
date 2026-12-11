@@ -31,6 +31,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/lyrics_view.dart';
 import '../widgets/now_playing_view.dart';
 import '../widgets/player_controls.dart';
+import '../widgets/problem_details.dart';
 import '../widgets/queue_sheet.dart';
 import '../widgets/sleep_timer_button.dart';
 import '../widgets/song_list.dart';
@@ -544,7 +545,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
     });
     ref.listen(karaokeProvider.select((k) => k.problem), (_, problem) {
-      if (problem != null) _showSnackBar(problem);
+      if (problem == null) return;
+      final details = ref.read(karaokeProvider).details;
+      _showSnackBar(
+        problem,
+        actionLabel: details == null ? null : 'Details',
+        onAction: () => showProblemDetails(context, details!),
+      );
     });
     ref.listen(failedSongProvider, (_, failed) {
       final song = failed.value;

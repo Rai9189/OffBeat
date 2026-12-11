@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'windows_curl.dart';
+
 /// One cover found online: a small picture for the grid, a big one to save.
 typedef CoverResult = ({String thumbnail, String full, String label});
 
@@ -50,7 +52,15 @@ String searchQuery(String artist, String title) => '$artist $title'
 Future<Uint8List> downloadBytes(String url, {String? userAgent}) async {
   final uri = Uri.parse(url);
   if (uri.scheme == 'data') return uri.data!.contentAsBytes();
+  try {
+    return await _dartBytes(uri, userAgent);
+  } catch (error) {
+    if (!curlCanHelp(error)) rethrow;
+    return curlBytes(url, userAgent: userAgent);
+  }
+}
 
+Future<Uint8List> _dartBytes(Uri uri, String? userAgent) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   try {
     final request = await client.getUrl(uri);

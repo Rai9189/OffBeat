@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../core/theme.dart';
 import '../core/utils/format_duration.dart';
 import '../core/utils/friendly_error.dart';
+import '../core/utils/problem_log.dart';
 import '../models/song.dart';
 import '../providers/download_provider.dart';
 import '../providers/library_provider.dart';
@@ -13,6 +14,7 @@ import '../services/audio_permission.dart';
 import '../services/downloader.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/problem_details.dart';
 import 'edit_song_screen.dart';
 
 /// Laptop only: paste a link (YouTube, YouTube Music, SoundCloud, ...) or
@@ -166,9 +168,22 @@ class _DownloadScreenState extends ConsumerState<DownloadScreen> {
               icon: Icons.wifi_off_outlined,
               title: "Couldn't search",
               hint: errorReason(snapshot.error!) ?? 'Try again.',
-              action: FilledButton.tonal(
-                onPressed: _go,
-                child: const Text('Try again'),
+              action: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                children: [
+                  FilledButton.tonal(
+                    onPressed: _go,
+                    child: const Text('Try again'),
+                  ),
+                  TextButton(
+                    onPressed: () => showProblemDetails(
+                      context,
+                      problemDetails(snapshot.error!),
+                    ),
+                    child: const Text('Details'),
+                  ),
+                ],
               ),
             ),
           );
@@ -506,6 +521,12 @@ class _JobTile extends ConsumerWidget {
               ],
             ),
           ),
+          if (job.details case final details? when job.failed)
+            IconButton(
+              tooltip: 'Details',
+              icon: const Icon(Icons.info_outline_rounded),
+              onPressed: () => showProblemDetails(context, details),
+            ),
           if (job.failed)
             IconButton(
               tooltip: 'Try again',

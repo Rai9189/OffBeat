@@ -10,6 +10,7 @@ import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
 import '../core/utils/friendly_error.dart';
+import '../core/utils/problem_log.dart';
 
 import 'cover_search.dart';
 import 'mp4_flatten.dart';
@@ -43,29 +44,57 @@ class Downloader {
   /// first time it takes a while. Then, once a week, lets yt-dlp update
   /// itself, as YouTube changes often.
   Future<void> prepare({void Function(String status)? status}) async {
+    var step = 'Making the tools folder $toolsDir';
+    try {
+      await _prepare(status, (now) => step = now);
+    } on DownloadException catch (error) {
+      if (error.details != null) rethrow;
+      throw DownloadException(error.message, details: '$step: $error');
+    } catch (error) {
+      throw DownloadException(
+        errorReason(error) ?? "The download tools couldn't be set up.",
+        details: '$step: $error',
+      );
+    }
+  }
+
+  Future<void> _prepare(
+    void Function(String status)? status,
+    void Function(String step) step,
+  ) async {
     await Directory(toolsDir).create(recursive: true);
     if (!await File(ytDlp).exists()) {
       status?.call('Getting yt-dlp…');
+      step('Getting yt-dlp from $_ytDlpRelease');
       final sums = utf8.decode(
         await downloadBytes('$_ytDlpRelease/SHA2-256SUMS'),
       );
       final bytes = await downloadBytes('$_ytDlpRelease/yt-dlp.exe');
       _check(bytes, sumFor(sums, 'yt-dlp.exe'), 'yt-dlp');
+      step('Saving $ytDlp');
       await File(ytDlp).writeAsBytes(bytes);
       await File(_updated).writeAsString('${DateTime.now()}');
     }
     if (!await File(deno).exists()) {
       status?.call('Getting deno…');
+      step('Getting deno from $_denoZip');
       final sum = utf8.decode(await downloadBytes('$_denoZip.sha256sum'));
       final bytes = await downloadBytes(_denoZip);
       _check(bytes, sumFor(sum, null), 'deno');
       final zip = p.join(toolsDir, 'deno.zip');
       await File(zip).writeAsBytes(bytes);
       // Windows' own tar opens zip files.
+      step('Unpacking $zip');
       final unzip = await Process.run('tar', ['-xf', zip, '-C', toolsDir]);
       await File(zip).delete();
       if (unzip.exitCode != 0 || !await File(deno).exists()) {
-        throw const DownloadException("The download tools couldn't be set up.");
+        throw DownloadException(
+          "The download tools couldn't be set up.",
+          details:
+              'Unpacking deno: tar exit ${unzip.exitCode}, '
+              'deno.exe there: ${await File(deno).exists()}\n'
+              '${unzip.stderr}',
+        );
       }
     }
     final stamp = File(_updated);
@@ -75,6 +104,7 @@ class Downloader {
     if (last == null ||
         DateTime.now().difference(last) > const Duration(days: 7)) {
       status?.call('Updating yt-dlp…');
+      step('Updating yt-dlp');
       // A failed update keeps the old yt-dlp, which may still work.
       await Process.run(ytDlp, ['-U']);
       await stamp.writeAsString('${DateTime.now()}');
@@ -89,7 +119,18 @@ class Downloader {
     }
   }
 
-  List<String> get _common => ['--no-warnings', '--js-runtimes', 'deno:$deno'];
+  /// UTF-8 output: otherwise Windows' old code page turns "é" in a title
+  /// into a byte that isn't UTF-8, and reading it failed.
+  List<String> get _common => [
+    '--no-warnings',
+    '--encoding',
+    'utf-8',
+    '--js-runtimes',
+    'deno:$deno',
+  ];
+
+  /// Reads yt-dlp's output without failing on a stray byte.
+  static const _text = Utf8Codec(allowMalformed: true);
 
   /// Videos on YouTube for [query]: the song's official audio first.
   Future<List<VideoResult>> search(String query) async {
@@ -101,12 +142,15 @@ class Downloader {
         '--dump-single-json',
         'ytsearch15:$query',
       ],
-      stdoutEncoding: utf8,
-      stderrEncoding: utf8,
+      stdoutEncoding: _text,
+      stderrEncoding: _text,
     );
     if (result.exitCode != 0) {
       debugPrint('yt-dlp search: ${result.stderr}');
-      throw DownloadException(errorOf(result.stderr as String));
+      throw DownloadException(
+        errorOf(result.stderr as String),
+        details: 'yt-dlp search, exit ${result.exitCode}:\n${result.stderr}',
+      );
     }
     return rankResults(parseSearch(result.stdout as String));
   }
@@ -145,9 +189,9 @@ class Downloader {
       started?.call(process);
       Map<String, dynamic>? info;
       final errors = StringBuffer();
-      final err = process.stderr.transform(utf8.decoder).forEach(errors.write);
+      final err = process.stderr.transform(_text.decoder).forEach(errors.write);
       await process.stdout
-          .transform(utf8.decoder)
+          .transform(_text.decoder)
           .transform(const LineSplitter())
           .forEach((line) {
             if (line.startsWith('{')) {
@@ -165,7 +209,10 @@ class Downloader {
       final code = await process.exitCode;
       if (code != 0 || info == null) {
         debugPrint('yt-dlp download: $errors');
-        throw DownloadException(errorOf(errors.toString()));
+        throw DownloadException(
+          errorOf(errors.toString()),
+          details: 'yt-dlp download, exit $code:\n$errors',
+        );
       }
       final audio = temp.listSync().whereType<File>().firstOrNull;
       if (audio == null) {
@@ -239,11 +286,14 @@ class Downloader {
 }
 
 /// Something went wrong downloading; [message] is shown as it is.
-class DownloadException implements Exception, UserFacingError {
-  const DownloadException(this.message);
+class DownloadException implements Exception, UserFacingError, DetailedError {
+  const DownloadException(this.message, {this.details});
 
   @override
   final String message;
+
+  @override
+  final String? details;
 
   @override
   String toString() => message;
