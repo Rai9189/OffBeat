@@ -9,8 +9,9 @@ import 'cover_art.dart';
 import 'glass.dart';
 import 'toast.dart';
 
-/// A sheet to share lyrics as a picture: a card in a flat color with the
-/// cover, the song and the lines picked from [lines] starting at [start].
+/// A sheet to share lyrics as a picture: a card with the cover, the song
+/// and the lines picked from [lines] starting at [start], on the blurred
+/// cover or a flat color.
 Future<void> showLyricShareSheet(
   BuildContext context, {
   required Song song,
@@ -20,6 +21,9 @@ Future<void> showLyricShareSheet(
   context: context,
   builder: (_) => _LyricShareSheet(song: song, lines: lines, start: start),
 );
+
+/// The card's backgrounds, in the order they are offered.
+enum _CardLook { blur, coverColor, ink, white, accent }
 
 class _LyricShareSheet extends StatefulWidget {
   const _LyricShareSheet({
@@ -41,9 +45,13 @@ class _LyricShareSheetState extends State<_LyricShareSheet> {
   int _count = 2;
   bool _sharing = false;
 
-  /// The card's color: from the cover once it's read, or a palette one.
+  /// The cover's main color, once it's read.
   Color? _coverColor;
-  int _swatch = 0;
+
+  /// The blurred cover when there is one, else ink.
+  late _CardLook _look = widget.song.coverPath == null
+      ? _CardLook.ink
+      : _CardLook.blur;
 
   @override
   void initState() {
@@ -72,11 +80,23 @@ class _LyricShareSheetState extends State<_LyricShareSheet> {
       if (line.trim().isNotEmpty) line,
   ].take(_count).toList();
 
-  List<Color> get _swatches => [
-    ?_coverColor,
-    OffBeatColors.ink,
-    OffBeatColors.accent,
+  /// Kept by kind, so the pick stays put when the cover color turns up.
+  List<_CardLook> get _looks => [
+    if (widget.song.coverPath != null) _CardLook.blur,
+    if (_coverColor != null) _CardLook.coverColor,
+    _CardLook.ink,
+    _CardLook.white,
+    _CardLook.accent,
   ];
+
+  /// The flat color of [look]; null for the blurred cover.
+  Color? _colorOf(_CardLook look) => switch (look) {
+    _CardLook.blur => null,
+    _CardLook.coverColor => _coverColor,
+    _CardLook.ink => OffBeatColors.ink,
+    _CardLook.white => Colors.white,
+    _CardLook.accent => OffBeatColors.accent,
+  };
 
   Future<void> _share() async {
     setState(() => _sharing = true);
@@ -98,8 +118,7 @@ class _LyricShareSheetState extends State<_LyricShareSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final swatches = _swatches;
-    final background = swatches[_swatch.clamp(0, swatches.length - 1)];
+    final looks = _looks;
     final available = [
       for (final line in widget.lines.skip(widget.start))
         if (line.trim().isNotEmpty) line,
@@ -119,7 +138,7 @@ class _LyricShareSheetState extends State<_LyricShareSheet> {
                   child: _Card(
                     song: widget.song,
                     lines: _picked,
-                    background: background,
+                    background: _colorOf(_look),
                   ),
                 ),
               ),
@@ -127,23 +146,39 @@ class _LyricShareSheetState extends State<_LyricShareSheet> {
             const SizedBox(height: 16),
             Row(
               children: [
-                for (final (i, color) in swatches.indexed)
+                for (final look in looks)
                   Padding(
                     padding: const EdgeInsets.only(right: 10),
                     child: Semantics(
                       button: true,
-                      selected: i == _swatch,
-                      label: 'Card color ${i + 1}',
+                      selected: look == _look,
+                      label: switch (look) {
+                        _CardLook.blur => 'Blurred cover',
+                        _CardLook.coverColor => 'Cover color',
+                        _CardLook.ink => 'Black',
+                        _CardLook.white => 'White',
+                        _CardLook.accent => 'Green',
+                      },
                       child: GestureDetector(
-                        onTap: () => setState(() => _swatch = i),
+                        onTap: () => setState(() => _look = look),
                         child: Container(
                           width: 30,
                           height: 30,
                           decoration: BoxDecoration(
-                            color: color,
+                            color: _colorOf(look),
+                            // The blurred cover shows as the cover itself.
+                            image: look == _CardLook.blur
+                                ? DecorationImage(
+                                    image: coverImage(
+                                      widget.song.coverPath!,
+                                      width: 64,
+                                    ),
+                                    fit: BoxFit.cover,
+                                  )
+                                : null,
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: i == _swatch
+                              color: look == _look
                                   ? colors.onSurface
                                   : colors.onSurface.withValues(alpha: 0.2),
                               width: 2,
@@ -186,7 +221,8 @@ class _LyricShareSheetState extends State<_LyricShareSheet> {
 }
 
 /// The picture itself, 4:5 like a post: song at the top, the lines big,
-/// the OffBeat mark at the bottom. Flat color, ivory or ink text.
+/// the OffBeat mark at the bottom. On a flat color with ivory or ink text,
+/// or with [background] null on the cover blurred under a dark veil.
 class _Card extends StatelessWidget {
   const _Card({
     required this.song,
@@ -196,99 +232,121 @@ class _Card extends StatelessWidget {
 
   final Song song;
   final List<String> lines;
-  final Color background;
+  final Color? background;
 
   @override
   Widget build(BuildContext context) {
-    final light = background.computeLuminance() > 0.4;
+    final background = this.background;
+    final cover = song.coverPath;
+    final light = background != null && background.computeLuminance() > 0.4;
     final text = light ? OffBeatColors.ink : OffBeatColors.textPrimary;
     final quiet = text.withValues(alpha: 0.7);
 
     return MediaQuery.withNoTextScaling(
       child: AspectRatio(
         aspectRatio: 4 / 5,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(Radii.large),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    CoverArt(
-                      coverPath: song.coverPath,
-                      title: song.title,
-                      artist: song.artist,
-                      size: 44,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            song.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: text,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
-                            ),
-                          ),
-                          Text(
-                            song.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: quiet, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Radii.large),
+          child: Stack(
+            fit: StackFit.passthrough,
+            children: [
+              if (background != null)
+                Positioned.fill(child: ColoredBox(color: background))
+              else if (cover != null) ...[
+                // Tiny and stretched smooth: as soft as a blur, as the Now
+                // Playing backdrop does it.
+                Positioned.fill(
+                  child: Image(
+                    image: coverImage(cover, width: 10),
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.high,
+                  ),
                 ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: SizedBox(
-                        width: 272,
-                        child: Text(
-                          lines.join('\n'),
-                          style: TextStyle(
-                            color: text,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                            height: 1.25,
-                            letterSpacing: -0.3,
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: OffBeatColors.ink.withValues(alpha: 0.5),
+                  ),
+                ),
+              ],
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CoverArt(
+                          coverPath: song.coverPath,
+                          title: song.title,
+                          artist: song.artist,
+                          size: 44,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                song.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: text,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              Text(
+                                song.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: quiet, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: SizedBox(
+                            width: 272,
+                            child: Text(
+                              lines.join('\n'),
+                              style: TextStyle(
+                                color: text,
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                height: 1.25,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    SvgPicture.asset('assets/logo/offbeat.svg', width: 18),
-                    const SizedBox(width: 6),
-                    Text(
-                      'OffBeat',
-                      style: TextStyle(
-                        color: quiet,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                      ),
+                    Row(
+                      children: [
+                        SvgPicture.asset('assets/logo/offbeat.svg', width: 18),
+                        const SizedBox(width: 6),
+                        Text(
+                          'OffBeat',
+                          style: TextStyle(
+                            color: quiet,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

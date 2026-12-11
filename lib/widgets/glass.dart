@@ -76,7 +76,10 @@ extension GlassColors on ColorScheme {
 
 /// A sheet from the bottom in raised glass with a handle on top, so every
 /// sheet in the app looks and closes the same way. On the laptop it is a
-/// dialog in the middle of the window instead, as desktop apps do.
+/// dialog in the middle of the window instead, as desktop apps do. On a
+/// phone turned sideways (wide but short) it is a panel along the right
+/// edge: a dialog filled the whole screen, and this way the page stays in
+/// view.
 ///
 /// [maxWidth] is the dialog's, for content laid out in columns there.
 Future<T?> showGlassSheet<T>({
@@ -89,6 +92,32 @@ Future<T?> showGlassSheet<T>({
       from: context,
       to: Navigator.of(context, rootNavigator: true).context,
     );
+    final size = MediaQuery.sizeOf(context);
+    if (size.height < sidePanelHeight) {
+      return showGeneralDialog<T>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: 'Close',
+        barrierColor: Colors.black.withValues(alpha: 0.4),
+        transitionDuration: context.motion(const Duration(milliseconds: 220)),
+        transitionBuilder: (context, animation, _, child) => SlideTransition(
+          position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(
+            CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+              reverseCurve: Curves.easeInCubic,
+            ),
+          ),
+          child: child,
+        ),
+        pageBuilder: (dialogContext, _, _) => themes.wrap(
+          GlassSidePanel(
+            width: (size.width / 2).clamp(360.0, 460.0),
+            child: Builder(builder: builder),
+          ),
+        ),
+      );
+    }
     return showGeneralDialog<T>(
       context: context,
       barrierDismissible: true,
@@ -122,6 +151,48 @@ Future<T?> showGlassSheet<T>({
     backgroundColor: Colors.transparent,
     builder: (sheetContext) => GlassSheet(child: Builder(builder: builder)),
   );
+}
+
+/// Wide windows shorter than this show sheets as a side panel: a phone
+/// turned sideways.
+const sidePanelHeight = 500.0;
+
+/// A sheet's content as a panel along the right edge of a short, wide
+/// screen: full height, scrolling, the page still showing on the left.
+class GlassSidePanel extends StatelessWidget {
+  const GlassSidePanel({super.key, required this.child, required this.width});
+
+  final Widget child;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    const radius = BorderRadius.horizontal(left: Radius.circular(Radii.large));
+    return Align(
+      alignment: Alignment.centerRight,
+      child: SizedBox(
+        width: width,
+        height: double.infinity,
+        child: Glass(
+          color: context.colors.glassRaised,
+          borderRadius: radius,
+          outlined: true,
+          child: SafeArea(
+            left: false,
+            child: Material(
+              type: MaterialType.transparency,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 12),
+                // Sheets size to their content; here they get the height and
+                // scroll inside it.
+                child: Align(alignment: Alignment.topCenter, child: child),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// A sheet's content as a dialog in the middle of a wide window: raised
