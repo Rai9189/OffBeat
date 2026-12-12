@@ -9,7 +9,7 @@
 ![Flutter](https://img.shields.io/badge/Flutter-161a19?style=flat-square&logo=flutter&logoColor=47d4a9)
 ![Android](https://img.shields.io/badge/Android-161a19?style=flat-square&logo=android&logoColor=47d4a9)
 ![Windows](https://img.shields.io/badge/Windows-161a19?style=flat-square&logo=windows11&logoColor=47d4a9)
-![Version](https://img.shields.io/badge/version-1.3.0-47d4a9?style=flat-square&labelColor=161a19)
+![Version](https://img.shields.io/badge/version-1.3.1-47d4a9?style=flat-square&labelColor=161a19)
 
 </div>
 
