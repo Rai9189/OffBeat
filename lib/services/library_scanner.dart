@@ -98,14 +98,7 @@ class LibraryScanner {
         _collect(Directory(folder), paths);
       }
     } else {
-      paths.addAll(
-        indexed.where(
-          (path) =>
-              isAudioFile(path) &&
-              _isVisibleIn(folders, path) &&
-              File(path).existsSync(),
-        ),
-      );
+      paths.addAll(indexed.where((path) => whyLeftOut(folders, path) == null));
     }
     paths.addAll(
       known.keys.where(
@@ -143,6 +136,22 @@ class LibraryScanner {
     onProgress?.call(total, total);
     return songs
       ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+  }
+
+  /// Why a scan leaves out [path], a file Android lists, or null when it
+  /// reads it. Library check shows these reasons.
+  static String? whyLeftOut(List<String> folders, String path) {
+    if (!isAudioFile(path)) return 'Not a kind of file OffBeat plays';
+    if (!folders.any((folder) => p.isWithin(folder, path))) {
+      return 'Outside your music folders';
+    }
+    if (!_isVisibleIn(folders, path)) {
+      return 'In a folder whose name starts with a dot, which stays hidden';
+    }
+    if (!File(path).existsSync()) {
+      return "Android lists it, but OffBeat can't find the file";
+    }
+    return null;
   }
 
   /// Whether [path] is inside one of [folders], not in a hidden folder.

@@ -1,7 +1,11 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+
+import 'library_scanner.dart';
+import 'tag_writer.dart';
 
 /// What's wrong with a music file.
 enum FileProblem {
@@ -87,5 +91,70 @@ String? sniffFormat(String path) {
     return null;
   } finally {
     file.closeSync();
+  }
+}
+
+/// A music file in the music folders that isn't in the library, and why.
+typedef LeftOut = ({String path, String why});
+
+/// Music files in [folders] that aren't among [library]'s paths, with the
+/// reason: from Android's media list ([indexed], the files a scan reads on
+/// Android), and in the folders the library's songs are in, files Android
+/// doesn't list. Runs in a background isolate.
+Future<List<LeftOut>> leftOutFiles({
+  required List<String> folders,
+  required List<String>? indexed,
+  required Set<String> library,
+}) => Isolate.run(() => findLeftOut(folders, indexed, library));
+
+@visibleForTesting
+List<LeftOut> findLeftOut(
+  List<String> folders,
+  List<String>? indexed,
+  Set<String> library,
+) {
+  final found = <LeftOut>[];
+  final listed = <String>{...?indexed};
+  for (final path in listed) {
+    if (library.contains(path) || !isAudioFile(path)) continue;
+    if (!folders.any((folder) => p.isWithin(folder, path))) continue;
+    var why =
+        LibraryScanner.whyLeftOut(folders, path) ??
+        'Not added by the last scan. Try scanning again';
+    if (why.contains("can't find")) why += ' (${_openError(path)})';
+    found.add((path: path, why: why));
+  }
+  if (indexed != null) {
+    for (final folder in {for (final path in library) p.dirname(path)}) {
+      final List<FileSystemEntity> files;
+      try {
+        files = Directory(folder).listSync();
+      } on FileSystemException {
+        continue;
+      }
+      for (final file in files.whereType<File>()) {
+        // Named as the library and Android name it (the same separators).
+        final path = p.join(folder, p.basename(file.path));
+        if (isAudioFile(path) &&
+            !library.contains(path) &&
+            !listed.contains(path)) {
+          found.add((
+            path: path,
+            why: "Android hasn't listed it in its media yet",
+          ));
+        }
+      }
+    }
+  }
+  return found..sort((a, b) => a.path.compareTo(b.path));
+}
+
+/// What opening [path] says, for the details of a file OffBeat can't find.
+String _openError(String path) {
+  try {
+    File(path).openSync().closeSync();
+    return 'opens now';
+  } on FileSystemException catch (error) {
+    return error.osError?.message ?? error.message;
   }
 }

@@ -9,6 +9,7 @@ import '../core/utils/friendly_error.dart';
 import '../models/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/song_editor_provider.dart';
+import '../services/audio_permission.dart';
 import '../services/library_check.dart';
 import '../services/tag_writer.dart';
 import '../widgets/toast.dart';
@@ -29,6 +30,9 @@ class LibraryCheckScreen extends ConsumerStatefulWidget {
 
 class _LibraryCheckState extends ConsumerState<LibraryCheckScreen> {
   List<FileCheck>? _problems;
+
+  /// Music files in the music folders that the library doesn't have.
+  List<LeftOut> _leftOut = const [];
   var _checked = 0;
   final _working = <String>{};
 
@@ -43,10 +47,19 @@ class _LibraryCheckState extends ConsumerState<LibraryCheckScreen> {
     await ref.read(allSongsProvider.future);
     final songs = ref.read(songsProvider).value ?? const <Song>[];
     final problems = await checkFiles([for (final s in songs) s.path]);
+    final leftOut = await leftOutFiles(
+      folders: ref.read(libraryProvider).folders,
+      indexed: await indexedMp3Files(),
+      library: {
+        for (final s in ref.read(allSongsProvider).value ?? const <Song>[])
+          s.path,
+      },
+    );
     if (mounted) {
       setState(() {
         _checked = songs.length;
         _problems = problems;
+        _leftOut = leftOut;
       });
     }
   }
@@ -150,6 +163,26 @@ class _LibraryCheckState extends ConsumerState<LibraryCheckScreen> {
           if (unreadable.isNotEmpty) ...[
             SettingsSectionHeader("Can't be read · ${unreadable.length}"),
             SettingsGroup(children: [for (final c in unreadable) _row(c)]),
+          ],
+          if (_leftOut.isNotEmpty) ...[
+            SettingsSectionHeader('Not in your library · ${_leftOut.length}'),
+            SettingsGroup(
+              children: [
+                for (final file in _leftOut)
+                  ListTile(
+                    leading: const Icon(Icons.music_off_outlined),
+                    title: Text(
+                      p.basename(file.path),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${p.basename(p.dirname(file.path))}\n${file.why}',
+                    ),
+                    isThreeLine: true,
+                  ),
+              ],
+            ),
           ],
           const SizedBox(height: 24),
         ],
