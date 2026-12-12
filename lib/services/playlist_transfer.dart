@@ -46,8 +46,10 @@ class PlaylistTransfer {
     'lastSongPath',
     'lastPositionMs',
     'online',
+    SettingsRepository.downloadFolderKey,
   };
   static const _romajiPrefix = 'romajiFixes:';
+  static const _soundPrefix = SettingsRepository.songSoundPrefix;
   static const _readingPrefix = SettingsRepository.readingPrefix;
 
   /// [settings] false leaves settings out, e.g. for a sync, where each
@@ -99,12 +101,14 @@ class PlaylistTransfer {
     final songs = <Map<String, Object?>>[];
     for (final row in await _db.select(_db.songs).get()) {
       final romaji = saved['$_romajiPrefix${row.path}'];
+      final sound = saved['$_soundPrefix${row.path}'];
       final times = played[row.path];
       if (!row.isFavorite &&
           !hidden.contains(row.path) &&
           row.playCount == 0 &&
           times == null &&
-          romaji == null) {
+          romaji == null &&
+          sound == null) {
         continue;
       }
       songs.add({
@@ -116,6 +120,7 @@ class PlaylistTransfer {
         if (row.playCount > 0) 'playCount': row.playCount,
         'played': ?times,
         if (romaji != null) 'romaji': jsonDecode(romaji),
+        if (sound != null) 'sound': jsonDecode(sound),
       });
     }
     return {
@@ -132,6 +137,7 @@ class PlaylistTransfer {
           for (final MapEntry(:key, :value) in saved.entries)
             if (!_deviceSettings.contains(key) &&
                 !key.startsWith(_romajiPrefix) &&
+                !key.startsWith(_soundPrefix) &&
                 !key.startsWith(_readingPrefix))
               key: value,
         },
@@ -241,6 +247,18 @@ class PlaylistTransfer {
                 ),
               );
         }
+        // Only where this side has none: what was set here stays.
+        if (item['sound'] case {'speed': num speed, 'pitch': num pitch}) {
+          await _db
+              .into(_db.settings)
+              .insert(
+                SettingsCompanion.insert(
+                  key: '$_soundPrefix${song.path}',
+                  value: jsonEncode({'speed': speed, 'pitch': pitch}),
+                ),
+                mode: InsertMode.insertOrIgnore,
+              );
+        }
         plays += await _addPlays(song.path, [
           for (final t in item['played'] as List? ?? const []) t as int,
         ], item['playCount'] as int? ?? 0);
@@ -259,6 +277,7 @@ class PlaylistTransfer {
           if (key is! String || value is! String) continue;
           if (_deviceSettings.contains(key) ||
               key.startsWith(_romajiPrefix) ||
+              key.startsWith(_soundPrefix) ||
               key.startsWith(_readingPrefix)) {
             continue;
           }

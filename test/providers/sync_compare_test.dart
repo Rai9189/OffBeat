@@ -7,11 +7,17 @@ void main() {
   final monday = DateTime(2026, 12, 7);
   final tuesday = DateTime(2026, 12, 8);
 
-  ({Song song, int size, DateTime modified}) mine(
+  MySong mine(
     String path, {
     int size = 100,
     DateTime? modified,
-  }) => (song: Song.fromPath(path), size: size, modified: modified ?? monday);
+    String? audio,
+  }) => (
+    song: Song.fromPath(path),
+    size: size,
+    modified: modified ?? monday,
+    audio: audio,
+  );
 
   RemoteSong theirs(
     int index,
@@ -19,6 +25,7 @@ void main() {
     int size = 100,
     DateTime? modified,
     String? title,
+    String? audio,
   }) => (
     index: index,
     file: file,
@@ -26,6 +33,7 @@ void main() {
     artist: Song.unknownArtist,
     size: size,
     modified: modified ?? monday,
+    audio: audio,
   );
 
   test('songs only one side has', () {
@@ -63,5 +71,37 @@ void main() {
       [theirs(0, 'Gone.mp3', size: 0)],
     );
     expect(result.changed, isEmpty);
+  });
+
+  test('the same sound under another name is the same song, renamed', () {
+    final result = compareLibraries(
+      [mine('/m/Kaiju.mp3', audio: 'k', modified: tuesday)],
+      [theirs(0, 'Kaijuu - Sakanaction.mp3', title: 'X', audio: 'k')],
+    );
+    expect(result.onlyHere, isEmpty);
+    expect(result.onlyThere, isEmpty);
+    final change = result.changed.single;
+    expect(change.mine.path, '/m/Kaiju.mp3');
+    expect(change.theirs.file, 'Kaijuu - Sakanaction.mp3');
+    expect(change.theirsNewer, isFalse);
+    expect(change.mineModified, tuesday);
+  });
+
+  test('the same sound, name and size is not a change', () {
+    final result = compareLibraries(
+      [mine('/m/Same.mp3', audio: 's')],
+      [theirs(0, 'same.mp3', audio: 's')],
+    );
+    expect(result.changed, isEmpty);
+    expect(result.onlyHere, isEmpty);
+    expect(result.onlyThere, isEmpty);
+  });
+
+  test('without fingerprints (older OffBeat), names still match', () {
+    final result = compareLibraries(
+      [mine('/m/Old.mp3', audio: 'o')],
+      [theirs(0, 'Old.mp3', size: 150)],
+    );
+    expect(result.changed.single.theirs.file, 'Old.mp3');
   });
 }

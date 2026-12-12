@@ -145,8 +145,8 @@ class _DownloadScreenState extends ConsumerState<DownloadScreen> {
           icon: Icons.download_rounded,
           title: 'Find a song',
           hint:
-              'Paste a link from YouTube, YouTube Music or SoundCloud, or '
-              'search YouTube.',
+              'Paste a link from YouTube, SoundCloud and many other sites, '
+              'or search YouTube.',
         ),
       );
     }

@@ -226,9 +226,10 @@ class Downloads extends Notifier<DownloadState> {
         _update(job.id, (j) => j.copyWith(progress: 0));
         try {
           final downloader = await _tools();
+          final folder = await ref.read(inboxProvider.notifier).folder;
           final file = await downloader.download(
             job.url,
-            syncInbox,
+            folder,
             progress: (done) =>
                 _update(job.id, (j) => j.copyWith(progress: done)),
             started: (process) => _running = process,
@@ -243,7 +244,7 @@ class Downloads extends Notifier<DownloadState> {
           );
           // Into the library (and so to the phone's Sync page) before it
           // shows as done, so Play and Edit find it.
-          await ref.read(libraryProvider.notifier).includeFolder(syncInbox);
+          await ref.read(libraryProvider.notifier).includeFolder(folder);
           _update(job.id, (j) => j.copyWith(progress: 1, file: file));
           if (job.edit || ref.read(editAfterDownloadProvider)) {
             final song = await songAt(file);

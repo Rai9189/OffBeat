@@ -8,12 +8,14 @@ void main() {
   late SyncHost host;
   late List<String> received;
   late List<String> arrived;
+  late List<(String, String)> renamed;
   late Directory laptop;
   late Directory phone;
 
   setUp(() async {
     received = [];
     arrived = [];
+    renamed = [];
     laptop = Directory.systemTemp.createTempSync('offbeat_laptop');
     phone = Directory.systemTemp.createTempSync('offbeat_phone');
     final song = File('${laptop.path}/Big In Japan.mp3')
@@ -30,6 +32,7 @@ void main() {
       ],
       inbox: '${laptop.path}/OffBeat',
       received: arrived.add,
+      replaced: (from, to) => renamed.add((from, to)),
     );
   });
 
@@ -88,27 +91,53 @@ void main() {
     );
   });
 
-  test('a newer copy replaces the same song, either way', () async {
+  test('the copy kept replaces the other, file name too', () async {
     final offered = (await syncWith(peer(), '0482', '')).library.single;
     expect(
       offered.modified.difference(DateTime.now()).abs(),
       lessThan(const Duration(minutes: 1)),
     );
 
-    // The laptop's copy goes over the phone's older one.
-    final old = File('${phone.path}/Big In Japan.mp3')
+    // The laptop's copy goes over the phone's, and takes its name.
+    final old = File('${phone.path}/big in japan (1).mp3')
       ..writeAsBytesSync([1, 2, 3]);
-    await fetchSong(peer(), '0482', offered, phone.path, replacing: old.path);
-    expect(old.lengthSync(), 300000);
+    final saved = await fetchSong(
+      peer(),
+      '0482',
+      offered,
+      phone.path,
+      replacing: old.path,
+    );
+    expect(p.basename(saved), 'Big In Japan.mp3');
+    expect(File(saved).lengthSync(), 300000);
+    expect(old.existsSync(), isFalse);
 
-    // The phone's edited copy goes over the laptop's.
-    final edited = File('${phone.path}/edited.mp3')
+    // The phone's edited copy goes over the laptop's, under the phone's
+    // name.
+    final edited = File('${phone.path}/Big In Japan (Live).mp3')
+      ..writeAsBytesSync(List.generate(1000, (i) => i % 3));
+    await sendSong(peer(), '0482', edited.path, replaces: offered);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final there = File('${laptop.path}/Big In Japan (Live).mp3');
+    expect(there.readAsBytesSync(), edited.readAsBytesSync());
+    expect(File('${laptop.path}/Big In Japan.mp3').existsSync(), isFalse);
+    expect(arrived, isEmpty);
+    expect(
+      [for (final (from, to) in renamed) (p.basename(from), p.basename(to))],
+      [('Big In Japan.mp3', 'Big In Japan (Live).mp3')],
+    );
+  });
+
+  test('a copy kept under the same name just replaces it', () async {
+    final offered = (await syncWith(peer(), '0482', '')).library.single;
+    final edited = File('${phone.path}/Big In Japan.mp3')
       ..writeAsBytesSync(List.generate(1000, (i) => i % 3));
     await sendSong(peer(), '0482', edited.path, replaces: offered);
     await Future<void>.delayed(const Duration(milliseconds: 50));
     final there = File('${laptop.path}/Big In Japan.mp3');
     expect(there.readAsBytesSync(), edited.readAsBytesSync());
     expect(arrived.map(p.normalize), [p.normalize(there.path)]);
+    expect(renamed, isEmpty);
   });
 
   test('a wrong code is refused and nothing is taken', () async {

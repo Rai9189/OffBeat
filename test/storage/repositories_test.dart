@@ -284,7 +284,7 @@ void main() {
       expect(await settings.getAccent(), isNull);
       expect(await settings.getAccentFromCover(), isFalse);
       expect(await settings.getSpeed(), 1);
-      expect(await settings.getPitch(), 0);
+      expect(await settings.getSongSound('/music/a.mp3'), isNull);
       expect(await settings.getFade(), Duration.zero);
     });
 
@@ -299,7 +299,7 @@ void main() {
       await settings.setAccent(0xFF00E5FF);
       await settings.setAccentFromCover(true);
       await settings.setSpeed(1.25);
-      await settings.setPitch(-2);
+      await settings.setSongSound('/music/a.mp3', (speed: 1.25, pitch: -2));
       await settings.setFade(const Duration(seconds: 3));
 
       expect(await settings.getMusicFolders(), ['/music', '/download']);
@@ -313,9 +313,34 @@ void main() {
       expect(await settings.getAccent(), 0xFF00E5FF);
       expect(await settings.getAccentFromCover(), isTrue);
       expect(await settings.getSpeed(), 1.25);
-      expect(await settings.getPitch(), -2);
+      expect(await settings.getSongSound('/music/a.mp3'), (
+        speed: 1.25,
+        pitch: -2.0,
+      ));
       expect(await settings.getFade(), const Duration(seconds: 3));
     });
+
+    test('the download folder is kept once chosen', () async {
+      expect(await settings.getDownloadFolder(), isNull);
+      await settings.setDownloadFolder(r'D:\Musik');
+      expect(await settings.getDownloadFolder(), r'D:\Musik');
+    });
+
+    test(
+      "a song's speed and pitch move with it, and can be forgotten",
+      () async {
+        await settings.setSongSound('/music/a.mp3', (speed: 0.9, pitch: 3));
+        await settings.moveSongSound('/music/a.mp3', '/music/b.mp3');
+        expect(await settings.getSongSound('/music/a.mp3'), isNull);
+        expect(await settings.getSongSound('/music/b.mp3'), (
+          speed: 0.9,
+          pitch: 3.0,
+        ));
+
+        await settings.setSongSound('/music/b.mp3', null);
+        expect(await settings.getSongSound('/music/b.mp3'), isNull);
+      },
+    );
   });
 
   test('counts plays and keeps them through a rescan', () async {

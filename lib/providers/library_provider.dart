@@ -117,6 +117,7 @@ Future<void> moveSongSettings(Ref ref, String from, String to) async {
     }
   }
   await ref.read(settingsRepositoryProvider).moveRomajiFixes(from, to);
+  await ref.read(settingsRepositoryProvider).moveSongSound(from, to);
   ref
     ..invalidate(romajiFixesProvider(from))
     ..invalidate(romajiFixesProvider(to));

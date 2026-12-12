@@ -7,6 +7,7 @@ import '../core/theme.dart';
 import '../core/utils/friendly_error.dart';
 import '../providers/karaoke_provider.dart';
 import '../providers/player_provider.dart';
+import '../providers/song_sound_provider.dart';
 import '../providers/sound_provider.dart';
 import '../services/sound_effects.dart';
 import 'dialogs.dart';
@@ -220,30 +221,32 @@ class _SliderRow extends StatelessWidget {
   );
 }
 
-/// Speed and pitch sliders. They apply to every song and are remembered
-/// (playback_memory_provider.dart).
+/// Speed and pitch sliders, and "Remember for this song", which keeps both
+/// for the song playing (song_sound_provider.dart).
 class _SpeedAndPitch extends ConsumerWidget {
   const _SpeedAndPitch();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final handler = ref.watch(audioHandlerProvider);
     final speed = ref.watch(speedProvider).value ?? 1;
     final pitch = (ref.watch(pitchProvider).value ?? 0).roundToDouble();
+    final sound = ref.read(songSoundProvider.notifier);
+    final remembered = ref.watch(songSoundProvider);
+    final hasSong = ref.watch(currentSongProvider).value != null;
 
     return Column(
       children: [
         _SliderRow(
           label: 'Speed',
           value: '${speed.toStringAsFixed(2)}×',
-          onReset: speed == 1 ? null : () => handler.setSpeed(1),
+          onReset: speed == 1 ? null : () => sound.setSpeed(1),
           slider: Slider(
             value: speed.clamp(0.5, 2),
             min: 0.5,
             max: 2,
             divisions: 30,
             label: '${speed.toStringAsFixed(2)}×',
-            onChanged: handler.setSpeed,
+            onChanged: sound.setSpeed,
           ),
         ),
         _SliderRow(
@@ -251,16 +254,30 @@ class _SpeedAndPitch extends ConsumerWidget {
           value: pitch == 0
               ? 'Normal'
               : '${pitch > 0 ? '+' : ''}${pitch.round()}',
-          onReset: pitch == 0 ? null : () => handler.setPitch(0),
+          onReset: pitch == 0 ? null : () => sound.setPitch(0),
           slider: Slider(
             value: pitch.clamp(-6, 6),
             min: -6,
             max: 6,
             divisions: 12,
             label: '${pitch.round()}',
-            onChanged: handler.setPitch,
+            onChanged: sound.setPitch,
           ),
         ),
+        if (hasSong)
+          SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Remember for this song'),
+            subtitle: Text(
+              remembered
+                  ? 'This song always plays at this speed and pitch'
+                  : 'Off: the speed is the same for every song, and the '
+                        'pitch goes back to normal at the next song',
+            ),
+            value: remembered,
+            onChanged: sound.setRemember,
+          ),
       ],
     );
   }

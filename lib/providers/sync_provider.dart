@@ -6,7 +6,9 @@ import 'package:path/path.dart' as p;
 
 import '../core/utils/friendly_error.dart';
 import '../models/song.dart';
+import '../services/audio_fingerprint.dart';
 import '../services/audio_permission.dart';
+import '../services/library_scanner.dart';
 import '../services/playlist_transfer.dart';
 import '../services/sync.dart';
 import '../services/sync.dart' as sync show syncWith;
@@ -15,10 +17,47 @@ import 'library_provider.dart';
 import 'player_provider.dart';
 import 'restore_provider.dart';
 
-/// Where songs from the other device go: Music/OffBeat.
-String get syncInbox => Platform.isAndroid
+/// Where songs from the other device go unless changed: Music/OffBeat.
+String get defaultInbox => Platform.isAndroid
     ? '/storage/emulated/0/Music/OffBeat'
     : '${Platform.environment['USERPROFILE']}\\Music\\OffBeat';
+
+/// Where downloads and songs from the other device go: [defaultInbox], or
+/// on the laptop the folder chosen in Settings › Library.
+final inboxProvider = NotifierProvider<Inbox, String>(Inbox.new);
+
+class Inbox extends Notifier<String> {
+  late final Future<void> _loaded = _load();
+
+  @override
+  String build() {
+    _loaded.ignore();
+    return defaultInbox;
+  }
+
+  Future<void> _load() async {
+    if (Platform.isAndroid) return;
+    final saved = await ref
+        .read(settingsRepositoryProvider)
+        .getDownloadFolder();
+    if (saved != null && ref.mounted) state = saved;
+  }
+
+  /// The folder, once the saved choice is read.
+  Future<String> get folder async {
+    await _loaded;
+    return state;
+  }
+
+  /// Sends what comes next to [folder], and adds it to the library. Songs
+  /// already in the old folder stay where they are.
+  Future<void> set(String folder) async {
+    await _loaded;
+    state = folder;
+    await ref.read(settingsRepositoryProvider).setDownloadFolder(folder);
+    await ref.read(libraryProvider.notifier).includeFolder(folder);
+  }
+}
 
 /// What sync is doing, for the Sync page and the small indicators outside
 /// it. Lives as long as the app, so leaving the page doesn't stop a copy
@@ -93,49 +132,71 @@ class SyncState {
 }
 
 /// A song both sides have, but not the same file: [theirsNewer] tells
-/// which copy was changed last, and so which way an update goes.
-typedef ChangedSong = ({Song mine, RemoteSong theirs, bool theirsNewer});
+/// which copy was changed last, the one an update keeps unless the user
+/// picks the other.
+typedef ChangedSong = ({
+  Song mine,
+  DateTime mineModified,
+  RemoteSong theirs,
+  bool theirsNewer,
+});
+
+/// One of this device's songs, for [compareLibraries]: its file size, last
+/// change and sound's fingerprint.
+typedef MySong = ({Song song, int size, DateTime modified, String? audio});
 
 /// Which songs only one side has, and which both have but differ. The same
-/// song is the same file name, or the same title and artist (as a sync
-/// matches them); a song differs when the same file name has another size.
-/// [mine] holds each song's file size and last change.
+/// song is the same sound (its fingerprint), else the same file name, else
+/// the same title and artist. It differs when the files aren't the same
+/// size, or are named differently.
 ({List<RemoteSong> onlyThere, List<Song> onlyHere, List<ChangedSong> changed})
-compareLibraries(
-  List<({Song song, int size, DateTime modified})> mine,
-  List<RemoteSong> theirs,
-) {
+compareLibraries(List<MySong> mine, List<RemoteSong> theirs) {
   String byTags(String title, String artist) =>
       '${title.trim().toLowerCase()}\u0000${artist.trim().toLowerCase()}';
-  final myFiles = {
-    for (final m in mine) p.basename(m.song.path).toLowerCase(): m,
-  };
+  String name(String path) => p.basename(path).toLowerCase();
+  final myFiles = <String, MySong>{};
+  final mySounds = <String, MySong>{};
+  for (final m in mine) {
+    myFiles.putIfAbsent(name(m.song.path), () => m);
+    if (m.audio case final audio?) mySounds.putIfAbsent(audio, () => m);
+  }
   final myTags = {for (final m in mine) byTags(m.song.title, m.song.artist)};
-  final theirFiles = {for (final s in theirs) s.file.toLowerCase()};
   final theirTags = {for (final s in theirs) byTags(s.title, s.artist)};
+
+  final paired = <String>{};
+  final changed = <ChangedSong>[];
+  final unpaired = <RemoteSong>[];
+  for (final s in theirs) {
+    final m =
+        (s.audio == null ? null : mySounds[s.audio]) ??
+        myFiles[s.file.toLowerCase()];
+    if (m == null || paired.contains(m.song.path)) {
+      unpaired.add(s);
+      continue;
+    }
+    paired.add(m.song.path);
+    final renamed = name(m.song.path) != s.file.toLowerCase();
+    if (s.size > 0 && (m.size != s.size || renamed)) {
+      changed.add((
+        mine: m.song,
+        mineModified: m.modified,
+        theirs: s,
+        theirsNewer: s.modified.isAfter(m.modified),
+      ));
+    }
+  }
   return (
     onlyThere: [
-      for (final s in theirs)
-        if (!myFiles.containsKey(s.file.toLowerCase()) &&
-            !myTags.contains(byTags(s.title, s.artist)))
-          s,
+      for (final s in unpaired)
+        if (!myTags.contains(byTags(s.title, s.artist))) s,
     ],
     onlyHere: [
       for (final m in mine)
-        if (!theirFiles.contains(p.basename(m.song.path).toLowerCase()) &&
+        if (!paired.contains(m.song.path) &&
             !theirTags.contains(byTags(m.song.title, m.song.artist)))
           m.song,
     ],
-    changed: [
-      for (final s in theirs)
-        if (myFiles[s.file.toLowerCase()] case final m?
-            when m.size != s.size && s.size > 0)
-          (
-            mine: m.song,
-            theirs: s,
-            theirsNewer: s.modified.isAfter(m.modified),
-          ),
-    ],
+    changed: changed,
   );
 }
 
@@ -204,6 +265,16 @@ class SyncSession extends Notifier<SyncState> {
 
   /// After files were replaced by newer copies: reads their tags again, and
   /// lets the player know when one of them is queued.
+  /// A song replaced under another name ([from] is now [to]): its
+  /// favorite, playlists, plays and settings go along, as for a rename in
+  /// Edit song.
+  Future<void> _adopt(String from, String to) async {
+    await moveSongSettings(ref, from, to);
+    final fresh = LibraryScanner.readSong(to, coverDir: await coverCacheDir());
+    await ref.read(songRepositoryProvider).update(fresh, oldPath: from);
+    await ref.read(audioHandlerProvider).replaceSong(from, fresh);
+  }
+
   Future<void> _reread(Iterable<String> paths) async {
     await ref.read(libraryProvider.notifier).rescan();
     final songs = await ref.read(songRepositoryProvider).getAll();
@@ -220,6 +291,8 @@ class SyncSession extends Notifier<SyncState> {
   /// happens for [idleLimit].
   Future<void> startHost() async {
     if (_host != null) return;
+    // Read once: a folder changed while it runs counts from the next start.
+    final inbox = await ref.read(inboxProvider.notifier).folder;
     try {
       final host = await SyncHost.start(
         name: Platform.localHostname,
@@ -232,7 +305,19 @@ class SyncSession extends Notifier<SyncState> {
           for (final song in await _library())
             (path: song.path, title: song.title, artist: song.artist),
         ],
-        inbox: syncInbox,
+        inbox: inbox,
+        replaced: (from, to) async {
+          _say('Got ${p.basename(to)} from the phone');
+          await _adopt(from, to);
+          _received.add(to);
+          _rescan?.cancel();
+          _rescan = Timer(const Duration(seconds: 2), () async {
+            final paths = {..._received};
+            _received.clear();
+            await ref.read(libraryProvider.notifier).includeFolder(inbox);
+            await _reread(paths);
+          });
+        },
         received: (path) {
           _say('Got ${p.basename(path)} from the phone');
           _received.add(path);
@@ -242,7 +327,7 @@ class SyncSession extends Notifier<SyncState> {
           _rescan = Timer(const Duration(seconds: 2), () async {
             final paths = {..._received};
             _received.clear();
-            await ref.read(libraryProvider.notifier).includeFolder(syncInbox);
+            await ref.read(libraryProvider.notifier).includeFolder(inbox);
             await _reread(paths);
           });
         },
@@ -315,13 +400,15 @@ class SyncSession extends Notifier<SyncState> {
   Future<void> syncWith(SyncPeer peer, [String? code]) async {
     code ??= _code;
     if (code == null) return;
+    // The laptop is found. Searching on (a few hundred messages a second)
+    // slowed the sync's own connection to a crawl, past its 30 s wait.
+    stopSearch();
     state = state.copyWith(busy: true, message: () => null);
     try {
       final reply = await sync.syncWith(peer, code, await _export());
       final result = await ref.read(restorerProvider)(reply.data);
       _code = code;
       await _compare(reply.library);
-      stopSearch();
       state = state.copyWith(
         peer: () => peer,
         syncedAt: () => DateTime.now(),
@@ -348,6 +435,7 @@ class SyncSession extends Notifier<SyncState> {
           song: song,
           size: await File(song.path).length(),
           modified: await File(song.path).lastModified(),
+          audio: await cachedFingerprint(song.path),
         ),
     ];
     final result = compareLibraries(mine, theirs);
@@ -364,9 +452,10 @@ class SyncSession extends Notifier<SyncState> {
       '${_count(n)} skipped'
       '${why is SyncException ? ' (${why.message})' : ''}';
 
-  /// Brings each of [songs] up to date: the older copy is replaced by the
-  /// newer one, whichever side it is on. Then syncs again.
-  Future<void> update(List<ChangedSong> songs) async {
+  /// Makes both sides the same for each of [songs]: the copy kept (the
+  /// other side's with keepTheirs, else this one) replaces the other, file
+  /// name and all. Then syncs again.
+  Future<void> update(List<({ChangedSong song, bool keepTheirs})> songs) async {
     final peer = state.peer, code = _code;
     if (peer == null || code == null || state.progress != null) return;
     if (!await requestWriteAccess()) {
@@ -377,15 +466,15 @@ class SyncSession extends Notifier<SyncState> {
     var skipped = 0;
     Object? why;
     final replacedHere = <String>[];
-    for (final (i, song) in songs.indexed) {
+    for (final (i, (:song, :keepTheirs)) in songs.indexed) {
       void show(int done, int total) => state = state.copyWith(
         progress: () =>
             'Updating ${i + 1} of ${songs.length} · ${song.mine.title} '
             '${(done * 100 / total).floor()}%',
       );
       try {
-        if (song.theirsNewer) {
-          await fetchSong(
+        if (keepTheirs) {
+          final saved = await fetchSong(
             peer,
             code,
             song.theirs,
@@ -393,7 +482,8 @@ class SyncSession extends Notifier<SyncState> {
             replacing: song.mine.path,
             progress: show,
           );
-          replacedHere.add(song.mine.path);
+          if (saved != song.mine.path) await _adopt(song.mine.path, saved);
+          replacedHere.add(saved);
         } else {
           await sendSong(
             peer,
@@ -441,7 +531,7 @@ class SyncSession extends Notifier<SyncState> {
           peer,
           code,
           song,
-          syncInbox,
+          await ref.read(inboxProvider.notifier).folder,
           progress: (done, total) => state = state.copyWith(
             progress: () =>
                 'Copying ${i + 1} of ${songs.length} · ${song.title} '
@@ -455,7 +545,9 @@ class SyncSession extends Notifier<SyncState> {
       }
     }
     state = state.copyWith(progress: () => null);
-    await ref.read(libraryProvider.notifier).includeFolder(syncInbox);
+    await ref
+        .read(libraryProvider.notifier)
+        .includeFolder(await ref.read(inboxProvider.notifier).folder);
     await syncWith(peer);
     _say(
       [

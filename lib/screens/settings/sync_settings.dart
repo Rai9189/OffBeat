@@ -22,6 +22,13 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
   /// Songs ticked to bring up to date, by the other side's index.
   final _pickedChanged = <int>{};
 
+  /// Which copy to keep where the user chose, by the other side's index:
+  /// true for theirs. Others keep the newer one.
+  final _keepTheirs = <int, bool>{};
+
+  bool _keepsTheirs(ChangedSong song) =>
+      _keepTheirs[song.theirs.index] ?? song.theirsNewer;
+
   /// Kept for [dispose], where ref can't be used any more.
   late final SyncSession _sync;
 
@@ -208,7 +215,8 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
     ];
     final changed = [
       for (final s in state.changed)
-        if (_pickedChanged.contains(s.theirs.index)) s,
+        if (_pickedChanged.contains(s.theirs.index))
+          (song: s, keepTheirs: _keepsTheirs(s)),
     ];
     return [
       if (state.changed.isNotEmpty) ...[
@@ -220,34 +228,31 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Text(
-                'Same file, but edited on one side (tags, cover or lyrics). '
-                'Tick the ones to update: the older copy is replaced by the '
-                'newer one.',
+                'The same song, but edited or renamed on one side. Tick the '
+                'ones to make the same, and pick which copy to keep: the '
+                'other is replaced by it, file name too. The newer one is '
+                'picked at first.',
                 style: TextStyle(color: context.colors.onSurfaceVariant),
               ),
             ),
             for (final song in state.changed)
-              CheckboxListTile(
-                dense: true,
-                title: Text(
-                  song.mine.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  song.theirsNewer
-                      ? 'Newer on ${peer.name} · copies here'
-                      : 'Newer here · sends to ${peer.name}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                value: _pickedChanged.contains(song.theirs.index),
-                onChanged: idle
+              _ChangedTile(
+                song: song,
+                peer: peer.name,
+                picked: _pickedChanged.contains(song.theirs.index),
+                keepTheirs: _keepsTheirs(song),
+                onPicked: idle
                     ? (on) => setState(
-                        () => (on ?? false)
+                        () => on
                             ? _pickedChanged.add(song.theirs.index)
                             : _pickedChanged.remove(song.theirs.index),
                       )
+                    : null,
+                onKeep: idle
+                    ? (theirs) => setState(() {
+                        _keepTheirs[song.theirs.index] = theirs;
+                        _pickedChanged.add(song.theirs.index);
+                      })
                     : null,
               ),
             Padding(
@@ -438,6 +443,88 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
                     'of OffBeat.',
         ),
       ],
+    );
+  }
+}
+
+/// A song that differs on the two sides: what differs (name, when each
+/// copy was last changed), a tick, and which copy to keep.
+class _ChangedTile extends StatelessWidget {
+  const _ChangedTile({
+    required this.song,
+    required this.peer,
+    required this.picked,
+    required this.keepTheirs,
+    this.onPicked,
+    this.onKeep,
+  });
+
+  final ChangedSong song;
+  final String peer;
+  final bool picked;
+  final bool keepTheirs;
+  final ValueChanged<bool>? onPicked;
+  final ValueChanged<bool>? onKeep;
+
+  @override
+  Widget build(BuildContext context) {
+    final quiet = TextStyle(color: context.colors.onSurfaceVariant);
+    final myName = song.mine.path.split(RegExp(r'[\\/]')).last;
+    final renamed = myName.toLowerCase() != song.theirs.file.toLowerCase();
+    String side(String who, String name, DateTime changed) =>
+        '$who: ${renamed ? '$name · ' : ''}changed ${shortDate(changed)}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CheckboxListTile(
+            dense: true,
+            title: Text(
+              song.mine.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              '${side('Here', myName, song.mineModified)}\n'
+              '${side(peer, song.theirs.file, song.theirs.modified)}',
+              style: quiet,
+            ),
+            isThreeLine: true,
+            value: picked,
+            onChanged: onPicked == null ? null : (on) => onPicked!(on ?? false),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Text('Keep', style: quiet),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: [
+                      const ButtonSegment(value: false, label: Text('Here')),
+                      ButtonSegment(
+                        value: true,
+                        label: Text(
+                          peer,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                    selected: {keepTheirs},
+                    onSelectionChanged: onKeep == null
+                        ? null
+                        : (keep) => onKeep!(keep.single),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

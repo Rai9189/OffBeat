@@ -18,6 +18,7 @@ import '../providers/playback_memory_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
 import '../providers/power_provider.dart';
+import '../providers/song_sound_provider.dart';
 import '../providers/sound_provider.dart';
 import '../services/audio_permission.dart';
 import '../services/home_widget.dart';
@@ -104,6 +105,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     ref.watch(playbackMemoryProvider);
+    ref.watch(songSoundProvider);
     ref.watch(playCountProvider);
     ref.watch(soundEffectsProvider);
     ref.watch(homeWidgetProvider);

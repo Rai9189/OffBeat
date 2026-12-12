@@ -143,6 +143,40 @@ void main() {
     });
   });
 
+  test(
+    "a song's speed and pitch travel, but what was set here stays",
+    () async {
+      const phoneSongs = [
+        Song(path: '/storage/Music/a.mp3', title: 'A', artist: 'X'),
+        Song(path: '/storage/Music/b.mp3', title: 'B', artist: 'Y'),
+      ];
+      const laptopSongs = [
+        Song(path: r'C:\Music\a.mp3', title: 'A', artist: 'X'),
+        Song(path: r'C:\Music\b.mp3', title: 'B', artist: 'Y'),
+      ];
+      await SongRepository(phoneDb).sync(phoneSongs);
+      await SongRepository(laptopDb).sync(laptopSongs);
+      final phone = SettingsRepository(phoneDb);
+      final laptop = SettingsRepository(laptopDb);
+      await phone.setSongSound('/storage/Music/a.mp3', (speed: 1.25, pitch: 2));
+      await phone.setSongSound('/storage/Music/b.mp3', (speed: 1, pitch: -1));
+      await laptop.setSongSound(r'C:\Music\b.mp3', (speed: 0.8, pitch: 3));
+
+      final json = await PlaylistTransfer(phoneDb)
+          .exportJson(everything: true, settings: false);
+      await PlaylistTransfer(laptopDb).importJson(json, laptopSongs);
+
+      expect(await laptop.getSongSound(r'C:\Music\a.mp3'), (
+        speed: 1.25,
+        pitch: 2.0,
+      ));
+      expect(await laptop.getSongSound(r'C:\Music\b.mp3'), (
+        speed: 0.8,
+        pitch: 3.0,
+      ));
+    },
+  );
+
   test('a sync leaves settings on each device', () async {
     await SettingsRepository(phoneDb).setThemeMode('light');
 
@@ -152,6 +186,15 @@ void main() {
 
     expect(result.settings, isFalse);
     expect(await SettingsRepository(laptopDb).getThemeMode(), 'dark');
+  });
+
+  test("a backup's settings don't move the download folder", () async {
+    await SettingsRepository(phoneDb).setDownloadFolder(r'D:\Musik');
+
+    final json = await PlaylistTransfer(phoneDb).exportJson(everything: true);
+    await PlaylistTransfer(laptopDb).importJson(json, const []);
+
+    expect(await SettingsRepository(laptopDb).getDownloadFolder(), isNull);
   });
 
   test('rejects files that are not OffBeat exports', () async {

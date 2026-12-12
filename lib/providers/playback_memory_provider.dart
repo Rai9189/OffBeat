@@ -7,7 +7,7 @@ import 'library_provider.dart';
 import 'player_provider.dart';
 
 /// Remembers the last song, its position, shuffle and repeat, and restores
-/// them when the app starts. Watch it once (HomeScreen does).
+/// them when the app starts. Speed and pitch: song_sound_provider.dart. Watch it once (HomeScreen does).
 final playbackMemoryProvider = Provider<void>((ref) {
   final handler = ref.watch(audioHandlerProvider);
   final settings = ref.watch(settingsRepositoryProvider);
@@ -25,8 +25,6 @@ final playbackMemoryProvider = Provider<void>((ref) {
   Future<void> restoreThenTrack() async {
     final shuffle = await settings.getShuffle();
     final repeat = await settings.getRepeatMode();
-    final speed = await settings.getSpeed();
-    final pitch = await settings.getPitch();
     final fade = await settings.getFade();
     final volume = await settings.getVolume();
     final lastPath = await settings.getLastSongPath();
@@ -50,8 +48,6 @@ final playbackMemoryProvider = Provider<void>((ref) {
     }
     await handler.setShuffle(shuffle);
     await handler.setPlayerRepeatMode(repeat);
-    await handler.setSpeed(speed);
-    await handler.setPitch(pitch);
     handler.setFade(fade);
     await handler.setVolume(volume);
     if (disposed) return;
@@ -60,8 +56,6 @@ final playbackMemoryProvider = Provider<void>((ref) {
     subscriptions
       ..add(handler.shuffleStream.skip(1).listen(settings.setShuffle))
       ..add(handler.repeatModeStream.skip(1).listen(settings.setRepeatMode))
-      ..add(handler.speedStream.skip(1).listen(settings.setSpeed))
-      ..add(handler.pitchStream.skip(1).listen(settings.setPitch))
       ..add(handler.fadeStream.skip(1).listen(settings.setFade))
       ..add(
         handler.volumeStream.skip(1).listen((volume) {

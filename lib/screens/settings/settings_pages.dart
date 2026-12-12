@@ -74,6 +74,15 @@ class LibrarySettingsScreen extends ConsumerWidget {
         if (Platform.isWindows)
           SettingsGroup(
             children: [
+              ListTile(
+                leading: const Icon(Icons.download_for_offline_outlined),
+                title: const Text('Downloads and Sync go to'),
+                subtitle: Text(ref.watch(inboxProvider)),
+                trailing: TextButton(
+                  onPressed: busy ? null : () => _changeInbox(context, ref),
+                  child: const Text('Change'),
+                ),
+              ),
               SwitchListTile(
                 secondary: const Icon(Icons.edit_note_rounded),
                 title: const Text('Edit after downloading'),
@@ -89,6 +98,24 @@ class LibrarySettingsScreen extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// Picks the folder downloads and songs from the phone go to, and says
+/// what happened to the old one.
+Future<void> _changeInbox(BuildContext context, WidgetRef ref) async {
+  final old = ref.read(inboxProvider);
+  final messenger = ScaffoldMessenger.of(context);
+  final folder = await FilePicker.getDirectoryPath(
+    dialogTitle: 'Choose where downloads go',
+    initialDirectory: old,
+  );
+  if (folder == null || folder == old) return;
+  await ref.read(inboxProvider.notifier).set(folder);
+  showToast(
+    messenger,
+    'Downloads now go to $folder. Songs in the old folder stay in your '
+    'library.',
+  );
 }
 
 /// Lighter drawing for slower phones.

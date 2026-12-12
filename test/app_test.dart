@@ -11,6 +11,7 @@ import 'package:offbeat/providers/library_provider.dart';
 import 'package:offbeat/providers/play_count_provider.dart';
 import 'package:offbeat/providers/playback_memory_provider.dart';
 import 'package:offbeat/providers/player_provider.dart';
+import 'package:offbeat/providers/song_sound_provider.dart';
 import 'package:offbeat/services/storage/database.dart';
 import 'package:offbeat/services/storage/song_repository.dart';
 import 'package:offbeat/services/windows_media.dart';
@@ -29,6 +30,7 @@ Future<AppDatabase> pumpApp(
         databaseProvider.overrideWithValue(db),
         // Needs the real audio player; not available in widget tests.
         playbackMemoryProvider.overrideWithValue(null),
+        songSoundProvider.overrideWith(_NoSongSound.new),
         playCountProvider.overrideWithValue(null),
         mediaFavoriteProvider.overrideWithValue(null),
         lyricsAheadProvider.overrideWithValue(null),
@@ -40,6 +42,12 @@ Future<AppDatabase> pumpApp(
   );
   await tester.pumpAndSettle();
   return db;
+}
+
+/// Speed and pitch by song follow the real player; there's none in widget tests.
+class _NoSongSound extends SongSoundNotifier {
+  @override
+  bool build() => false;
 }
 
 /// Unmounts the app and lets drift's stream queries close before the test

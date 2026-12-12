@@ -420,8 +420,8 @@ String errorOf(String stderr) {
     return "This video isn't available.";
   }
   if (has(['unsupported url', 'is not a valid url'])) {
-    return "This link isn't supported. Paste a YouTube, YouTube Music or "
-        'SoundCloud link.';
+    return "This site isn't supported. Try a link from YouTube, SoundCloud "
+        'or another music or video site.';
   }
   if (has(['http error 403', 'http error 429', 'sign in to confirm'])) {
     return 'YouTube refused the download. Try again later.';

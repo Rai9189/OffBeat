@@ -6,6 +6,9 @@ import '../../models/repeat_mode.dart';
 import 'database.dart';
 
 /// Typed access to the key/value settings table.
+/// A song's own speed (1 = normal) and pitch (semitones).
+typedef SongSound = ({double speed, double pitch});
+
 class SettingsRepository {
   SettingsRepository(this._db);
 
@@ -17,6 +20,7 @@ class SettingsRepository {
   static const _romajiHintOff = 'romajiHintOff';
   static const _customVersions = 'customVersions';
   static const _editAfterDownload = 'editAfterDownload';
+  static const downloadFolderKey = 'downloadFolder';
   static const _karaokeVocals = 'karaokeVocals';
   static const _lastSongPath = 'lastSongPath';
   static const _lastPositionMs = 'lastPositionMs';
@@ -28,7 +32,6 @@ class SettingsRepository {
   static const _accent = 'accent';
   static const _accentFromCover = 'accentFromCover';
   static const _speed = 'speed';
-  static const _pitch = 'pitch';
   static const _fadeMs = 'fadeMs';
   static const _volume = 'volume';
   static const _soundEffects = 'soundEffects';
@@ -123,12 +126,6 @@ class SettingsRepository {
       double.tryParse(await _get(_speed) ?? '') ?? 1;
 
   Future<void> setSpeed(double speed) => _set(_speed, '$speed');
-
-  /// Pitch in semitones, 0 = normal.
-  Future<double> getPitch() async =>
-      double.tryParse(await _get(_pitch) ?? '') ?? 0;
-
-  Future<void> setPitch(double semitones) => _set(_pitch, '$semitones');
 
   /// Fade between songs; zero is off.
   Future<Duration> getFade() async =>
@@ -237,6 +234,47 @@ class SettingsRepository {
       _db.settings,
     )..where((s) => s.key.equals('$_romajiFixes$from'))).go();
   }
+
+  /// The speed and pitch kept for one song with "Remember for this song";
+  /// songs without play at the usual speed and their own pitch.
+  static const songSoundPrefix = 'sound:';
+
+  Future<SongSound?> getSongSound(String songPath) async {
+    final raw = await _get('$songSoundPrefix$songPath');
+    if (raw == null) return null;
+    final saved = jsonDecode(raw) as Map<String, dynamic>;
+    return (
+      speed: (saved['speed'] as num?)?.toDouble() ?? 1,
+      pitch: (saved['pitch'] as num?)?.toDouble() ?? 0,
+    );
+  }
+
+  /// Keeps [sound] for the song, or forgets it with null.
+  Future<void> setSongSound(String songPath, SongSound? sound) async {
+    if (sound != null) {
+      return _set(
+        '$songSoundPrefix$songPath',
+        jsonEncode({'speed': sound.speed, 'pitch': sound.pitch}),
+      );
+    }
+    await (_db.delete(
+      _db.settings,
+    )..where((s) => s.key.equals('$songSoundPrefix$songPath'))).go();
+  }
+
+  Future<void> moveSongSound(String from, String to) async {
+    final sound = await getSongSound(from);
+    if (sound == null) return;
+    await setSongSound(to, sound);
+    await setSongSound(from, null);
+  }
+
+  /// Where downloads and songs sent from the phone go (laptop); null for
+  /// the usual Music\OffBeat.
+  Future<String?> getDownloadFolder() => _get(downloadFolderKey);
+
+  Future<void> setDownloadFolder(String folder) =>
+      _set(downloadFolderKey, folder);
 
   /// Open Edit song when a download finishes (laptop).
   Future<bool> getEditAfterDownload() async =>

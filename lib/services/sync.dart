@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../core/utils/friendly_error.dart';
+import 'audio_fingerprint.dart';
 
 /// Syncing two OffBeat apps on the same Wi-Fi, without internet.
 ///
@@ -30,6 +31,10 @@ typedef RemoteSong = ({
   String artist,
   int size,
   DateTime modified,
+
+  /// Its sound's fingerprint (audio_fingerprint.dart), to find it however
+  /// it's named; null from an older OffBeat or a format it can't read.
+  String? audio,
 });
 
 /// A song this device offers: its file and what it's called.
@@ -61,6 +66,7 @@ class SyncHost {
     this._library,
     this._inbox,
     this._received,
+    this._replaced,
     this._activity,
   );
 
@@ -75,6 +81,9 @@ class SyncHost {
 
   /// Told about each song saved in [_inbox].
   final void Function(String path)? _received;
+
+  /// Told when a song was replaced and took the sender's file name.
+  final void Function(String from, String to)? _replaced;
 
   /// Told about each request with the right code, e.g. to stay on.
   final void Function()? _activity;
@@ -104,6 +113,7 @@ class SyncHost {
     Future<List<LocalSong>> Function()? library,
     String? inbox,
     void Function(String path)? received,
+    void Function(String from, String to)? replaced,
     void Function()? activity,
     String? code,
     int port = syncPort,
@@ -125,6 +135,7 @@ class SyncHost {
       library ?? () async => const [],
       inbox,
       received,
+      replaced,
       activity,
     );
     udp.listen((event) {
@@ -178,9 +189,14 @@ class SyncHost {
             return;
           }
           try {
-            final saved = await conn.receiveOver(_offered[index].path, size);
+            final old = _offered[index].path;
+            final saved = await conn.receiveOver(
+              old,
+              size,
+              name: request['name'] as String?,
+            );
             conn.write({'ok': true});
-            _received?.call(saved);
+            saved == old ? _received?.call(saved) : _replaced?.call(old, saved);
           } on FileSystemException {
             // Windows won't replace a file that is open, e.g. playing.
             conn.write({
@@ -216,6 +232,7 @@ class SyncHost {
                   'artist': song.artist,
                   'size': await _sizeOf(song.path),
                   'modified': await _modifiedOf(song.path),
+                  'audio': await cachedFingerprint(song.path),
                 },
             ],
           });
@@ -310,6 +327,7 @@ Future<({String data, List<RemoteSong> library})> syncWith(
           modified: DateTime.fromMillisecondsSinceEpoch(
             item['modified'] as int? ?? 0,
           ),
+          audio: item['audio'] as String?,
         ),
     ],
   );
@@ -317,8 +335,8 @@ Future<({String data, List<RemoteSong> library})> syncWith(
 
 /// Copies [song] from [peer] into [folder]; returns where it was saved.
 /// Throws a [SyncException] when a file of that name is already there.
-/// With [replacing], the copy goes over that file instead (a newer
-/// version of the same song).
+/// With [replacing], the copy goes over that file instead (the version of
+/// the same song to keep), and takes the other side's name.
 Future<String> fetchSong(
   SyncPeer peer,
   String code,
@@ -331,7 +349,12 @@ Future<String> fetchSong(
   final reply = await conn.readMessage();
   final size = reply['size'] as int;
   if (replacing != null) {
-    return conn.receiveOver(replacing, size, progress: progress);
+    return conn.receiveOver(
+      replacing,
+      size,
+      name: song.file,
+      progress: progress,
+    );
   }
   final saved = await conn.receiveFile(
     folder,
@@ -346,7 +369,8 @@ Future<String> fetchSong(
 });
 
 /// Sends the song at [path] to [peer], which saves it in its inbox, or
-/// over its offered song [replaces] (a newer version of the same song).
+/// over its offered song [replaces] (the version of the same song to keep),
+/// which then takes this file's name.
 Future<void> sendSong(
   SyncPeer peer,
   String code,
@@ -358,7 +382,11 @@ Future<void> sendSong(
   final size = await file.length();
   conn.write({
     'code': code,
-    if (replaces != null) 'replace': replaces.index else 'put': _baseName(path),
+    if (replaces != null) ...{
+      'replace': replaces.index,
+      'name': _baseName(path),
+    } else
+      'put': _baseName(path),
     'size': size,
   });
   var done = 0;
@@ -509,12 +537,25 @@ class _Connection {
   }
 
   /// Saves the next [size] bytes at [path], over the file there if any.
+  /// With [name], the file is renamed to it in the same folder, unless
+  /// another file already has that name. Returns where it was saved.
   Future<String> receiveOver(
     String path,
     int size, {
+    String? name,
     void Function(int done, int total)? progress,
   }) async {
     final target = File(path);
+    var saveAs = path;
+    if (name != null && _baseName(name) == name && name != _baseName(path)) {
+      final renamed =
+          '${path.substring(0, path.length - _baseName(path).length)}$name';
+      // Only a change of case on Windows is the same file.
+      if (!await File(renamed).exists() ||
+          renamed.toLowerCase() == path.toLowerCase()) {
+        saveAs = renamed;
+      }
+    }
     final part = File('${target.path}.part');
     final sink = part.openWrite();
     var done = 0;
@@ -530,8 +571,9 @@ class _Connection {
         progress?.call(done, size);
       }
       await sink.close();
-      await part.rename(target.path);
-      return target.path;
+      if (saveAs != path) await target.delete();
+      await part.rename(saveAs);
+      return saveAs;
     } catch (_) {
       await sink.close().catchError((Object _) {});
       if (await part.exists()) await part.delete();
