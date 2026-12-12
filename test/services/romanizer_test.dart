@@ -62,4 +62,34 @@ void main() {
     // A line the phone never read: its kana still read, kanji stay.
     expect(roman.last, contains('空'));
   });
+
+  testWidgets('々 joins the kanji before it and repeats it, voiced', (
+    tester,
+  ) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('offbeat/japanese'),
+      (_) async => null,
+    );
+    // As the dictionary splits them: 々 on its own, unread.
+    final ReadingStore store = (
+      get: (lines) async => {
+        '星々の下': ['星', 'ホシ', '々', '々', 'の', 'ノ', '下', 'シタ'],
+        '山々': ['山', 'ヤマ', '々', '々'],
+      },
+      put: (_) async {},
+    );
+
+    expect(await romanize(['星々の下', '山々'], store: store), [
+      'hoshiboshi no shita',
+      'yamayama',
+    ]);
+    // A fix is for the whole word, not every 々.
+    expect(
+      await romanize(['星々の下', '山々'], store: store, fixes: {'星々': 'hoshihoshi'}),
+      ['hoshihoshi no shita', 'yamayama'],
+    );
+    // The Fix romaji sheet offers 星々 as one word.
+    final words = await romajiWords('星々の下', store: store);
+    expect(words!.first, (word: '星々', romaji: 'hoshiboshi'));
+  });
 }

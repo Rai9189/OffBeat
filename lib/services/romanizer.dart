@@ -83,7 +83,7 @@ Future<List<String>> romanize(
           line,
           japanese: true,
           reading: [
-            for (final word in lineWords)
+            for (final word in _joinRepeats(lineWords))
               switch (fixes[word.word]) {
                 final romaji? => _kanaKit.toKatakana(romaji),
                 null => word.reading,
@@ -111,7 +111,7 @@ Future<List<({String word, String romaji})>?> romajiWords(
   final words = (await _japaneseWords([line], store))?.single;
   if (words == null) return null;
   return [
-    for (final word in words)
+    for (final word in _joinRepeats(words))
       if (word.word.trim().isNotEmpty &&
           !RegExp(r'^[\p{P}\p{S}]+$', unicode: true).hasMatch(word.word))
         (word: word.word, romaji: _romaji(word.reading).trim()),
@@ -147,6 +147,42 @@ Future<List<List<({String word, String reading})>?>?> _japaneseWords(
     return read;
   }
   return _savedWords(lines, store);
+}
+
+/// 々 repeats the kanji before it. The dictionaries leave it as a word of
+/// its own with no reading, so it joins the word before, read twice: the
+/// second time voiced, as in most such words (星々 hoshiboshi, 人々 hitobito,
+/// 木々 kigi). One that isn't (散々 is sanzan, but 山々 yamayama has nothing
+/// to voice) can be fixed as a whole word.
+List<({String word, String reading})> _joinRepeats(
+  List<({String word, String reading})> words,
+) {
+  final joined = <({String word, String reading})>[];
+  for (final word in words) {
+    if (word.word == '々' && joined.isNotEmpty) {
+      final before = joined.removeLast();
+      joined.add((
+        word: '${before.word}々',
+        reading: before.reading + _voiced(before.reading),
+      ));
+    } else {
+      joined.add(word);
+    }
+  }
+  return joined;
+}
+
+const _unvoiced =
+    'かきくけこさしすせそたちつてとはひふへほ'
+    'カキクケコサシスセソタチツテトハヒフヘホ';
+const _voicedKana =
+    'がぎぐげござじずぜぞだぢづでどばびぶべぼ'
+    'ガギグゲゴザジズゼゾダヂヅデドバビブベボ';
+
+/// [reading] with its first kana voiced: ホシ → ボシ, キ → ギ.
+String _voiced(String reading) {
+  final i = reading.isEmpty ? -1 : _unvoiced.indexOf(reading[0]);
+  return i < 0 ? reading : _voicedKana[i] + reading.substring(1);
 }
 
 /// The readings kept in [store] for [lines] (null for a line without
