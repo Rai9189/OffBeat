@@ -284,8 +284,15 @@ Stream<SyncPeer> findSyncHosts({int port = syncPort}) async* {
   );
 
   final targets = await _probeAddresses();
+  // Once a laptop answers, only the broadcasts look for others: asking
+  // every address each second kept the phone's Wi-Fi so busy that
+  // connecting to the laptop took up to 2 s, sometimes past its wait.
+  final broadcasts = [
+    for (final target in targets)
+      if (target.address.endsWith('.255')) target,
+  ];
   void ask() {
-    for (final target in targets) {
+    for (final target in seen.isEmpty ? targets : broadcasts) {
       try {
         udp.send(utf8.encode(_ask), target, port);
       } catch (_) {
@@ -407,11 +414,7 @@ Future<T> _talk<T>(
 ) async {
   final Socket socket;
   try {
-    socket = await Socket.connect(
-      peer.address,
-      peer.port,
-      timeout: const Duration(seconds: 5),
-    );
+    socket = await connectWithRetry(peer.address, peer.port);
   } on SocketException {
     throw SyncException("Can't reach ${peer.name}. Is Sync still open there?");
   }
@@ -421,6 +424,28 @@ Future<T> _talk<T>(
     throw SyncException('${peer.name} stopped answering.');
   } finally {
     socket.destroy();
+  }
+}
+
+/// Connects to [address]:[port], trying [tries] times [pause] apart: a
+/// phone whose Wi-Fi was just busy searching can miss the first try.
+Future<Socket> connectWithRetry(
+  InternetAddress address,
+  int port, {
+  int tries = 3,
+  Duration pause = const Duration(seconds: 1),
+}) async {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      return await Socket.connect(
+        address,
+        port,
+        timeout: const Duration(seconds: 5),
+      );
+    } on SocketException {
+      if (attempt >= tries) rethrow;
+      await Future<void>.delayed(pause);
+    }
   }
 }
 

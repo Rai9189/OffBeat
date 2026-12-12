@@ -162,6 +162,38 @@ void main() {
     );
   });
 
+  test(
+    'connecting tries again while the other side isn\'t there yet',
+    () async {
+      // A free port, with nothing on it for now.
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final port = probe.port;
+      await probe.close();
+
+      await expectLater(
+        connectWithRetry(
+          InternetAddress.loopbackIPv4,
+          port,
+          tries: 2,
+          pause: const Duration(milliseconds: 50),
+        ),
+        throwsA(isA<SocketException>()),
+      );
+
+      final late = Future.delayed(
+        const Duration(milliseconds: 150),
+        () => ServerSocket.bind(InternetAddress.loopbackIPv4, port),
+      );
+      final socket = await connectWithRetry(
+        InternetAddress.loopbackIPv4,
+        port,
+        pause: const Duration(milliseconds: 300),
+      );
+      socket.destroy();
+      await (await late).close();
+    },
+  );
+
   test('the phone finds the laptop on this computer', () async {
     final found = await findSyncHosts(port: 47299).first
         .timeout(const Duration(seconds: 5));
