@@ -253,14 +253,19 @@ class _PlayingFrom extends ConsumerWidget {
 }
 
 /// The playing song's cover, blurred behind the whole screen, so the page
-/// takes on the album's look.
+/// takes on the album's look. Laid on the page color: with a picture behind
+/// the app the page itself is see-through, and a song without a cover then
+/// showed the screen below through Now Playing.
 class _CoverBackdrop extends ConsumerWidget {
   const _CoverBackdrop();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => CoverBackdrop(
-    coverPath: ref.watch(currentSongProvider).value?.coverPath,
-    fullScreen: true,
+  Widget build(BuildContext context, WidgetRef ref) => ColoredBox(
+    color: context.colors.surface,
+    child: CoverBackdrop(
+      coverPath: ref.watch(currentSongProvider).value?.coverPath,
+      fullScreen: true,
+    ),
   );
 }
 
