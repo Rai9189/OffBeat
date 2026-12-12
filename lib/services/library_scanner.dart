@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
 import '../models/song.dart';
@@ -105,6 +106,12 @@ class LibraryScanner {
         (path) => _isVisibleIn(folders, path) && File(path).existsSync(),
       ),
     );
+    if (indexed != null) {
+      final spelled = oneSpellingPerFolder(paths);
+      paths
+        ..clear()
+        ..addAll(spelled);
+    }
     if (coverDir != null) Directory(coverDir).createSync(recursive: true);
 
     Song read(String path) {
@@ -152,6 +159,40 @@ class LibraryScanner {
       return "Android lists it, but OffBeat can't find the file";
     }
     return null;
+  }
+
+  /// Android lists some files under a folder name that differs only in
+  /// case (Android/media and android/media): one folder on the phone, two
+  /// to OffBeat, shown twice in Hidden and half missing in Library check.
+  /// Each folder gets the spelling most of its files have.
+  @visibleForTesting
+  static Set<String> oneSpellingPerFolder(Iterable<String> paths) {
+    final spellings = <String, Map<String, int>>{};
+    for (final path in paths) {
+      final folder = p.dirname(path);
+      final counts = spellings.putIfAbsent(folder.toLowerCase(), () => {});
+      counts[folder] = (counts[folder] ?? 0) + 1;
+    }
+    String spelling(String folder) {
+      final counts = spellings[folder.toLowerCase()]!;
+      if (counts.length == 1) return folder;
+      // Most files win; a tie goes to the capitals, as Android names them.
+      return counts.entries
+          .reduce(
+            (a, b) =>
+                b.value > a.value ||
+                    (b.value == a.value && b.key.compareTo(a.key) < 0)
+                ? b
+                : a,
+          )
+          .key;
+    }
+
+    return {
+      for (final path in paths)
+        // Only the folder changes: the name and its separator stay.
+        spelling(p.dirname(path)) + path.substring(p.dirname(path).length),
+    };
   }
 
   /// Whether [path] is inside one of [folders], not in a hidden folder.

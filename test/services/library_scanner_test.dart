@@ -329,6 +329,31 @@ void main() {
     expect([for (final song in songs) song.title], ['indexed']);
   });
 
+  test('a folder Android lists in two spellings becomes one', () {
+    const audio = '/storage/emulated/0/Android/media/WhatsApp Audio';
+    const lower = '/storage/emulated/0/android/media/WhatsApp Audio';
+    expect(
+      LibraryScanner.oneSpellingPerFolder([
+        '$audio/a.opus',
+        '$audio/b.opus',
+        '$lower/c.opus',
+        '$lower/a.opus', // the same file, listed twice
+        '/storage/emulated/0/Music/song.mp3',
+      ]),
+      {
+        '$audio/a.opus',
+        '$audio/b.opus',
+        '$audio/c.opus',
+        '/storage/emulated/0/Music/song.mp3',
+      },
+    );
+    // A tie goes to the capitals.
+    expect(
+      LibraryScanner.oneSpellingPerFolder(['$lower/x.mp3', '$audio/y.mp3']),
+      {'$audio/x.mp3', '$audio/y.mp3'},
+    );
+  });
+
   test('keeps known songs the index has not caught up with', () {
     touch('Music/renamed.mp3');
     final music = p.join(root.path, 'Music');

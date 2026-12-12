@@ -119,6 +119,16 @@ String storageName(String folder) {
   return p.dirname(folder);
 }
 
+/// The folder [folder] is in, or its storage when it sits at the top of
+/// one: tells apart two folders with the same name.
+String _placeOf(String folder) {
+  final parent = p.dirname(folder);
+  final atTop =
+      RegExp(r'^/storage/(emulated/\d+|[^/]+)$').hasMatch(parent) ||
+      p.dirname(parent) == parent;
+  return atTop ? storageName(folder) : p.basename(parent);
+}
+
 /// Removing a folder drops its songs from playlists and favorites too
 /// (the database cascades), and adding it back doesn't restore them. So
 /// say so, and offer hiding, which keeps them.
@@ -196,6 +206,10 @@ class HiddenScreen extends ConsumerWidget {
                 _SongFolderTile(
                   folder: folder,
                   count: count,
+                  twin: songFolders.keys
+                      .where((f) => p.basename(f) == p.basename(folder))
+                      .skip(1)
+                      .isNotEmpty,
                   hidden: hiddenFolders.contains(folder),
                   onToggle: () =>
                       ref.read(hiddenFoldersProvider.notifier).toggle(folder),
@@ -265,11 +279,15 @@ class _SongFolderTile extends StatelessWidget {
     required this.count,
     required this.hidden,
     required this.onToggle,
+    this.twin = false,
   });
 
   final String folder;
   final int count;
   final bool hidden;
+
+  /// Another folder has the same name: say which folder this one is in.
+  final bool twin;
   final VoidCallback onToggle;
 
   @override
@@ -283,7 +301,8 @@ class _SongFolderTile extends StatelessWidget {
         ),
         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(
-          '$count ${count == 1 ? 'song' : 'songs'} · ${storageName(folder)}',
+          '$count ${count == 1 ? 'song' : 'songs'} · '
+          '${twin ? _placeOf(folder) : storageName(folder)}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
