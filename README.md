@@ -9,7 +9,7 @@
 ![Flutter](https://img.shields.io/badge/Flutter-161a19?style=flat-square&logo=flutter&logoColor=47d4a9)
 ![Android](https://img.shields.io/badge/Android-161a19?style=flat-square&logo=android&logoColor=47d4a9)
 ![Windows](https://img.shields.io/badge/Windows-161a19?style=flat-square&logo=windows11&logoColor=47d4a9)
-![Version](https://img.shields.io/badge/version-1.2.1-47d4a9?style=flat-square&labelColor=161a19)
+![Version](https://img.shields.io/badge/version-1.3.0-47d4a9?style=flat-square&labelColor=161a19)
 
 </div>
 
@@ -23,6 +23,7 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
 **Playing**
 - Mini player, Now Playing, a queue you can drag, swipe and jump in
 - Shuffle, repeat (off / all / one), fade between songs, sleep timer
+  (also "after this song")
 - Keeps playing in the background, with controls in the notification, on
   the lock screen and on headset buttons (Android); pauses for calls and
   when headphones are unplugged
@@ -32,19 +33,20 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
 - Scans your music folders (subfolders too); **Rescan** picks up new and
   deleted files
 - Favorites, playlists with your own cover, search and sort, albums,
-  artists and folders
+  artists and folders; search marks the words that match
 - Hide single songs or whole folders; the files stay on the device
 - Edit tags (title, version, artist, featuring, album, genre, year, ...),
-  the cover (from a file or an online search, with cropping) and the file
-  name, written into the file
+  the cover (from a file, an online search or a pasted picture, with
+  cropping) and the file name, written into the file
+- Library check: music files that were left out of the library, and why
 
 **Lyrics**
 - Synced lyrics from `.lrc` files, the song's tag or LRCLIB
-- Sync lyrics yourself by tapping along
+- Sync lyrics yourself by tapping along, with romaji under each line
 - Romaji for Japanese lyrics, and translations shown under each line
 
 **Sound**
-- Speed, pitch and an equalizer with presets (Android and Windows), bass
+- Speed and pitch, remembered per song, and an equalizer with presets (Android and Windows), bass
   boost on Android
 - Karaoke on Windows: an AI model takes the singer out of the song
 
@@ -52,7 +54,9 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
 - Replay: your time listened, top songs and artists by month and year,
   shareable as a picture
 - Laptop layout (sidebar, song table, player bar) and keyboard shortcuts
-- Sync the phone and the laptop over Wi-Fi, no internet needed
+- Sync the phone and the laptop over Wi-Fi, no internet needed: songs are
+  matched by how they sound, and you choose which copy to keep
+- Home screen widget (Android)
 - Ringtone cutter (Android)
 - Dark, light or system theme; skins, an accent color, or one that follows
   the playing song's cover
@@ -73,6 +77,18 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
 | ? | All shortcuts |
 | Esc | Close what's on top |
 | Media keys | Play/pause, previous, next |
+
+## Install
+
+Download the latest version from
+[Releases](https://github.com/Rai9189/OffBeat/releases): the APK for
+Android, the zip for Windows (unzip it anywhere and run `offbeat.exe`).
+
+**Android, coming from 1.2.1 or earlier:** 1.3.0 is signed with a new key,
+so it can't update the old app in place. Open Settings › Backup & restore ›
+**Back up everything**, uninstall OffBeat, install 1.3.0, then use
+**Restore from file**. Your music files are not touched, and later updates
+install over 1.3.0 again.
 
 ## Run
 
@@ -95,6 +111,9 @@ flutter test
 1. One time: create a release key and keep it (and its passwords) safe.
    If it is lost, updates can't be installed over the old app.
 
+   Run it in a normal terminal window: it asks for the password and won't
+   work where it can't read typing.
+
    ```bash
    keytool -genkey -v -keystore C:\Users\<you>\offbeat-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias offbeat
    ```
@@ -107,6 +126,10 @@ flutter test
    keyAlias=offbeat
    storeFile=C:/Users/<you>/offbeat-release.jks
    ```
+
+   `keyPassword` must be the same as `storePassword` (keytool keeps one
+   password for both). If they differ, the build fails with "Given final
+   block not properly padded".
 
 3. Build and install:
 
