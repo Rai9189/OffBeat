@@ -243,7 +243,13 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
         }
       }
     }
-    if (run == _run) await files.keepOnly(paths);
+    if (run == _run) {
+      await files.keepOnly(paths);
+      // The model holds about 2 GB while loaded (on a built-in graphics
+      // chip that is ordinary memory), so it goes once both songs are made
+      // and loads again, a few seconds, for the next song.
+      await files.release();
+    }
   }
 
   /// Space the music made by the model takes, in bytes.

@@ -34,66 +34,87 @@ class HomeTab extends ConsumerWidget {
       // The first run starts here, with the same way in as the Library.
       body: !hasSongs
           ? EmptyLibrary(isScanning: ref.watch(libraryProvider).isScanning)
-          : ListView(
+          : Stack(
               children: [
-                // This month and this year, once something has been played.
-                if (ref.watch(replayProvider(ReplayPeriod.month)) != null)
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    child: Row(
-                      children: [
-                        Expanded(child: ReplayCard(period: ReplayPeriod.month)),
-                        SizedBox(width: 12),
-                        Expanded(child: ReplayCard(period: ReplayPeriod.year)),
-                      ],
+                ListView(
+                  children: [
+                    // This month and this year, once something has been played.
+                    if (ref.watch(replayProvider(ReplayPeriod.month)) != null)
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: ReplayCard(period: ReplayPeriod.month),
+                            ),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: ReplayCard(period: ReplayPeriod.year),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (recent.isNotEmpty)
+                      Shelf(
+                        title: 'Recently played',
+                        cardSize: 140,
+                        itemCount: recent.length,
+                        itemBuilder: (_, i) => SongCard(
+                          songs: recent,
+                          index: i,
+                          from: 'Recently played',
+                        ),
+                      ),
+                    if (most.isNotEmpty)
+                      Shelf(
+                        title: 'Most played',
+                        cardSize: 140,
+                        itemCount: most.length,
+                        itemBuilder: (_, i) => SongCard(
+                          songs: most,
+                          index: i,
+                          from: 'Most played',
+                        ),
+                      ),
+                    Shelf(
+                      title: 'Recently added',
+                      cardSize: 140,
+                      itemCount: added.length,
+                      itemBuilder: (_, i) => SongCard(
+                        songs: added,
+                        index: i,
+                        from: 'Recently added',
+                      ),
                     ),
-                  ),
-                if (recent.isNotEmpty)
-                  Shelf(
-                    title: 'Recently played',
-                    cardSize: 140,
-                    itemCount: recent.length,
-                    itemBuilder: (_, i) => SongCard(
-                      songs: recent,
-                      index: i,
-                      from: 'Recently played',
-                    ),
-                  ),
-                if (most.isNotEmpty)
-                  Shelf(
-                    title: 'Most played',
-                    cardSize: 140,
-                    itemCount: most.length,
-                    itemBuilder: (_, i) =>
-                        SongCard(songs: most, index: i, from: 'Most played'),
-                  ),
-                Shelf(
-                  title: 'Recently added',
-                  cardSize: 140,
-                  itemCount: added.length,
-                  itemBuilder: (_, i) =>
-                      SongCard(songs: added, index: i, from: 'Recently added'),
+                    if (albums.isNotEmpty)
+                      Shelf(
+                        title: 'Albums',
+                        cardSize: 140,
+                        itemCount: albums.length.clamp(0, 20),
+                        itemBuilder: (_, i) => AlbumCard(album: albums[i]),
+                        onSeeAll: () =>
+                            Navigator.of(context).push(AlbumsScreen.route()),
+                      ),
+                    if (artists.isNotEmpty)
+                      Shelf(
+                        title: 'Artists',
+                        cardSize: 120,
+                        lines: 1,
+                        itemCount: artists.length.clamp(0, 20),
+                        itemBuilder: (_, i) => ArtistCard(artist: artists[i]),
+                        onSeeAll: () =>
+                            Navigator.of(context).push(ArtistsScreen.route()),
+                      ),
+                    const SizedBox(height: 16),
+                  ],
                 ),
-                if (albums.isNotEmpty)
-                  Shelf(
-                    title: 'Albums',
-                    cardSize: 140,
-                    itemCount: albums.length.clamp(0, 20),
-                    itemBuilder: (_, i) => AlbumCard(album: albums[i]),
-                    onSeeAll: () =>
-                        Navigator.of(context).push(AlbumsScreen.route()),
-                  ),
-                if (artists.isNotEmpty)
-                  Shelf(
-                    title: 'Artists',
-                    cardSize: 120,
-                    lines: 1,
-                    itemCount: artists.length.clamp(0, 20),
-                    itemBuilder: (_, i) => ArtistCard(artist: artists[i]),
-                    onSeeAll: () =>
-                        Navigator.of(context).push(ArtistsScreen.route()),
-                  ),
-                const SizedBox(height: 16),
+                // Under the bar (the list's top padding is the bar's height).
+                Positioned(
+                  top: MediaQuery.paddingOf(context).top,
+                  left: 0,
+                  right: 0,
+                  child: const GlassBarFade(),
+                ),
               ],
             ),
     );

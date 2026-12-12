@@ -250,7 +250,8 @@ class KaraokeFiles {
     }
   }
 
-  /// Frees the model's memory, for when karaoke is turned off.
+  /// Frees the model's memory, when no song needs it now; it loads again
+  /// for the next one.
   Future<void> release() => _separate.invokeMethod('release');
 
   /// Space the kept music takes, in bytes.

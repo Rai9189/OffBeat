@@ -354,3 +354,32 @@ class GlassSheet extends StatelessWidget {
     );
   }
 }
+
+/// A soft edge under a solid top bar (Less blur, plain background), so
+/// what scrolls under it fades out instead of being cut off by a straight
+/// line. Nothing otherwise: there the bar's blur or picture blends already.
+/// Put it over the page, at the bar's bottom edge.
+class GlassBarFade extends ConsumerWidget {
+  const GlassBarFade({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final solid =
+        ref.watch(reduceBlurProvider) &&
+        !ref.watch(appearanceProvider.select((a) => a.backdrop.isPicture));
+    if (!solid) return const SizedBox.shrink();
+    final surface = context.colors.surface;
+    return IgnorePointer(
+      child: Container(
+        height: 24,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [surface, surface.withValues(alpha: 0)],
+          ),
+        ),
+      ),
+    );
+  }
+}
