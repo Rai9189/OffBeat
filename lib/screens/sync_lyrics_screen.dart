@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../core/utils/lrc_parser.dart';
 import '../models/song.dart';
+import '../providers/lyrics_script_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/power_provider.dart';
+import '../services/romanizer.dart';
 import '../widgets/seek_bar.dart';
 import '../widgets/song_page.dart';
 
@@ -77,6 +79,46 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
   /// The line the next tap times.
   int _next = 0;
 
+  /// Lyrics in another script (kanji, hangul, ...) get their romaji under
+  /// each line while timing: hard to sing along to what can't be read.
+  /// Only shown here, never saved with the lyrics.
+  bool _showRoman = true;
+
+  /// The romaji of [_romanFor]'s lines, once worked out.
+  List<String>? _roman;
+
+  /// The lines and fixed readings [_roman] is (being) worked out for.
+  (List<String>, Map<String, String>)? _romanFor;
+
+  void _romanize(List<String> texts, Map<String, String> fixes) {
+    final wanted = _romanFor;
+    if (wanted != null &&
+        identical(wanted.$2, fixes) &&
+        _sameLines(wanted.$1, texts)) {
+      return;
+    }
+    final key = (texts, fixes);
+    _romanFor = key;
+    _roman = null;
+    if (!hasForeignScript(texts) || looksLikeRomaji(texts)) return;
+    romanize(texts, fixes: fixes, store: ref.read(readingStoreProvider)).then((
+      roman,
+    ) {
+      if (mounted && identical(_romanFor, key)) setState(() => _roman = roman);
+    });
+  }
+
+  static bool _sameLines(List<String> a, List<String> b) =>
+      a.length == b.length &&
+      Iterable.generate(a.length).every((i) => a[i] == b[i]);
+
+  /// Each row's height: taller when romaji and a translation both show.
+  double _rowHeight(List<_Unit> units) {
+    final roman = _showRoman && _roman != null;
+    final translated = units.any((u) => u.translation != null);
+    return roman && translated ? 76 : 56;
+  }
+
   final _scroll = ScrollController();
 
   // ponytail: a fixed allowance for how late a tap comes after hearing the
@@ -141,7 +183,7 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
   /// Keeps the next line in the upper part of the list.
   void _follow() {
     if (!_scroll.hasClients) return;
-    const rowHeight = 56.0;
+    final rowHeight = _rowHeight(_units);
     _scroll.animateTo(
       (_next * rowHeight - 120).clamp(0, _scroll.position.maxScrollExtent),
       duration: context.motion(const Duration(milliseconds: 250)),
@@ -189,6 +231,11 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
     final colors = context.colors;
     final textTheme = Theme.of(context).textTheme;
     final units = _units;
+    _romanize([
+      for (final u in units) u.text,
+    ], ref.watch(romajiFixesProvider(widget.song.path)));
+    final roman = _showRoman ? _roman : null;
+    final rowHeight = _rowHeight(units);
     final done = _next == units.length && units.isNotEmpty;
     final playing = ref.watch(playerStateProvider).value?.playing ?? false;
     final position = ref.watch(positionProvider).value ?? Duration.zero;
@@ -239,10 +286,19 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
                         value: _pairs,
                         onChanged: (pairs) => _restart(pairs: pairs),
                       ),
+                    if (_roman != null)
+                      SwitchListTile(
+                        title: const Text('Romaji'),
+                        subtitle: const Text(
+                          'Under each line, to read along. Not saved',
+                        ),
+                        value: _showRoman,
+                        onChanged: (on) => setState(() => _showRoman = on),
+                      ),
                     Expanded(
                       child: ListView.builder(
                         controller: _scroll,
-                        itemExtent: 56,
+                        itemExtent: rowHeight,
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         itemCount: units.length,
                         itemBuilder: (context, i) {
@@ -288,16 +344,10 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
                                             : null,
                                       ),
                             ),
-                            subtitle: units[i].translation == null
-                                ? null
-                                : Text(
-                                    units[i].translation!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
+                            subtitle: _Under.of(
+                              units[i],
+                              roman?.elementAtOrNull(i),
+                            ),
                           );
                         },
                       ),
@@ -382,6 +432,52 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
                 ),
               ),
             ),
+    );
+  }
+}
+
+/// The romaji worth showing under [line]: none when it reads the same,
+/// as a line already in Latin letters does.
+@visibleForTesting
+String? romajiToShow(String line, String? roman) =>
+    roman == null || roman.trim().isEmpty || roman.trim() == line.trim()
+    ? null
+    : roman;
+
+/// What shows under a line: its romaji, faint, then its translation.
+class _Under extends StatelessWidget {
+  const _Under({this.roman, this.translation});
+
+  final String? roman;
+  final String? translation;
+
+  /// Null when there's nothing to show: a line already in Latin letters
+  /// reads the same in romaji.
+  static Widget? of(_Unit unit, String? roman) {
+    final shown = romajiToShow(unit.text, roman);
+    if (shown == null && unit.translation == null) return null;
+    return _Under(roman: shown, translation: unit.translation);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final quiet = context.colors.onSurfaceVariant;
+    Text line(String text, Color color) => Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: color),
+    );
+    final roman = this.roman;
+    final translation = this.translation;
+    if (roman == null) return line(translation ?? '', quiet);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        line(roman, quiet.withValues(alpha: 0.75)),
+        if (translation != null) line(translation, quiet),
+      ],
     );
   }
 }
