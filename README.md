@@ -84,11 +84,11 @@ Download the latest version from
 [Releases](https://github.com/Rai9189/OffBeat/releases): the APK for
 Android, the zip for Windows (unzip it anywhere and run `offbeat.exe`).
 
-**Android, coming from 1.2.1 or earlier:** 1.3.0 is signed with a new key,
-so it can't update the old app in place. Open Settings › Backup & restore ›
-**Back up everything**, uninstall OffBeat, install 1.3.0, then use
-**Restore from file**. Your music files are not touched, and later updates
-install over 1.3.0 again.
+**Android, coming from 1.2.1 or earlier:** since 1.3.0 OffBeat is signed
+with a new key, so the new version can't update the old app in place. Open
+Settings › Backup & restore › **Back up everything**, uninstall OffBeat,
+install the new version, then use **Restore from file**. Your music files are
+not touched. From 1.3.0 on, each update installs over the last one.
 
 ## Run
 
