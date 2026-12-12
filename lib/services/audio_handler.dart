@@ -38,7 +38,16 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.errorStream.listen(_skipFailed);
     _player.processingStateStream.listen((state) {
       if (state == ProcessingState.ready) _errorSkips = 0;
+      if (state == ProcessingState.completed) _queueEnded();
     });
+  }
+
+  /// The last song ended with repeat off. just_audio still counts that as
+  /// playing, so the screens showed pause at -0:00; stop at the start of
+  /// that song instead, ready for Play.
+  Future<void> _queueEnded() async {
+    await pause();
+    await _player.seek(Duration.zero);
   }
 
   /// Songs edited while queued, by their queue entry. What the screens show
