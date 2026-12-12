@@ -432,15 +432,16 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
                     'favorites, plays, hidden songs and romaji both ways; it '
                     'never deletes anything. Song files only move when you '
                     'pick them on the phone. Songs from the phone go in '
-                    'Music\\OffBeat.'
+                    '${ref.watch(inboxProvider)}.'
               : 'Open Settings › Sync with phone on the laptop, on the same '
                     'Wi-Fi.\n\n'
                     'Sync merges playlists, favorites, plays, hidden songs '
                     'and romaji both ways; it never deletes anything.\n\n'
                     'Song files only move when you pick them: copy songs only '
-                    'one side has (they go in Music/OffBeat), or update songs '
-                    'edited on one side. Copies go on while you use the rest '
-                    'of OffBeat.',
+                    'one side has (they go in Music/OffBeat on the phone, and '
+                    'in the folder chosen in OffBeat on the laptop), or update '
+                    'songs edited on one side. Copies go on while you use the '
+                    'rest of OffBeat.',
         ),
       ],
     );

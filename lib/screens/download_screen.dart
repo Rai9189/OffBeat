@@ -10,6 +10,7 @@ import '../models/song.dart';
 import '../providers/download_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
+import '../providers/sync_provider.dart';
 import '../services/audio_permission.dart';
 import '../services/downloader.dart';
 import '../widgets/cover_art.dart';
@@ -391,8 +392,8 @@ class _Queue extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            'Songs go to Music\\OffBeat. On the phone, copy them from '
-            'Settings › Sync.',
+            'Songs go to ${ref.watch(inboxProvider)}. On the phone, copy '
+            'them from Settings › Sync.',
             style: textTheme.bodySmall?.copyWith(
               color: colors.onSurfaceVariant,
             ),
