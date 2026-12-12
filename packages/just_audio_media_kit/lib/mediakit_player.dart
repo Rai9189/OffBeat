@@ -66,6 +66,9 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     if (JustAudioMediaKit.prefetchPlaylist) {
       setProperty(_player, 'prefetch-playlist', 'yes');
     }
+    // OffBeat patch: 1 s of sound ready ahead (mpv's default is 0.2 s), so
+    // a short freeze as the laptop goes into standby isn't heard as a gap.
+    setProperty(_player, 'audio-buffer', '1.0');
 
     _streamSubscriptions = [
       _player.stream.duration.listen((duration) {

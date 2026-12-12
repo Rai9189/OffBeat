@@ -14,10 +14,14 @@ final playCountProvider = Provider<void>((ref) {
 
   final subscriptions = [
     handler.currentSongStream.listen((song) {
+      // Karaoke swapping the song's file is the same play going on.
+      if (handler.swappingFile) return;
       path = song?.path;
       counter.reset();
     }),
     handler.positionStream.listen((position) {
+      // The swap stops the song (position 0) and goes back to its spot.
+      if (handler.swappingFile) return;
       final current = path;
       if (current != null && counter.update(position, handler.duration)) {
         songs.addPlay(current);

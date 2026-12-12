@@ -30,7 +30,11 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.sequenceStream.listen((_) => _broadcastQueue());
     _player.sequenceStateStream.listen(_sequenceStates.add);
     // A renamed song that was playing gets its new file once it isn't.
-    _player.currentIndexStream.listen((_) => _swapRenamed());
+    _player.currentIndexStream.listen((_) {
+      _swapRenamed();
+      // A song that kept its file near its end; the swap is silent now.
+      if (_swapLater) _swapPlayedFiles();
+    });
     _player.errorStream.listen(_skipFailed);
     _player.processingStateStream.listen((state) {
       if (state == ProcessingState.ready) _errorSkips = 0;
@@ -324,12 +328,15 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       }
       return song;
     } finally {
+      // Back to the edited song and where it was before playing on: taking
+      // the old entry out moved the player to the next song, which would
+      // otherwise start playing (at this song's position).
+      if (renamed) await _player.seek(position, index: index);
       if (playing) {
         unawaited(_player.play());
       } else {
         await _player.load();
       }
-      if (renamed) await _player.seek(position, index: index);
     }
   }
 
@@ -398,9 +405,29 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     if (_playedFiles.length != before) await _swapPlayedFiles();
   }
 
+  /// Whether the current song is being swapped for another file of it
+  /// (karaoke): it stops and starts again at the same spot, which is not a
+  /// new play (see play_count_provider.dart).
+  bool get swappingFile => _swappingFile;
+  bool _swappingFile = false;
+
+  /// The current song kept its file as it was close to its end; the others
+  /// are swapped once it isn't current.
+  bool _swapLater = false;
+
+  /// One swap at a time: a fade takes a moment.
+  Future<void> _swaps = Future.value();
+
   /// Gives queue entries the file they should play now. The current one is
-  /// stopped, swapped and played again at the same spot.
-  Future<void> _swapPlayedFiles() async {
+  /// faded out, swapped and faded in again at the same spot.
+  Future<void> _swapPlayedFiles() {
+    final swap = _swaps.then((_) => _swapPlayedFilesNow());
+    _swaps = swap.catchError((Object _) {});
+    return swap;
+  }
+
+  Future<void> _swapPlayedFilesNow() async {
+    _swapLater = false;
     final sequence = _player.sequence;
     final current = _player.currentIndex;
     final files = [
@@ -412,13 +439,27 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       await _player.removeAudioSourceAt(i);
       await _insert(i, [_source(_song(sequence[i]))]);
     }
-    if (current != null &&
-        current < files.length &&
-        files[current] != wanted[current]) {
+    if (current == null ||
+        current >= files.length ||
+        files[current] == wanted[current]) {
+      return;
+    }
+    final position = _player.position;
+    if (_player.loopMode != LoopMode.one &&
+        nearSongEnd(position, _player.duration)) {
+      // A swap this late is only a cut before the end.
+      _swapLater = true;
+      return;
+    }
+    final playing = _player.playing;
+    // Not while a jump or crossfade sets the volume.
+    final fade = playing && !_jumping && _tail == null;
+    _swappingFile = true;
+    if (fade) _jumping = true;
+    try {
+      if (fade) await _rampVolume(_player.volume, 0);
       // As in withFileReleased, which works on Windows; adding beside the
       // playing entry and jumping there loses track in just_audio_media_kit.
-      final playing = _player.playing;
-      final position = _player.position;
       await _player.stop();
       await _player.removeAudioSourceAt(current);
       await _insert(current, [_source(_song(sequence[current]))]);
@@ -428,9 +469,32 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       await _player.seek(position, index: current);
       if (playing) {
         unawaited(_player.play());
+        if (fade) {
+          // Fading in before the new file sounds would only cut it in.
+          await _player.positionStream
+              .firstWhere((at) => at > position)
+              .timeout(const Duration(seconds: 2), onTimeout: () => position);
+          await _rampVolume(
+            0,
+            _volume * fadeVolume(_player.position, _player.duration, _fade),
+          );
+        }
       } else {
         await _player.load();
       }
+    } finally {
+      _swappingFile = false;
+      if (fade) _jumping = false;
+    }
+  }
+
+  static const _swapFadeStep = Duration(milliseconds: 60);
+
+  /// Moves the volume from [from] to [to] in five steps, about 0.25 s.
+  Future<void> _rampVolume(double from, double to) async {
+    for (var step = 1; step <= 5; step++) {
+      if (step > 1) await Future<void>.delayed(_swapFadeStep);
+      await _player.setVolume(from + (to - from) * step / 5);
     }
   }
 
@@ -656,9 +720,15 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Stream<double> get speedStream => _player.speedStream;
 
+  /// The speed now, 1 = normal.
+  double get speed => _player.speed;
+
   /// Higher or lower by [semitones], without changing the speed.
   Future<void> setPitch(double semitones) =>
       _player.setPitch(semitonesToPitch(semitones));
+
+  /// The pitch now, in semitones.
+  double get pitch => pitchToSemitones(_player.pitch);
 
   /// The pitch in semitones.
   Stream<double> get pitchStream => _player.pitchStream.map(pitchToSemitones);
@@ -943,6 +1013,11 @@ double fadeVolume(Duration position, Duration? duration, Duration fade) {
       : (duration - position).inMilliseconds / fadeMs;
   return min(fadeIn, fadeOut).clamp(0.0, 1.0);
 }
+
+/// Whether a song at [position] is too close to its end to swap its file
+/// (karaoke on or off): the next song plays the new file anyway.
+bool nearSongEnd(Duration position, Duration? duration) =>
+    duration != null && duration - position < const Duration(seconds: 10);
 
 /// Whether the next song should start fading in at [position]: [fade]
 /// before the end, in songs long enough to fade in and out.

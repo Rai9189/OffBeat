@@ -146,4 +146,13 @@ void main() {
       expect(entriesToSwap(['a', 'b'], ['a', 'b'], 1), isEmpty);
     });
   });
+
+  test('nearSongEnd: the last 10 seconds keep their file', () {
+    const length = Duration(minutes: 3);
+    expect(nearSongEnd(const Duration(minutes: 1), length), isFalse);
+    expect(nearSongEnd(const Duration(seconds: 170), length), isFalse);
+    expect(nearSongEnd(const Duration(seconds: 171), length), isTrue);
+    // Length not known yet: swap.
+    expect(nearSongEnd(const Duration(minutes: 1), null), isFalse);
+  });
 }
