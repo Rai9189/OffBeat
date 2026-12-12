@@ -37,4 +37,14 @@ void main() {
       (version: 'Nightcore Fast', removable: false),
     ]);
   });
+
+  test('a year is empty, 0 or 4 digits up to next year', () {
+    final now = DateTime(2026, 12, 12);
+    for (final ok in ['', ' ', '0', '1999', '2027']) {
+      expect(yearProblem(ok, now: now), isNull, reason: ok);
+    }
+    for (final wrong in ['0042', '42', '999', '2028', '12345']) {
+      expect(yearProblem(wrong, now: now), isNotNull, reason: wrong);
+    }
+  });
 }

@@ -251,8 +251,10 @@ extension _Form on _EditSongScreenState {
         const SizedBox(height: 12),
         SettingsGroup(
           children: [
-            // Numbers of a few digits share one line.
+            // Numbers of a few digits share one line, their names level
+            // even when Year shows a problem under it.
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: _cell(_year, 'Year')),
                 Expanded(child: _cell(_track, 'Track')),
@@ -379,13 +381,19 @@ extension _Form on _EditSongScreenState {
             readOnly: !_writable,
             keyboardType: TextInputType.number,
             inputFormatters: _digits(controller),
+            onChanged: controller == _year ? (_) => _clearYearError() : null,
             decoration: InputDecoration(
               isDense: true,
+              errorText: controller == _year ? _yearError : null,
+              errorMaxLines: 2,
               hintText: 'Add',
               filled: false,
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
+              // Just the red message: an outline would shift the value.
+              errorBorder: InputBorder.none,
+              focusedErrorBorder: InputBorder.none,
               contentPadding: const EdgeInsets.symmetric(vertical: 8),
               hintStyle: TextStyle(
                 color: context.colors.onSurface.withValues(alpha: 0.3),
@@ -451,12 +459,17 @@ extension _Form on _EditSongScreenState {
               textAlign: context.isWideLayout ? TextAlign.start : TextAlign.end,
               keyboardType: numeric ? TextInputType.number : null,
               inputFormatters: numeric ? _digits(controller) : null,
+              onChanged: controller == _year ? (_) => _clearYearError() : null,
               decoration: InputDecoration(
                 hintText: hint,
+                errorText: controller == _year ? _yearError : null,
+                errorMaxLines: 2,
                 filled: false,
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
+                errorBorder: InputBorder.none,
+                focusedErrorBorder: InputBorder.none,
                 contentPadding: const EdgeInsets.symmetric(vertical: 14),
                 hintStyle: TextStyle(
                   color: context.colors.onSurface.withValues(alpha: 0.3),

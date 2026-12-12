@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/app.dart';
 import 'package:offbeat/models/song.dart';
 import 'package:offbeat/widgets/floating_tabs.dart';
+import 'package:offbeat/widgets/player_shortcuts.dart';
 import 'package:offbeat/providers/database_provider.dart';
 import 'package:offbeat/providers/library_provider.dart';
 import 'package:offbeat/providers/play_count_provider.dart';
@@ -321,6 +322,44 @@ void main() {
     // The Library's title and its tab.
     expect(find.text('Library'), findsNWidgets(2));
     expect(find.text('Home'), findsOneWidget);
+
+    await closeApp(tester, db);
+  });
+
+  testWidgets('an open page stays open when the window turns narrow and back', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = await pumpApp(tester);
+
+    pagesNavigatorKey.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: TextField(key: Key('page'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('page')), 'typed');
+
+    // Snapped to half the screen: the phone layout, the page still on top
+    // with what was typed.
+    tester.view.physicalSize = const Size(700, 800);
+    await tester.pumpAndSettle();
+    expect(find.byType(FloatingTabs), findsNothing);
+    expect(find.text('typed'), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1280, 800);
+    await tester.pumpAndSettle();
+    expect(find.text('typed'), findsOneWidget);
+
+    // Narrow again: Back closes the page first, then the tabs show.
+    tester.view.physicalSize = const Size(700, 800);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('typed'), findsNothing);
+    expect(find.byType(FloatingTabs), findsOneWidget);
 
     await closeApp(tester, db);
   });

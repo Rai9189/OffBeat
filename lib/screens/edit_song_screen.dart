@@ -41,6 +41,22 @@ part 'edit_song/lyrics_rows.dart';
 part 'edit_song/file_and_version.dart';
 part 'edit_song/load_error.dart';
 
+/// What's wrong with a typed year, or null when it's fine. Empty is fine
+/// (no year). Otherwise 4 digits from 1000 to next year, so "0042" or a
+/// slip of the finger doesn't end up as the song's year.
+String? yearProblem(String text, {DateTime? now}) {
+  final typed = text.trim();
+  if (typed.isEmpty) return null;
+  final year = int.tryParse(typed);
+  // 0 means none, as in the file.
+  if (year == 0) return null;
+  final latest = (now ?? DateTime.now()).year + 1;
+  if (typed.length != 4 || year == null || year < 1000 || year > latest) {
+    return 'Use a 4-digit year, like 2024';
+  }
+  return null;
+}
+
 /// Edits a song's tags, cover, lyrics and file name. Everything is saved
 /// into the file itself, so other music apps see the same.
 class EditSongScreen extends ConsumerStatefulWidget {
@@ -335,6 +351,13 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     if (change != null) _lyrics.text = change.text;
   }
 
+  /// Shown under Year when Save found it wrong; cleared once it's edited.
+  String? _yearError;
+
+  void _clearYearError() {
+    if (_yearError != null) setState(() => _yearError = null);
+  }
+
   /// Digits only; a year at most 4 of them, so 99999 can't be typed.
   List<TextInputFormatter> _digits(TextEditingController controller) => [
     FilteringTextInputFormatter.digitsOnly,
@@ -346,6 +369,14 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     // report the clash as a failure.
     if (_saving) return;
     final messenger = ScaffoldMessenger.of(context);
+    final yearError = yearProblem(_year.text);
+    if (yearError != null) {
+      setState(() => _yearError = yearError);
+      // In place of the last one: Save clicked again and again mustn't
+      // queue the same message for minutes.
+      showToast(messenger, 'Check the year');
+      return;
+    }
     final navigator = Navigator.of(context);
     String? text(TextEditingController c) =>
         c.text.trim().isEmpty ? null : c.text.trim();

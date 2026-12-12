@@ -147,6 +147,11 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
   Stream<Duration> get positionStream => _player.positionStream;
+
+  /// A jump within the song (the seek bar, arrow keys, 0-9).
+  Stream<void> get seekStream => _player.positionDiscontinuityStream.where(
+    (change) => change.reason == PositionDiscontinuityReason.seek,
+  );
   Stream<Duration?> get durationStream => _player.durationStream;
 
   Stream<bool> get shuffleStream async* {
@@ -888,6 +893,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> _rearrange(List<Song> order) async {
     final index = _player.currentIndex!;
+    final position = _player.position;
     final length = _player.sequence.length;
     final at = order.indexOf(songs[index]);
     if (index + 1 < length) {
@@ -903,6 +909,12 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       await _player.addAudioSources([
         for (final song in order.sublist(at + 1)) _source(song),
       ]);
+    }
+    // Moving the songs around it can leave the player reporting 0:00 for
+    // a paused song (it still plays on from where it was), and that 0:00
+    // was then saved as where to continue. Put the position back.
+    if (_player.position < position - const Duration(seconds: 1)) {
+      await _player.seek(position);
     }
   }
 

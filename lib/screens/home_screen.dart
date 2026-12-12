@@ -32,6 +32,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/lyrics_view.dart';
 import '../widgets/now_playing_view.dart';
 import '../widgets/player_controls.dart';
+import '../widgets/player_shortcuts.dart';
 import '../widgets/problem_details.dart';
 import '../widgets/queue_sheet.dart';
 import '../widgets/sleep_timer_button.dart';
@@ -183,10 +184,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 extendedRail:
                     constraints.maxWidth > 1100 && constraints.maxHeight > 560,
               )
-            : _buildNarrow(tabs),
+            // Over the whole phone layout, so a page covers the tab bar
+            // and mini player as before.
+            : _withPages(_buildNarrow(tabs)),
       ),
     );
   }
+
+  /// [base] with the pages opened from a tab on top of it. The same
+  /// navigator in both layouts (the key moves it, pages and all), so a
+  /// window snapped narrow or a phone turned upright keeps an open page,
+  /// and the edits typed into it, instead of closing it.
+  Widget _withPages(Widget base) => NavigatorPopHandler<Object?>(
+    // Back closes an opened page before leaving the app.
+    onPopWithResult: (_) => _content.currentState?.maybePop(),
+    child: Navigator(
+      key: _content,
+      pages: [MaterialPage(key: const ValueKey('tabs'), child: base)],
+      onDidRemovePage: (_) {},
+    ),
+  );
 
   /// When Back last asked to be pressed again to leave.
   DateTime? _backAt;
@@ -426,23 +443,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                     ),
                     const VerticalDivider(width: 1),
-                    Expanded(
-                      // Back closes an opened page before leaving the app.
-                      child: NavigatorPopHandler<Object?>(
-                        onPopWithResult: (_) =>
-                            _content.currentState?.maybePop(),
-                        child: Navigator(
-                          key: _content,
-                          pages: [
-                            MaterialPage(
-                              key: const ValueKey('tabs'),
-                              child: tabs,
-                            ),
-                          ],
-                          onDidRemovePage: (_) {},
-                        ),
-                      ),
-                    ),
+                    Expanded(child: _withPages(tabs)),
                     // Lyrics or queue slide in from the right edge.
                     AnimatedSwitcher(
                       duration: context.motion(
@@ -492,7 +493,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _tabsKey = GlobalKey();
 
   /// Pages opened from a tab, in the laptop layout.
-  final _content = GlobalKey<NavigatorState>();
+  GlobalKey<NavigatorState> get _content => pagesNavigatorKey;
 
   /// The Download page is open (laptop): the sidebar lights it, not the
   /// tab it was opened over.

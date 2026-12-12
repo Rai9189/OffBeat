@@ -15,6 +15,7 @@ final playbackMemoryProvider = Provider<void>((ref) {
   final subscriptions = <StreamSubscription<Object?>>[];
   Timer? timer;
   Timer? volumeSave;
+  Timer? seekSave;
   var disposed = false;
 
   Future<void> saveNow() async {
@@ -74,6 +75,14 @@ final playbackMemoryProvider = Provider<void>((ref) {
             .distinct()
             .listen((_) => saveNow()),
       );
+    // A jump is saved once it settles (arrow keys repeat), so closing the
+    // app right after one doesn't put the song back where it was.
+    subscriptions.add(
+      handler.seekStream.listen((_) {
+        seekSave?.cancel();
+        seekSave = Timer(const Duration(milliseconds: 500), saveNow);
+      }),
+    );
     // Save the position every few seconds while playing.
     timer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (handler.playing) saveNow();
@@ -86,6 +95,7 @@ final playbackMemoryProvider = Provider<void>((ref) {
     disposed = true;
     timer?.cancel();
     volumeSave?.cancel();
+    seekSave?.cancel();
     for (final subscription in subscriptions) {
       subscription.cancel();
     }
