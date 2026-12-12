@@ -212,4 +212,38 @@ void main() {
     await question();
     expect(find.byType(ShortcutsSheet), findsOneWidget);
   });
+
+  testWidgets('Esc closes a page beside the sidebar; typing leaves the field '
+      'first', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          navigatorKey: rootNavigatorKey,
+          builder: (context, child) => PlayerShortcuts(child: child!),
+          home: Navigator(
+            key: pagesNavigatorKey,
+            onGenerateRoute: (_) =>
+                MaterialPageRoute<void>(builder: (_) => const Text('tab')),
+          ),
+        ),
+      ),
+    );
+    pagesNavigatorKey.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Material(child: TextField(key: Key('field'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('field')));
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('field')), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('field')), findsNothing);
+    expect(find.text('tab'), findsOneWidget);
+  });
 }

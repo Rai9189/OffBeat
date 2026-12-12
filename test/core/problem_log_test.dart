@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/core/utils/problem_log.dart';
 import 'package:offbeat/services/downloader.dart';
@@ -31,5 +32,23 @@ void main() {
       expect(error.details, startsWith('Making the tools folder'));
       expect(error.message, isNotEmpty);
     }
+  });
+
+  test('lines written at once stay whole, in order', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final dir = Directory.systemTemp.createTempSync('offbeat_log_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => dir.path,
+        );
+
+    await Future.wait([for (var i = 0; i < 40; i++) writeLog('line $i')]);
+
+    final lines = File(await logPath()).readAsLinesSync();
+    expect(lines.map((l) => l.split('  ').last), [
+      for (var i = 0; i < 40; i++) 'line $i',
+    ]);
   });
 }

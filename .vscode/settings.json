@@ -4,5 +4,17 @@
   "[dart]": {
     "editor.rulers": [80],
     "editor.defaultFormatter": "Dart-Code.dart-code"
+  },
+  "files.watcherExclude": {
+    "**/build/**": true,
+    "**/.dart_tool/**": true,
+    "**/releases/**": true,
+    "**/android/.gradle/**": true,
+    "**/windows/flutter/ephemeral/**": true
+  },
+  "search.exclude": {
+    "**/build": true,
+    "**/.dart_tool": true,
+    "**/releases": true
   }
 }

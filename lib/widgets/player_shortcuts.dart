@@ -47,6 +47,10 @@ enum PlayerShortcut {
 /// Esc can close the one on top.
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
+/// Where pages opened from a tab sit in the laptop layout (beside the
+/// sidebar), so Esc can close those too.
+final pagesNavigatorKey = GlobalKey<NavigatorState>();
+
 /// [label] with its key in brackets for a tooltip, on the laptop only:
 /// phones have no keyboard.
 String withShortcut(String label, String key) =>
@@ -203,13 +207,26 @@ class PlayerShortcuts extends ConsumerWidget {
         );
         if (shortcut == null) return KeyEventResult.ignored;
         if (shortcut == PlayerShortcut.close) {
-          // Only what was opened over the home page; nothing to close
-          // leaves Esc to the text field or page that has it.
+          // First what was opened over the home page.
           final navigator = rootNavigatorKey.currentState;
-          if (navigator == null || !navigator.canPop()) {
+          if (navigator != null && navigator.canPop()) {
+            navigator.maybePop();
+            return KeyEventResult.handled;
+          }
+          // Then, on the laptop, a page opened from a tab (Edit song,
+          // an album...). While typing, the first Esc only leaves the
+          // field, so a page can't close in the middle of typing.
+          final pages = pagesNavigatorKey.currentState;
+          if (pages == null || !pages.canPop()) {
             return KeyEventResult.ignored;
           }
-          navigator.maybePop();
+          if (_isTyping()) {
+            // Focus comes here, not just off the field: dropped focus can
+            // land above this widget, and the next Esc would never arrive.
+            node.requestFocus();
+          } else {
+            pages.maybePop();
+          }
           return KeyEventResult.handled;
         }
         _run(ref, shortcut, event);

@@ -380,7 +380,12 @@ class _SidePanel extends ConsumerWidget {
         Expanded(
           child: switch (panel) {
             _ when loading => const SizedBox.shrink(),
-            _ when song == null || lyrics.isEmpty => const EmptyState(
+            _ when song == null => const EmptyState(
+              icon: Icons.lyrics_outlined,
+              title: 'Nothing playing',
+              hint: 'Play a song to see its lyrics here.',
+            ),
+            _ when lyrics.isEmpty => const EmptyState(
               icon: Icons.lyrics_outlined,
               title: 'No lyrics',
               hint: 'Find lyrics for this song with ⋮ › Edit tags & details.',
