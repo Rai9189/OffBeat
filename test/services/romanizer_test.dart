@@ -33,6 +33,73 @@ void main() {
     );
   });
 
+  group('lyrics pasted with romaji lines', () {
+    test('original, romaji and translation, three by three', () {
+      const text = """
+君の声が聞こえた
+kimi no koe ga kikoeta
+I heard your voice
+遠くまで走って行く
+tooku made hashitte yuku
+Running far away
+
+空へ飛んで行こう
+sora e tonde yukou
+Let's fly to the sky
+未来を書き直せる
+mirai wo kakinaoseru
+We can rewrite the future
+""";
+      final split = splitPastedRomaji(text)!;
+      expect(split.translated, isTrue);
+      expect(
+        split.lyrics,
+        '君の声が聞こえた\nI heard your voice\n遠くまで走って行く\nRunning far away'
+        '\n\n空へ飛んで行こう\nLet\'s fly to the sky\n未来を書き直せる\n'
+        'We can rewrite the future',
+      );
+      expect(split.romaji['空へ飛んで行こう'], 'sora e tonde yukou');
+      expect(split.romaji, hasLength(4));
+    });
+
+    test('original then romaji, two by two', () {
+      const text = """
+君の声が聞こえた
+kimi no koe ga kikoeta
+遠くまで走って行く
+tooku made hashitte yuku
+空へ飛んで行こう
+sora e tonde yukou
+未来を書き直せる
+mirai wo kakinaoseru
+""";
+      final split = splitPastedRomaji(text)!;
+      expect(split.translated, isFalse);
+      expect(split.lyrics.split('\n'), hasLength(4));
+      expect(split.romaji['君の声が聞こえた'], 'kimi no koe ga kikoeta');
+    });
+
+    test('original with its translation only is left alone', () {
+      const text = """
+君の声が聞こえた
+I heard your voice and it was so clear to me
+遠くまで走って行く
+Running far away from everything I knew
+""";
+      expect(splitPastedRomaji(text), isNull);
+      expect(splitPastedRomaji('[00:01.00]君の声\nkimi no koe'), isNull);
+    });
+  });
+
+  test('a whole line given its own romaji keeps it as written', () async {
+    final roman = await romanize(
+      ['君の声が', 'こえ'],
+      fixes: {'君の声が': 'Kimi no koe ga'},
+    );
+    expect(roman.first, 'Kimi no koe ga');
+    expect(roman.last, 'koe');
+  });
+
   test('a fixed reading replaces the word before the line is read', () {
     expect(applyFixes('聖なる剣', {'剣': 'tsurugi'}, true), '聖なるつるぎ');
     // The longer word wins where they overlap.

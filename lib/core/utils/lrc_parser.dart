@@ -210,6 +210,29 @@ List<({String label, int lines, int translated})> translationFit(
   ];
 }
 
+/// Each verse of [lyrics] with the line of [pasted] (a translation or
+/// romaji) that goes with each of its lines; null where the pasted verse
+/// runs short.
+List<List<({String line, String? paired})>> pairLines(
+  String lyrics,
+  String pasted,
+) {
+  final ours = versesToTranslate(lyrics);
+  final theirs = _translationVerses(lyrics, pasted);
+  return [
+    for (var v = 0; v < ours.length; v++)
+      [
+        for (var i = 0; i < ours[v].length; i++)
+          (
+            line: ours[v][i],
+            paired: v < theirs.length && i < theirs[v].length
+                ? theirs[v][i]
+                : null,
+          ),
+      ],
+  ];
+}
+
 /// [lyrics] with each line followed by its line of [translation]. Plain
 /// lyrics come out alternating, verse by verse; synced ones get each
 /// translation at its line's time, replacing any translation they had.

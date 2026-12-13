@@ -141,12 +141,69 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilterChip, '剣'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'tsurugi');
+    await tester.enterText(find.byType(TextField).first, 'tsurugi');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Save word'));
     await tester.pumpAndSettle();
 
     // Saving turns romaji on, so the fix shows.
+    expect(find.textContaining('tsurugi'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+  });
+
+  testWidgets('a whole line typed by hand is its romaji as written', (
+    tester,
+  ) async {
+    final db = await pumpLyrics(
+      tester,
+      '[00:00.00]剣だ\n[00:05.00]さようなら',
+      songPath: '/music/song.mp3',
+    );
+
+    await tester.longPress(find.text('剣だ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fix romaji'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Tsurugi da yo');
+    await tester.tap(find.text('Save line'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tsurugi da yo'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+  });
+
+  testWidgets('a word fixed in a line typed by hand shows', (tester) async {
+    final db = await pumpLyrics(
+      tester,
+      '[00:00.00]剣だ\n[00:05.00]さようなら',
+      songPath: '/music/song.mp3',
+    );
+
+    await tester.longPress(find.text('剣だ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fix romaji'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Ken da yo');
+    await tester.tap(find.text('Save line'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ken da yo'), findsOneWidget);
+
+    // A word fixed later replaces the line typed by hand, so it shows.
+    await tester.longPress(find.text('剣だ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fix romaji'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, '剣'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'tsurugi');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save word'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ken da yo'), findsNothing);
     expect(find.textContaining('tsurugi'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());

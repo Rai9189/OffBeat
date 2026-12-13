@@ -70,6 +70,13 @@ class RomajiFixes extends Notifier<Map<String, String>> {
     };
     await ref.read(settingsRepositoryProvider).setRomajiFixes(songPath, state);
   }
+
+  /// Adds [fixes] (words, or whole lines with their own romaji), replacing
+  /// those already there, in one save.
+  Future<void> setAll(Map<String, String> fixes) async {
+    state = {...state, ...fixes};
+    await ref.read(settingsRepositoryProvider).setRomajiFixes(songPath, state);
+  }
 }
 
 /// Japanese readings kept by lyric line in settings, so lines read on the

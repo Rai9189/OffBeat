@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:kana_kit/kana_kit.dart';
 import 'package:pinyin/pinyin.dart';
+
+import '../core/utils/lrc_parser.dart';
 
 final _kana = RegExp(r'[぀-ヿ]');
 final _han = RegExp(r'[㐀-䶿一-鿿]');
@@ -37,6 +40,18 @@ final _romajiWord = RegExp(
   r"[aiueoāīūēō]+|n'?|([kgsztdbpmcf])(?=\1|ch))+$",
 );
 
+/// How many of the words in [lines] read as romaji, 0 to 1; 0 with fewer
+/// than 6 words, too few to tell.
+double _romajiShare(Iterable<String> lines) {
+  final words = [
+    for (final line in lines)
+      for (final word in line.toLowerCase().split(RegExp(r"[^a-zāīūēō']+")))
+        if (word.replaceAll("'", '').isNotEmpty) word.replaceAll("'", ''),
+  ];
+  if (words.length < 6) return 0;
+  return words.where(_romajiWord.hasMatch).length / words.length;
+}
+
 /// Whether [lines] look like Japanese written in Latin letters (romaji)
 /// rather than English: nearly every word is made of romaji syllables.
 /// English has too many words like "the", "and" or "love" that aren't.
@@ -51,6 +66,61 @@ bool looksLikeRomaji(Iterable<String> lines) {
   return romaji >= words.length * 0.9;
 }
 
+/// Plain lyrics pasted with romaji lines among them, as many lyrics sites
+/// give them: original then romaji, or original, romaji and translation
+/// (either order for the last two). Gives the lyrics without the romaji
+/// (alternating with the translation, if there is one) and each line's
+/// romaji. Null when [text] isn't laid out that way.
+({String lyrics, Map<String, String> romaji, bool translated})?
+splitPastedRomaji(String text) {
+  if (parseLrc(text).isNotEmpty) return null;
+  final verses = lyricVerses(text);
+  for (final size in [3, 2]) {
+    if (verses.isEmpty ||
+        verses.any((v) => v.length % size != 0) ||
+        verses.fold(0, (n, v) => n + v.length) < size * 2) {
+      continue;
+    }
+    // Column c of every group: the original, then the Latin-letter lines.
+    List<String> column(int c) => [
+      for (final v in verses)
+        for (var i = c; i < v.length; i += size) v[i],
+    ];
+    final original = column(0);
+    // Most, not all: songs often have a line or two in English.
+    final foreign = original.where((l) => hasForeignScript([l])).length;
+    if (foreign < original.length * 0.6) continue;
+    final latin = [for (var c = 1; c < size; c++) column(c)];
+    if (latin.any((col) => col.any((l) => hasForeignScript([l])))) continue;
+    // The romaji column: nearly all its words read as romaji, and more of
+    // them than the translation's.
+    final shares = [for (final col in latin) _romajiShare(col)];
+    final best = shares.indexOf(shares.reduce(max));
+    final romajiAt = shares[best] >= 0.85 ? best : -1;
+    if (romajiAt < 0) continue;
+    final romaji = latin[romajiAt];
+    final translation = size == 3 ? latin[1 - romajiAt] : null;
+    var k = 0;
+    final lyrics = [
+      for (final v in verses)
+        [
+          for (var i = 0; i < v.length ~/ size; i++, k++) ...[
+            original[k],
+            if (translation != null) translation[k],
+          ],
+        ].join('\n'),
+    ].join('\n\n');
+    return (
+      lyrics: lyrics,
+      romaji: {
+        for (var i = 0; i < original.length; i++) original[i]: romaji[i],
+      },
+      translated: translation != null,
+    );
+  }
+  return null;
+}
+
 /// Lyrics in Latin letters: Japanese as romaji, Chinese as pinyin, Korean
 /// in the Revised Romanization, Russian and Greek letter by letter. Lines
 /// already in Latin letters come back as they were.
@@ -62,7 +132,8 @@ bool looksLikeRomaji(Iterable<String> lines) {
 ///
 /// [fixes] (word as written → romaji) override the dictionary: on Android
 /// for whole words as the dictionary splits them; elsewhere the word is
-/// swapped for its reading before the line is read.
+/// swapped for its reading before the line is read. A fix for a whole line
+/// (Add romaji, or a line typed by hand) is that line's romaji as written.
 Future<List<String>> romanize(
   List<String> lines, {
   Map<String, String> fixes = const {},
@@ -73,24 +144,27 @@ Future<List<String>> romanize(
   final words = japanese ? await _japaneseWords(lines, store) : null;
   return [
     for (final (i, line) in lines.indexed)
-      switch (words?[i]) {
-        // No reading for this line: kanji stay, the kana around them read.
-        null => romanizeLine(
-          applyFixes(line, fixes, japanese),
-          japanese: japanese,
-        ),
-        final lineWords => romanizeLine(
-          line,
-          japanese: true,
-          reading: [
-            for (final word in _joinRepeats(lineWords))
-              switch (fixes[word.word]) {
-                final romaji? => _kanaKit.toKatakana(romaji),
-                null => word.reading,
-              },
-          ].join(' '),
-        ),
-      },
+      if (fixes[line.trim()] case final own?)
+        own
+      else
+        switch (words?[i]) {
+          // No reading for this line: kanji stay, the kana around them read.
+          null => romanizeLine(
+            applyFixes(line, fixes, japanese),
+            japanese: japanese,
+          ),
+          final lineWords => romanizeLine(
+            line,
+            japanese: true,
+            reading: [
+              for (final word in _joinRepeats(lineWords))
+                switch (fixes[word.word]) {
+                  final romaji? => _kanaKit.toKatakana(romaji),
+                  null => word.reading,
+                },
+            ].join(' '),
+          ),
+        },
   ];
 }
 

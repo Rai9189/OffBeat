@@ -29,6 +29,9 @@ class _RomajiFixSheetState extends ConsumerState<_RomajiFixSheet> {
   final _picked = <int>{};
   final _reading = TextEditingController();
 
+  /// The whole line's romaji, typed or pasted (e.g. from a lyrics site).
+  late final _whole = TextEditingController(text: widget.romaji);
+
   /// The line's words with their romaji; null without the dictionary.
   late final _words = romajiWords(
     widget.line,
@@ -41,6 +44,7 @@ class _RomajiFixSheetState extends ConsumerState<_RomajiFixSheet> {
   @override
   void dispose() {
     _reading.dispose();
+    _whole.dispose();
     super.dispose();
   }
 
@@ -55,10 +59,35 @@ class _RomajiFixSheetState extends ConsumerState<_RomajiFixSheet> {
 
   Future<void> _save(String word) async {
     final navigator = Navigator.of(context);
+    final fixes = ref.read(romajiFixesProvider(widget.songPath).notifier);
+    await fixes.set(word, _reading.text.trim().toLowerCase());
+    // A line with romaji of its own shows them as written, which would hide
+    // this fix: the line goes back to being worked out, with the fix in it.
+    await fixes.set(widget.line.trim(), null);
+    // Shows the fix: romaji were off.
+    if (ref.read(lyricsScriptProvider) == LyricsScript.original) {
+      await ref.read(lyricsScriptProvider.notifier).set(LyricsScript.both);
+    }
+    navigator.pop();
+  }
+
+  /// Keeps [_whole] as the line's own romaji; empty goes back to the
+  /// worked-out one.
+  Future<void> _saveWhole() async {
+    final navigator = Navigator.of(context);
+    final text = _whole.text.trim();
+    // Left as it came (the worked-out romaji): nothing to keep, and keeping
+    // it would stop later word fixes from showing in this line.
+    final own = ref.read(
+      romajiFixesProvider(widget.songPath),
+    )[widget.line.trim()];
+    if (own == null && text == widget.romaji?.trim()) {
+      navigator.pop();
+      return;
+    }
     await ref
         .read(romajiFixesProvider(widget.songPath).notifier)
-        .set(word, _reading.text.trim().toLowerCase());
-    // Shows the fix: romaji were off.
+        .set(widget.line.trim(), text.isEmpty ? null : text);
     if (ref.read(lyricsScriptProvider) == LyricsScript.original) {
       await ref.read(lyricsScriptProvider.notifier).set(LyricsScript.both);
     }
@@ -221,6 +250,29 @@ class _RomajiFixSheetState extends ConsumerState<_RomajiFixSheet> {
               ),
             ),
           ],
+          const SizedBox(height: 20),
+          Text('Or type the whole line', style: textTheme.labelLarge),
+          const SizedBox(height: 4),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            spacing: 8,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _whole,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _saveWhole(),
+                  decoration: const InputDecoration(
+                    hintText: 'e.g. kimi no koe ga',
+                    helperText: 'Kept as written. Empty: back to automatic',
+                  ),
+                ),
+              ),
+              TextButton(onPressed: _saveWhole, child: const Text('Save line')),
+            ],
+          ),
           if (fixes.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text('Fixed in this song', style: textTheme.labelLarge),
@@ -246,7 +298,7 @@ class _RomajiFixSheetState extends ConsumerState<_RomajiFixSheet> {
               builder: (context, _) {
                 return FilledButton(
                   onPressed: ready() ? () => _save(word!) : null,
-                  child: const Text('Save'),
+                  child: const Text('Save word'),
                 );
               },
             ),

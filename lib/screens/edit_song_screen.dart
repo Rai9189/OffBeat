@@ -15,6 +15,7 @@ import '../core/utils/lrc_parser.dart';
 import '../core/utils/format_duration.dart';
 import '../models/song.dart';
 import '../providers/library_provider.dart';
+import '../providers/lyrics_script_provider.dart';
 import '../providers/song_editor_provider.dart';
 import '../services/audio_permission.dart';
 import '../services/cover_search.dart';
@@ -177,6 +178,10 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   Uint8List? _cover;
   CoverChange? _coverChange;
   bool _saving = false;
+
+  /// Romaji split off the lyrics (the Split card), kept for the song on
+  /// Save: Discard drops them with the rest of the edits.
+  Map<String, String>? _pendingRomaji;
 
   /// Save stays off until the file was read, so it can't wipe the tags.
   bool _ready = false;
@@ -389,6 +394,10 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     final fileName = _fileName.text.trim();
     setState(() => _saving = true);
     try {
+      // Before the file is saved: a rename then takes them along.
+      if (_pendingRomaji case final romaji?) {
+        await ref.read(romajiFixesProvider(_song.path).notifier).setAll(romaji);
+      }
       await ref
           .read(songEditorProvider)
           .save(

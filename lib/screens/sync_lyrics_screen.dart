@@ -4,13 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/layout.dart';
 import '../core/theme.dart';
 import '../core/utils/lrc_parser.dart';
 import '../models/song.dart';
 import '../providers/lyrics_script_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/power_provider.dart';
+import '../services/audio_handler.dart';
 import '../services/romanizer.dart';
+import '../widgets/dialogs.dart';
+import '../widgets/glass.dart';
 import '../widgets/seek_bar.dart';
 import '../widgets/song_page.dart';
 
@@ -112,11 +116,15 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
       a.length == b.length &&
       Iterable.generate(a.length).every((i) => a[i] == b[i]);
 
-  /// Each row's height: taller when romaji and a translation both show.
+  /// Each row's height: taller when romaji and a translation both show,
+  /// and with the phone's text size, so a third line isn't cut off.
   double _rowHeight(List<_Unit> units) {
     final roman = _showRoman && _roman != null;
     final translated = units.any((u) => u.translation != null);
-    return roman && translated ? 76 : 56;
+    return syncRowHeight(
+      lines: roman && translated ? 3 : 2,
+      textScaler: MediaQuery.textScalerOf(context),
+    );
   }
 
   final _scroll = ScrollController();
@@ -125,22 +133,35 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
   // line; make it a setting if people's timing differs a lot.
   static const _reaction = Duration(milliseconds: 150);
 
+  late final OffBeatAudioHandler _handler = ref.read(audioHandlerProvider);
+
+  /// The queue from before timing, when timing replaced it with this song:
+  /// put back on leaving, so a long queue isn't lost to one song's lyrics.
+  QueueSnapshot? _savedQueue;
+
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    _handler.timingLyrics = true;
     // Plays the song being timed, from the start, unless it's already on.
-    final handler = ref.read(audioHandlerProvider);
-    if (handler.currentSong?.path != widget.song.path) {
-      handler.playQueue([widget.song], 0);
+    if (_handler.currentSong?.path != widget.song.path) {
+      _savedQueue = _handler.snapshotQueue();
+      _handler.playQueue([widget.song], 0);
     } else {
-      handler.seek(Duration.zero);
-      handler.play();
+      _handler.seek(Duration.zero);
+      _handler.play();
     }
   }
 
   @override
   void dispose() {
+    _handler.timingLyrics = false;
+    // Not if other songs were chosen meanwhile: those stay.
+    final saved = _savedQueue;
+    if (saved != null && onlySong(_handler.songs, widget.song.path)) {
+      _handler.restoreQueue(saved);
+    }
     HardwareKeyboard.instance.removeHandler(_onKey);
     _scroll.dispose();
     super.dispose();
@@ -225,7 +246,34 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
 
   // Tapping along needs the screen: it stays on while the song plays.
   @override
-  Widget build(BuildContext context) => KeepScreenOn(child: _page(context));
+  Widget build(BuildContext context) => PopScope(
+    // Taps made and not yet kept with Done: Back asks first, so a stray
+    // swipe doesn't lose the timing of a whole song.
+    canPop: _next == 0 || _finished,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop) return;
+      if (await showConfirmDialog(
+        context,
+        title: 'Discard the timing?',
+        message: '$_next of ${_stamps.length} lines are timed.',
+        confirmLabel: 'Discard',
+      )) {
+        _leave();
+      }
+    },
+    child: KeepScreenOn(child: _page(context)),
+  );
+
+  /// Set by Done (or Discard), so leaving doesn't ask again.
+  bool _finished = false;
+
+  /// Leaves with [lrc] (null: nothing kept), once the page no longer asks.
+  void _leave([String? lrc]) {
+    if (!mounted) return;
+    setState(() => _finished = true);
+    final navigator = Navigator.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) => navigator.pop(lrc));
+  }
 
   Widget _page(BuildContext context) {
     final colors = context.colors;
@@ -245,14 +293,137 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
         Duration.zero;
     final handler = ref.read(audioHandlerProvider);
 
+    final list = ListView.builder(
+      controller: _scroll,
+      itemExtent: rowHeight,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: units.length,
+      itemBuilder: (context, i) {
+        final stamp = _stamps[i];
+        final isNext = i == _next;
+        final tile = ListTile(
+          selected: isNext,
+          selectedColor: colors.primary,
+          leading: SizedBox(
+            width: 56,
+            child: isNext
+                ? const Align(
+                    alignment: Alignment.centerLeft,
+                    child: _NextLabel(),
+                  )
+                : Text(
+                    stamp == null ? '' : lrcTime(stamp).substring(1, 9),
+                    style: textTheme.labelMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+          ),
+          title: Text(
+            units[i].text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            // The line to time stands out, bigger.
+            style: (isNext ? textTheme.titleMedium : textTheme.bodyLarge)
+                ?.copyWith(
+                  fontWeight: isNext ? FontWeight.w700 : null,
+                  color: stamp == null && !isNext
+                      ? colors.onSurfaceVariant
+                      : null,
+                ),
+          ),
+          subtitle: _Under.of(units[i], roman?.elementAtOrNull(i)),
+        );
+        if (!isNext) return tile;
+        // Solid, so it still stands out on a photo
+        // background, with a bar on its left.
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surface.withValues(alpha: 0.85),
+            border: Border(left: BorderSide(color: colors.primary, width: 4)),
+          ),
+          child: tile,
+        );
+      },
+    );
+
+    final wide = context.isWideLayout;
+    final hasOptions = _options(null).isNotEmpty;
+    final progress = Text(
+      done
+          ? 'All ${units.length} lines timed'
+          : '$_next of ${units.length} timed',
+      style: textTheme.labelLarge?.copyWith(color: colors.onSurfaceVariant),
+    );
+    final tap = FilledButton(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(56),
+        textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+      ),
+      onPressed: done ? null : _tap,
+      child: Text(
+        done
+            ? 'All timed'
+            : Platform.isAndroid
+            ? 'TAP'
+            : 'TAP  ·  Enter',
+      ),
+    );
+    final buttons = Row(
+      children: [
+        IconButton(
+          tooltip: 'Undo last tap',
+          icon: const Icon(Icons.undo_rounded),
+          onPressed: _next == 0 ? null : _undo,
+        ),
+        IconButton(
+          tooltip: 'Start over',
+          icon: const Icon(Icons.restart_alt_rounded),
+          onPressed: () => _restart(pairs: _pairs),
+        ),
+        const SizedBox(width: 8),
+        // On the laptop TAP gets a row of its own in the panel.
+        if (wide) const Spacer() else Expanded(child: tap),
+        const SizedBox(width: 8),
+        IconButton.filledTonal(
+          tooltip: playing ? 'Pause' : 'Play',
+          iconSize: 28,
+          icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+          onPressed: playing ? handler.pause : handler.play,
+        ),
+      ],
+    );
+    final help = Text(
+      Platform.isAndroid
+          ? 'Tap TAP the moment each line starts.'
+          : wide
+          ? 'Enter: tap\nBackspace: undo\nSpace: play / pause\n← →: 5 s'
+          : 'Enter: tap  ·  Backspace: undo  ·  Space: play / pause  ·  '
+                '← →: 5 s',
+      textAlign: wide ? TextAlign.start : TextAlign.center,
+      style: textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+    );
+    final seek = SeekBar(
+      position: position,
+      duration: duration,
+      onSeek: handler.seek,
+    );
+
     return SongPage(
       title: 'Sync lyrics',
       song: widget.song,
       actions: [
+        // The phone keeps the options in a sheet, so the lines get the room.
+        if (!wide && hasOptions)
+          IconButton(
+            tooltip: 'Options',
+            icon: const Icon(Icons.tune_rounded),
+            onPressed: _openOptions,
+          ),
         Padding(
           padding: const EdgeInsets.only(right: 8),
           child: FilledButton(
-            onPressed: done ? () => Navigator.of(context).pop(_lrc()) : null,
+            onPressed: done ? () => _leave(_lrc()) : null,
             child: const Text('Done'),
           ),
         ),
@@ -268,172 +439,143 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
                 ),
               ),
             )
-          // One readable column in the middle of a laptop window.
-          : Center(
+          : wide
+          // Laptop: the lines down the left, everything else in a panel on
+          // the right.
+          ? Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: Column(
-                  children: [
-                    if (_synced.isEmpty && _plain.length > 1)
-                      SwitchListTile(
-                        title: const Text(
-                          'Lines alternate with their translation',
-                        ),
-                        subtitle: const Text(
-                          'Original, translation, original, ... '
-                          'Each pair is timed with one tap',
-                        ),
-                        value: _pairs,
-                        onChanged: (pairs) => _restart(pairs: pairs),
-                      ),
-                    if (_roman != null)
-                      SwitchListTile(
-                        title: const Text('Romaji'),
-                        subtitle: const Text(
-                          'Under each line, to read along. Not saved',
-                        ),
-                        value: _showRoman,
-                        onChanged: (on) => setState(() => _showRoman = on),
-                      ),
-                    Expanded(
-                      child: ListView.builder(
-                        controller: _scroll,
-                        itemExtent: rowHeight,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        itemCount: units.length,
-                        itemBuilder: (context, i) {
-                          final stamp = _stamps[i];
-                          final isNext = i == _next;
-                          return ListTile(
-                            selected: isNext,
-                            selectedColor: colors.primary,
-                            selectedTileColor: colors.primary.withValues(
-                              alpha: 0.1,
-                            ),
-                            leading: SizedBox(
-                              width: 56,
-                              child: Text(
-                                stamp == null
-                                    ? (isNext ? 'next' : '')
-                                    : lrcTime(stamp).substring(1, 9),
-                                style: textTheme.labelMedium?.copyWith(
-                                  color: isNext
-                                      ? colors.primary
-                                      : colors.onSurfaceVariant,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 16,
+                    children: [
+                      Expanded(child: list),
+                      SizedBox(
+                        width: 340,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainer,
+                            borderRadius: BorderRadius.circular(Radii.medium),
+                          ),
+                          child: ListView(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            children: [
+                              ..._options(null),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  12,
+                                  16,
+                                  0,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  spacing: 12,
+                                  children: [
+                                    progress,
+                                    seek,
+                                    buttons,
+                                    tap,
+                                    help,
                                   ],
                                 ),
                               ),
-                            ),
-                            title: Text(
-                              units[i].text,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              // The line to time stands out, bigger.
-                              style:
-                                  (isNext
-                                          ? textTheme.titleMedium
-                                          : textTheme.bodyLarge)
-                                      ?.copyWith(
-                                        fontWeight: isNext
-                                            ? FontWeight.w700
-                                            : null,
-                                        color: stamp == null && !isNext
-                                            ? colors.onSurfaceVariant
-                                            : null,
-                                      ),
-                            ),
-                            subtitle: _Under.of(
-                              units[i],
-                              roman?.elementAtOrNull(i),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    SafeArea(
-                      top: false,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                        child: Column(
-                          children: [
-                            SeekBar(
-                              position: position,
-                              duration: duration,
-                              onSeek: handler.seek,
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                IconButton(
-                                  tooltip: 'Undo last tap',
-                                  icon: const Icon(Icons.undo_rounded),
-                                  onPressed: _next == 0 ? null : _undo,
-                                ),
-                                IconButton(
-                                  tooltip: 'Start over',
-                                  icon: const Icon(Icons.restart_alt_rounded),
-                                  onPressed: () => _restart(pairs: _pairs),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: FilledButton(
-                                    style: FilledButton.styleFrom(
-                                      minimumSize: const Size.fromHeight(56),
-                                      textStyle: textTheme.titleMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                    ),
-                                    onPressed: done ? null : _tap,
-                                    child: Text(
-                                      done
-                                          ? 'All timed'
-                                          : Platform.isAndroid
-                                          ? 'TAP'
-                                          : 'TAP  ·  Enter',
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                IconButton.filledTonal(
-                                  tooltip: playing ? 'Pause' : 'Play',
-                                  iconSize: 28,
-                                  icon: Icon(
-                                    playing
-                                        ? Icons.pause_rounded
-                                        : Icons.play_arrow_rounded,
-                                  ),
-                                  onPressed: playing
-                                      ? handler.pause
-                                      : handler.play,
-                                ),
-                              ],
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Text(
-                                Platform.isAndroid
-                                    ? 'Tap TAP the moment each line starts.'
-                                    : 'Enter: tap  ·  Backspace: undo  ·  '
-                                          'Space: play / pause  ·  ← →: 5 s',
-                                textAlign: TextAlign.center,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
+            )
+          // Phone: the lines, then the controls under the thumb.
+          : Column(
+              children: [
+                Expanded(child: list),
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Column(
+                      children: [
+                        seek,
+                        const SizedBox(height: 8),
+                        buttons,
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            spacing: 8,
+                            children: [
+                              progress,
+                              Flexible(child: help),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
     );
   }
+
+  /// The switches for how the lines are read; [refresh] redraws the sheet
+  /// they're in on the phone.
+  List<Widget> _options(VoidCallback? refresh) => [
+    if (_synced.isEmpty && _plain.length > 1)
+      SwitchListTile(
+        title: const Text('Lines alternate with their translation'),
+        subtitle: const Text(
+          'Original, translation, original, ... Each pair is timed with '
+          'one tap',
+        ),
+        value: _pairs,
+        onChanged: (pairs) {
+          _restart(pairs: pairs);
+          refresh?.call();
+        },
+      ),
+    if (_roman != null)
+      SwitchListTile(
+        title: const Text('Romaji'),
+        subtitle: const Text('Under each line, to read along. Not saved'),
+        value: _showRoman,
+        onChanged: (on) {
+          setState(() => _showRoman = on);
+          refresh?.call();
+        },
+      ),
+  ];
+
+  void _openOptions() => showGlassSheet<void>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setSheet) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ..._options(() => setSheet(() {})),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+}
+
+/// The height of a row of [lines] lines of text: 56 for two and 76 for
+/// three at the normal text size, growing with [textScaler].
+@visibleForTesting
+double syncRowHeight({
+  required int lines,
+  TextScaler textScaler = TextScaler.noScaling,
+}) {
+  final text = lines >= 3 ? 60.0 : 40.0;
+  return 16 + textScaler.scale(text);
 }
 
 /// The romaji worth showing under [line]: none when it reads the same,
@@ -443,6 +585,33 @@ String? romajiToShow(String line, String? roman) =>
     roman == null || roman.trim().isEmpty || roman.trim() == line.trim()
     ? null
     : roman;
+
+/// "NEXT" on a solid chip: marks the line the next tap times.
+class _NextLabel extends StatelessWidget {
+  const _NextLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.primary,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Text(
+          'NEXT',
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: colors.onPrimary,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// What shows under a line: its romaji, faint, then its translation.
 class _Under extends StatelessWidget {

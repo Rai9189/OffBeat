@@ -41,6 +41,39 @@ extension _LyricsRows on _EditSongScreenState {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                 child: Column(
                   children: [
+                    // Lyrics pasted with romaji lines among them: offer to
+                    // take the romaji out and keep them as the lines' own.
+                    ListenableBuilder(
+                      listenable: _lyrics,
+                      builder: (context, _) {
+                        final split = splitPastedRomaji(_lyrics.text);
+                        if (split == null) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Card(
+                            margin: EdgeInsets.zero,
+                            child: ListTile(
+                              leading: const Icon(Icons.abc_rounded),
+                              title: Text(
+                                split.translated
+                                    ? 'These lyrics have romaji and a '
+                                          'translation in them'
+                                    : 'These lyrics have romaji lines in '
+                                          'them',
+                              ),
+                              subtitle: const Text(
+                                'Split them: the romaji show under each '
+                                'line, instead of the automatic ones',
+                              ),
+                              trailing: FilledButton.tonal(
+                                onPressed: () => _splitRomaji(split),
+                                child: const Text('Split'),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     Expanded(
                       child: TextField(
                         controller: _lyrics,
@@ -75,39 +108,62 @@ extension _LyricsRows on _EditSongScreenState {
                           icon: const Icon(Icons.timer_outlined),
                           label: Text(synced ? 'Sync again' : 'Sync lyrics'),
                         );
-                        return Row(
-                          spacing: 4,
-                          children: [
-                            // A full-width button on the phone; its own size on
-                            // the laptop, where full width is too far to scan.
-                            if (context.isWideLayout)
-                              sync
-                            else
-                              Expanded(child: sync),
-                            const SizedBox(width: 8),
+                        final tools = [
+                          IconButton.outlined(
+                            tooltip: 'Add translation',
+                            icon: const Icon(Icons.translate_rounded),
+                            onPressed: _lyrics.text.trim().isEmpty
+                                ? null
+                                : _addTranslation,
+                          ),
+                          // Romaji only mean something for another script.
+                          if (hasForeignScript([_lyrics.text]))
                             IconButton.outlined(
-                              tooltip: 'Add translation',
-                              icon: const Icon(Icons.translate_rounded),
-                              onPressed: _lyrics.text.trim().isEmpty
-                                  ? null
-                                  : _addTranslation,
+                              tooltip: 'Add romaji',
+                              icon: const Icon(Icons.abc_rounded),
+                              onPressed: _addRomaji,
                             ),
-                            if (synced) ...[
-                              Tooltip(
-                                message: 'All lines 0.5 s earlier',
-                                child: OutlinedButton(
-                                  onPressed: () => shift(-500),
-                                  child: const Text('−0.5s'),
-                                ),
+                          if (synced) ...[
+                            Tooltip(
+                              message: 'All lines 0.5 s earlier',
+                              child: OutlinedButton(
+                                onPressed: () => shift(-500),
+                                child: const Text('−0.5s'),
                               ),
-                              Tooltip(
-                                message: 'All lines 0.5 s later',
-                                child: OutlinedButton(
-                                  onPressed: () => shift(500),
-                                  child: const Text('+0.5s'),
-                                ),
+                            ),
+                            Tooltip(
+                              message: 'All lines 0.5 s later',
+                              child: OutlinedButton(
+                                onPressed: () => shift(500),
+                                child: const Text('+0.5s'),
                               ),
+                            ),
+                          ],
+                        ];
+                        // The laptop: one row, the button its own size (full
+                        // width is too far to scan). The phone: the button
+                        // full width, the tools under it, as one row squeezed
+                        // its label into a column of letters.
+                        if (context.isWideLayout) {
+                          return Row(
+                            spacing: 4,
+                            children: [
+                              sync,
+                              const SizedBox(width: 8),
+                              ...tools,
                             ],
+                          );
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 8,
+                          children: [
+                            sync,
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              spacing: 4,
+                              children: tools,
+                            ),
                           ],
                         );
                       },
@@ -136,5 +192,37 @@ extension _LyricsRows on _EditSongScreenState {
     if (lyrics == null) return;
     _alternating = parseLrc(lyrics).isEmpty;
     _lyrics.text = lyrics;
+  }
+
+  /// Pasted romaji become each line's own; kept for the song right away
+  /// (they aren't written into the file).
+  Future<void> _addRomaji() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final romaji = await Navigator.of(context)
+        .push(AddRomajiScreen.route(_lyrics.text, song: _song));
+    if (romaji == null || romaji.isEmpty || !mounted) return;
+    await ref.read(romajiFixesProvider(_song.path).notifier).setAll(romaji);
+    // Lines, not entries: a line sung twice is one entry.
+    final lines = linesWithRomaji(_lyrics.text, romaji);
+    messenger.showSnackBar(
+      toast('Romaji added for $lines ${lines == 1 ? 'line' : 'lines'}'),
+    );
+  }
+
+  /// Keeps the lyrics without their romaji lines (with the translation
+  /// alternating, if any) and the romaji as each line's own, once the song
+  /// is saved.
+  void _splitRomaji(
+    ({String lyrics, Map<String, String> romaji, bool translated}) split,
+  ) {
+    _pendingRomaji = {...?_pendingRomaji, ...split.romaji};
+    _alternating = split.translated;
+    _lyrics.text = split.lyrics;
+    ScaffoldMessenger.of(context).showSnackBar(
+      toast(
+        'Romaji split off for ${split.romaji.length} '
+        '${split.romaji.length == 1 ? 'line' : 'lines'}. Save to keep them',
+      ),
+    );
   }
 }
