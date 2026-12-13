@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
@@ -231,6 +232,43 @@ class _SongListState extends ConsumerState<SongList> {
               pinned)
           .clamp(position.minScrollExtent, position.maxScrollExtent),
     );
+  }
+
+  /// The letter of the song at the top of the list, under the top bar.
+  String? _letterAtTop() {
+    final letterOf = widget.letterOf;
+    final rows = _rowsKey.currentContext?.findRenderObject();
+    final songs = widget.songs;
+    if (letterOf == null ||
+        songs.isEmpty ||
+        rows is! RenderSliverFixedExtentBoxAdaptor) {
+      return null;
+    }
+    final pinned = widget.title == null ? 0 : _topBarHeight(context);
+    return letterOf(
+      songs[songAtOffset(
+        _scroll.offset + pinned - rows.constraints.precedingScrollExtent,
+        rows.itemExtent ?? 0,
+        songs.length,
+      )],
+    );
+  }
+
+  /// On the laptop, the letter at the top while the scroll bar is dragged
+  /// (there it has no letter strip: a mouse drags the scroll bar instead).
+  String? _dragLetter;
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.depth > 0) return false;
+    // Only a drag, the scroll bar's: the mouse wheel brings no details.
+    if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null) {
+      final letter = _letterAtTop();
+      if (letter != _dragLetter) setState(() => _dragLetter = letter);
+    } else if (notification is ScrollEndNotification && _dragLetter != null) {
+      setState(() => _dragLetter = null);
+    }
+    return false;
   }
 
   static double _topBarHeight(BuildContext context) =>
@@ -492,8 +530,25 @@ class _SongListState extends ConsumerState<SongList> {
         ),
       ],
     );
+    // The letter strip is for a thumb; on the laptop it sat on the scroll
+    // bar, so there the scroll bar shows the letter while dragged.
     list = widget.letterOf == null
         ? Scrollbar(controller: _scroll, interactive: true, child: list)
+        : defaultTargetPlatform != TargetPlatform.android
+        ? Stack(
+            children: [
+              NotificationListener<ScrollNotification>(
+                onNotification: _onScroll,
+                child: Scrollbar(
+                  controller: _scroll,
+                  interactive: true,
+                  child: list,
+                ),
+              ),
+              if (_dragLetter case final letter?)
+                Center(child: LetterBubble(letter)),
+            ],
+          )
         : LetterScroller(
             top: widget.title == null ? 0 : _topBarHeight(context),
             onLetter: _jumpTo,
@@ -574,3 +629,9 @@ class SongMoreButton extends ConsumerWidget {
     ),
   );
 }
+
+/// The index of the song row at [offset] into rows of [extent] each, one
+/// of [count].
+@visibleForTesting
+int songAtOffset(double offset, double extent, int count) =>
+    extent <= 0 ? 0 : (offset / extent).floor().clamp(0, count - 1);

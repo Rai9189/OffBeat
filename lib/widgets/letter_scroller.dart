@@ -170,29 +170,40 @@ class _LetterScrollerState extends State<LetterScroller> {
           ),
         ),
         // The touched letter, big in the middle.
-        if (_touched case final letter?)
-          Center(
-            child: IgnorePointer(
-              child: Container(
-                width: 88,
-                height: 88,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(Radii.large),
-                ),
-                child: Text(
-                  letter,
-                  style: TextStyle(
-                    fontSize: 44,
-                    fontWeight: FontWeight.w800,
-                    color: colors.primary,
-                  ),
-                ),
-              ),
-            ),
-          ),
+        if (_touched case final letter?) Center(child: LetterBubble(letter)),
       ],
+    );
+  }
+}
+
+/// A letter shown big in the middle of a list: the one jumped to on the
+/// strip, or the one at the top while the laptop's scroll bar is dragged.
+class LetterBubble extends StatelessWidget {
+  const LetterBubble(this.letter, {super.key});
+
+  final String letter;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return IgnorePointer(
+      child: Container(
+        width: 88,
+        height: 88,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(Radii.large),
+        ),
+        child: Text(
+          letter,
+          style: TextStyle(
+            fontSize: 44,
+            fontWeight: FontWeight.w800,
+            color: colors.primary,
+          ),
+        ),
+      ),
     );
   }
 }

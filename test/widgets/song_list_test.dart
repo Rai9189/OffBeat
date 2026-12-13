@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -8,6 +9,7 @@ import 'package:offbeat/models/song.dart';
 import 'package:offbeat/providers/database_provider.dart';
 import 'package:offbeat/providers/song_editor_provider.dart';
 import 'package:offbeat/services/storage/database.dart';
+import 'package:offbeat/widgets/letter_scroller.dart';
 import 'package:offbeat/widgets/song_list.dart';
 import 'package:offbeat/widgets/song_tile.dart';
 
@@ -228,6 +230,50 @@ void main() {
     // Fades out a moment after letting go.
     await tester.pump(const Duration(seconds: 2));
     expect(tester.widget<AnimatedOpacity>(strip).opacity, 0);
+  });
+
+  testWidgets('laptop: no strip; dragging the scroll bar shows the letter', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final songs = [
+      for (final word in ['Apple', 'Mango', 'Zebra'])
+        for (var i = 0; i < 40; i++)
+          Song(path: '/$word$i', title: '$word $i', artist: 'Artist'),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: SongList(songs: songs, letterOf: (song) => song.title[0]),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(LetterScroller), findsNothing);
+
+    // A drag (as the scroll bar's) shows the letter at the top.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(CustomScrollView)),
+    );
+    await gesture.moveBy(const Offset(0, -40));
+    await gesture.moveBy(const Offset(0, -40));
+    await tester.pump();
+    expect(find.byType(LetterBubble), findsOneWidget);
+    expect(find.text('A'), findsOneWidget);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(LetterBubble), findsNothing);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  test('songAtOffset: the row at a scroll offset', () {
+    expect(songAtOffset(0, 56, 10), 0);
+    expect(songAtOffset(120, 56, 10), 2);
+    expect(songAtOffset(9999, 56, 10), 9);
+    expect(songAtOffset(-5, 56, 10), 0);
+    expect(songAtOffset(100, 0, 10), 0);
   });
 
   test('strip letters follow the sort', () {
