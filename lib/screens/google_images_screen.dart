@@ -7,6 +7,7 @@ import '../core/theme.dart';
 import '../core/utils/friendly_error.dart';
 import '../widgets/dialogs.dart';
 import '../services/cover_search.dart';
+import '../widgets/picture_size_note.dart';
 import '../widgets/toast.dart';
 
 /// Google Images inside the app (Android). Long-press a picture to use it
@@ -63,15 +64,28 @@ class _GoogleImagesScreenState extends State<GoogleImagesScreen> {
 
   Future<void> _onPicked(String url) async {
     if (_downloading || url.isEmpty) return;
+    // A data: address is Google's own small preview, never the original.
+    final ImageProvider image = url.startsWith('data:')
+        ? MemoryImage(Uri.parse(url).data!.contentAsBytes())
+        : NetworkImage(url);
     final use = await showDialog<bool>(
       context: context,
       builder: (context) => GlassAlert(
         title: 'Use this picture?',
-        content: ClipRRect(
-          borderRadius: BorderRadius.circular(Radii.small),
-          child: url.startsWith('data:')
-              ? Image.memory(Uri.parse(url).data!.contentAsBytes())
-              : Image.network(url),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(Radii.small),
+              child: Image(image: image),
+            ),
+            PictureSizeNote(
+              image: image,
+              hint:
+                  "This may be Google's small preview. Tap the picture, "
+                  'wait until the big one has loaded, then press and hold it.',
+            ),
+          ],
         ),
         actions: [
           GlassAlertAction(

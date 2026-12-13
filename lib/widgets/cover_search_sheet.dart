@@ -14,6 +14,7 @@ import '../screens/google_images_screen.dart';
 import '../services/audio_permission.dart';
 import '../services/cover_search.dart';
 import '../services/pasted_picture.dart';
+import 'picture_size_note.dart';
 import 'toast.dart';
 
 /// Searches covers online and returns the picked image, or null.
@@ -84,14 +85,25 @@ class _CoverSearchState extends State<_CoverSearch> {
         context: context,
         builder: (context) => GlassAlert(
           title: 'Use this picture?',
-          content: ClipRRect(
-            borderRadius: BorderRadius.circular(Radii.small),
-            child: Image.memory(
-              bytes,
-              height: 240,
-              errorBuilder: (_, _, _) =>
-                  const Text("This picture can't be opened."),
-            ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(Radii.small),
+                child: Image.memory(
+                  bytes,
+                  height: 240,
+                  errorBuilder: (_, _, _) =>
+                      const Text("This picture can't be opened."),
+                ),
+              ),
+              PictureSizeNote(
+                image: MemoryImage(bytes),
+                hint:
+                    'This may be the small preview. In the browser, open '
+                    'the picture full size, copy it again, then paste.',
+              ),
+            ],
           ),
           actions: [
             GlassAlertAction(
