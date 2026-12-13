@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -371,7 +372,8 @@ class GlassBarFade extends ConsumerWidget {
     final surface = context.colors.surface;
     return IgnorePointer(
       child: Container(
-        height: 24,
+        // Longer on a phone: 24 was over before the eye caught it there.
+        height: Platform.isAndroid ? 48 : 24,
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
