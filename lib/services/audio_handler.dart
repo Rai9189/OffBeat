@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../models/repeat_mode.dart';
 import '../models/song.dart';
+import 'sound_effects.dart';
 
 /// One song in the queue; [id] tells apart two entries of the same song.
 typedef QueueEntry = ({Song song, Object id});
@@ -31,6 +32,8 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.sequenceStateStream.listen(_sequenceStates.add);
     // A renamed song that was playing gets its new file once it isn't.
     _player.currentIndexStream.listen((_) {
+      final song = currentSong;
+      if (song != null) _played = heard(_played, song.path, songs);
       _swapRenamed();
       // A song that kept its file near its end; the swap is silent now.
       if (_swapLater) _swapPlayedFiles();
@@ -102,6 +105,12 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// [_unshuffled] is the order to go back to when shuffle is switched off.
   bool _shuffle = false;
   List<Song> _unshuffled = const [];
+
+  /// Paths of the songs played in this listen, oldest first, the current
+  /// one last. Switching shuffle on puts the ones still queued before the
+  /// current song, so Previous goes back to them. Cleared when a list is
+  /// played, and when every queued song has had its turn.
+  List<String> _played = const [];
   final _shuffleChanges = StreamController<bool>.broadcast();
 
   /// How long every song fades in at its start and out at its end; zero is
@@ -118,6 +127,10 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// True while [_jump] fades out by itself.
   bool _jumping = false;
+
+  /// True while a song is being timed (Sync lyrics): playing it again and
+  /// again to tap along isn't listening, so it adds no plays.
+  bool timingLyrics = false;
 
   /// The queue, in play order.
   List<Song> get songs => [for (final s in _player.sequence) _song(s)];
@@ -253,16 +266,47 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     Duration position = Duration.zero,
   }) async {
     if (songs.isEmpty || index < 0 || index >= songs.length) return;
+    // A new listen: what was heard before doesn't hold songs back from
+    // the shuffle (a playlist played again would come out in that order).
+    _played = const [];
     if (_shuffle) {
       _unshuffled = songs;
-      songs = shuffledFrom(songs, index);
-      index = 0;
+      final current = songs[index];
+      songs = shuffledFrom(songs, index, null, _played);
+      index = songs.indexOf(current);
     }
     await _player.setAudioSources(
       [for (final song in songs) _source(song)],
       initialIndex: index,
       initialPosition: position,
     );
+  }
+
+  /// The queue as it is now, for [restoreQueue] to put back; null when
+  /// nothing is queued.
+  QueueSnapshot? snapshotQueue() {
+    final index = _player.currentIndex;
+    if (index == null || _player.sequence.isEmpty) return null;
+    return (
+      songs: songs,
+      index: index,
+      position: _player.position,
+      unshuffled: _unshuffled,
+      played: _played,
+    );
+  }
+
+  /// Puts back a queue from [snapshotQueue], paused, in the same order
+  /// (not shuffled again).
+  Future<void> restoreQueue(QueueSnapshot saved) async {
+    await pause();
+    _unshuffled = saved.unshuffled;
+    await _player.setAudioSources(
+      [for (final song in saved.songs) _source(song)],
+      initialIndex: saved.index,
+      initialPosition: saved.position,
+    );
+    _played = saved.played;
   }
 
   /// Puts [songs] right after the current song.
@@ -720,7 +764,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     if (index == null) return;
     if (enabled) {
       _unshuffled = queued;
-      await _rearrange(shuffledFrom(queued, index));
+      await _rearrange(shuffledFrom(queued, index, null, _played));
     } else {
       await _rearrange(unshuffled(_unshuffled, queued));
     }
@@ -763,7 +807,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
           maxPeriod: const Duration(milliseconds: 100),
         )
         .listen((position) {
-          if (_jumping) return;
+          if (_jumping || _handingOver) return;
           final duration = _player.duration;
           if (startsCrossfade(position, duration, _fade) &&
               _tail == null &&
@@ -786,30 +830,53 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// one fades in on [_player].
   AudioPlayer? _tail;
 
+  /// True while [_crossfade] hands the ending song over: the two players'
+  /// volumes are set there, not by the fade.
+  bool _handingOver = false;
+
   /// Hands the ending song to a second player at the same spot, so it can
   /// fade out there while [_player] moves on and fades the next song in.
+  ///
+  /// The second player starts silent and is lined up with [_player] before
+  /// the sound moves over, in a short crossover: muting [_player] the moment
+  /// the other was told to play left a gap of about 80 ms (heard as a
+  /// click), as a player takes a while to make sound.
   Future<void> _crossfade() async {
     final index = _player.currentIndex;
     if (index == null) return;
     final ending = _song(_player.sequence[index]);
     // Its own player, which mustn't take the audio focus from the main one.
     final tail = _tail = AudioPlayer(handleAudioSessionActivation: false);
+    _handingOver = true;
     try {
       await tail.setAudioSource(_source(ending));
-      await tail.setVolume(_player.volume);
-      await tail.seek(_player.position);
+      await tail.setVolume(0);
+      if (Platform.isAndroid) _mirrorEffects(tail);
+      await tail.seek(_player.position + _handOverLead);
       if (_tail != tail || !_player.playing) {
         await _endTail(tail);
         return;
       }
       tail.play();
+      if (!await _lineUp(tail)) {
+        await _endTail(tail);
+        return;
+      }
+      final volume = _player.volume;
+      for (var step = 1; step <= _crossoverSteps; step++) {
+        final share = step / _crossoverSteps;
+        await tail.setVolume(volume * share);
+        await _player.setVolume(volume * (1 - share));
+        await Future<void>.delayed(_crossoverStep);
+      }
       // The next song starts silent and fades in with its position.
-      await _player.setVolume(0);
       await _player.seekToNext();
     } catch (_) {
       // Can't overlap (e.g. the file went away): the plain fade carries on.
       await _endTail(tail);
       return;
+    } finally {
+      _handingOver = false;
     }
     final fade = _fade;
     tail.positionStream.listen((position) {
@@ -826,11 +893,55 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     });
   }
 
+  /// How far ahead of [_player] the second player is started, about the
+  /// time it takes to start making sound.
+  static const _handOverLead = Duration(milliseconds: 120);
+  static const _crossoverSteps = 8;
+  static const _crossoverStep = Duration(milliseconds: 15);
+
+  /// Waits until [tail] plays and is within a few milliseconds of
+  /// [_player], moving it again if it started too far off. False when it
+  /// doesn't start, or the crossfade was called off meanwhile.
+  Future<bool> _lineUp(AudioPlayer tail) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final started = DateTime.now();
+      final from = tail.position;
+      // Playing, and the position moving on: sound is coming out.
+      while (!(tail.playing &&
+          tail.processingState == ProcessingState.ready &&
+          tail.position > from)) {
+        if (_tail != tail || !_player.playing) return false;
+        if (DateTime.now().difference(started) > const Duration(seconds: 2)) {
+          return false;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      final off = handOverOffset(_player.position, tail.position);
+      if (off == Duration.zero) return true;
+      await tail.seek(tail.position + off);
+    }
+    // Still a little off: the crossover softens it.
+    return _tail == tail && _player.playing;
+  }
+
+  /// The equalizer's settings on the second player too, so the sound
+  /// doesn't change when the ending song moves over to it.
+  void _mirrorEffects(AudioPlayer tail) {
+    final session = tail.androidAudioSessionId;
+    if (session == null) return;
+    mirrorEqualizer(session).ignore();
+  }
+
   /// Stops and frees the fading-out player.
   Future<void> _endTail([AudioPlayer? which]) async {
     final tail = which ?? _tail;
     if (tail == null) return;
     if (_tail == tail) _tail = null;
+    if (Platform.isAndroid) {
+      if (tail.androidAudioSessionId case final session?) {
+        releaseMirroredEqualizer(session).ignore();
+      }
+    }
     await tail.dispose();
   }
 
@@ -1040,6 +1151,14 @@ double fadeVolume(Duration position, Duration? duration, Duration fade) {
 bool nearSongEnd(Duration position, Duration? duration) =>
     duration != null && duration - position < const Duration(seconds: 10);
 
+/// How far to move the second player so it plays where the [main] one
+/// is, given both positions; zero when they are already within a few
+/// milliseconds, too close to hear.
+Duration handOverOffset(Duration main, Duration tail) {
+  final off = main - tail;
+  return off.abs() <= const Duration(milliseconds: 8) ? Duration.zero : off;
+}
+
 /// Whether the next song should start fading in at [position]: [fade]
 /// before the end, in songs long enough to fade in and out.
 bool startsCrossfade(Duration position, Duration? duration, Duration fade) =>
@@ -1079,15 +1198,58 @@ int? songInPlayOrder(List<int> order, int? current, int offset) {
   return to >= 0 && to < order.length ? order[to] : null;
 }
 
+/// A queue saved by [OffBeatAudioHandler.snapshotQueue].
+typedef QueueSnapshot = ({
+  List<Song> songs,
+  int index,
+  Duration position,
+  List<Song> unshuffled,
+  List<String> played,
+});
+
+/// Whether [queue] is still just the song at [path], as a screen that
+/// played it alone left it: otherwise someone chose other songs since.
+bool onlySong(List<Song> queue, String path) =>
+    queue.length == 1 && queue.single.path == path;
+
 /// Whether pressing Previous at [position] restarts the current song.
 bool restartsOnPrevious(Duration position) =>
     position > const Duration(seconds: 3);
 
-/// [songs] with the song at [index] first and the others shuffled after it.
-List<Song> shuffledFrom(List<Song> songs, int index, [Random? random]) => [
-  songs[index],
-  ...([...songs]..removeAt(index))..shuffle(random),
-];
+/// [songs] shuffled around the song at [index]: the ones already [played]
+/// (paths, oldest first) go before it in that order, so Previous goes back
+/// to them; the rest are shuffled after it.
+List<Song> shuffledFrom(
+  List<Song> songs,
+  int index, [
+  Random? random,
+  List<String> played = const [],
+]) {
+  final current = songs[index];
+  final rest = [...songs]..removeAt(index);
+  final before = <Song>[];
+  for (final path in played) {
+    if (path == current.path) continue;
+    final at = rest.indexWhere((s) => s.path == path);
+    if (at >= 0) before.add(rest.removeAt(at));
+  }
+  return [...before, current, ...rest..shuffle(random)];
+}
+
+/// [played] with [path] moved to the end, as the song just heard; keeps
+/// the last 100. Once every song of [queue] has had its turn a new round
+/// starts with [path] alone, so a shuffle still has songs to play after it.
+List<String> heard(
+  List<String> played,
+  String path, [
+  List<Song> queue = const [],
+]) {
+  final list = [...played.where((p) => p != path), path];
+  if (queue.length > 1 && list.toSet().containsAll(queue.map((s) => s.path))) {
+    return [path];
+  }
+  return list.length > 100 ? list.sublist(list.length - 100) : list;
+}
 
 /// [songs] with every copy of [oldPath] swapped for [song].
 List<Song> withReplaced(List<Song> songs, String oldPath, Song song) => [

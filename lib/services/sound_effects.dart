@@ -38,3 +38,12 @@ Future<void> setBandLevel(int band, int level) =>
 /// The band levels of one of the phone's equalizer presets.
 Future<List<int>> equalizerPresetLevels(int preset) async =>
     (await _channel.invokeListMethod<int>('presetLevels', {'preset': preset}))!;
+
+/// The equalizer's settings also on another audio [session] (the player
+/// that fades out the ending song in a crossfade), kept in step with
+/// changes until [releaseMirroredEqualizer].
+Future<void> mirrorEqualizer(int session) =>
+    _channel.invokeMethod('mirror', {'session': session});
+
+Future<void> releaseMirroredEqualizer(int session) =>
+    _channel.invokeMethod('releaseMirror', {'session': session});

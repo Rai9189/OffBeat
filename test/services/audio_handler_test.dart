@@ -46,6 +46,34 @@ void main() {
       expect(shuffled, hasLength(songs.length));
     });
 
+    test('songs already heard go before the current one, in heard order', () {
+      final played = ['/e.mp3', '/b.mp3', '/zzz.mp3', '/c.mp3'];
+      final shuffled = shuffledFrom(songs, 2, Random(5), played);
+      // c is the current song; zzz isn't queued.
+      expect(shuffled.take(3), [songs[4], songs[1], songs[2]]);
+      expect(shuffled.toSet(), songs.toSet());
+      expect(shuffled, hasLength(songs.length));
+    });
+
+    test('heard: a new round once every queued song had its turn', () {
+      final queue = songs.sublist(0, 3);
+      final all = [for (final s in queue) s.path];
+      expect(heard(all.sublist(0, 1), all[1], queue), all.sublist(0, 2));
+      expect(heard(all.sublist(0, 2), all[2], queue), [all[2]]);
+      // Shuffle switched on then still has the others to play after it.
+      final round = heard(all.sublist(0, 2), all[2], queue);
+      final shuffled = shuffledFrom(queue, 2, Random(1), round);
+      expect(shuffled.first, queue[2]);
+    });
+
+    test('heard: moves a song to the end, keeps the last 100', () {
+      expect(heard(['/a', '/b', '/c'], '/a'), ['/b', '/c', '/a']);
+      final many = heard([for (var i = 0; i < 100; i++) '/$i'], '/new');
+      expect(many, hasLength(100));
+      expect(many.first, '/1');
+      expect(many.last, '/new');
+    });
+
     test('switching shuffle off restores the original order', () {
       final shuffled = shuffledFrom(songs, 2, Random(7));
       expect(unshuffled(songs, shuffled), songs);
@@ -62,6 +90,18 @@ void main() {
       ]);
     });
   });
+
+  test(
+    'onlySong: the old queue comes back only if nothing else was chosen',
+    () {
+      final a = Song.fromPath('/a.mp3');
+      final b = Song.fromPath('/b.mp3');
+      expect(onlySong([a], '/a.mp3'), isTrue);
+      expect(onlySong([b], '/a.mp3'), isFalse);
+      expect(onlySong([a, b], '/a.mp3'), isFalse);
+      expect(onlySong([], '/a.mp3'), isFalse);
+    },
+  );
 
   test('an edited song replaces every queued copy', () {
     final a = Song.fromPath('/a.mp3');
@@ -95,6 +135,14 @@ void main() {
     expect(semitonesToPitch(12), closeTo(2, 1e-9));
     expect(semitonesToPitch(-12), closeTo(0.5, 1e-9));
     expect(pitchToSemitones(semitonesToPitch(3)), closeTo(3, 1e-9));
+  });
+
+  test('hand-over: the second player moves only when it is audibly off', () {
+    const ms = Duration(milliseconds: 1);
+    expect(handOverOffset(ms * 5000, ms * 4995), Duration.zero);
+    expect(handOverOffset(ms * 5000, ms * 5008), Duration.zero);
+    expect(handOverOffset(ms * 5000, ms * 4880), ms * 120);
+    expect(handOverOffset(ms * 5000, ms * 5050), ms * -50);
   });
 
   test('the crossfade starts one fade before the end of long songs', () {

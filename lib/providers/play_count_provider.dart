@@ -22,6 +22,7 @@ final playCountProvider = Provider<void>((ref) {
     handler.positionStream.listen((position) {
       // The swap stops the song (position 0) and goes back to its spot.
       if (handler.swappingFile) return;
+      if (handler.timingLyrics) return counter.reset();
       final current = path;
       if (current != null && counter.update(position, handler.duration)) {
         songs.addPlay(current);

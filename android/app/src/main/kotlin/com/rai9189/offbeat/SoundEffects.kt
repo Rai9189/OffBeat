@@ -21,6 +21,10 @@ object SoundEffects {
     private var wantEnabled = false
     private val wantLevels = mutableMapOf<Short, Short>()
 
+    // Copies on other sessions: the player fading out the ending song in a
+    // crossfade, so its sound doesn't change when the song moves over.
+    private val mirrors = mutableMapOf<Int, Equalizer>()
+
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
@@ -28,6 +32,7 @@ object SoundEffects {
                 "setEqualizer" -> {
                     wantEnabled = call.argument<Boolean>("enabled")!!
                     equalizer?.let(::setEnabled)
+                    mirrors.values.forEach(::setEnabled)
                     result.success(null)
                 }
                 "setBandLevel" -> {
@@ -35,6 +40,15 @@ object SoundEffects {
                     val level = call.argument<Int>("level")!!.toShort()
                     wantLevels[band] = level
                     equalizer?.setBandLevel(band, level)
+                    mirrors.values.forEach { it.setBandLevel(band, level) }
+                    result.success(null)
+                }
+                "mirror" -> {
+                    mirror(call.argument<Int>("session")!!)
+                    result.success(null)
+                }
+                "releaseMirror" -> {
+                    mirrors.remove(call.argument<Int>("session")!!)?.release()
                     result.success(null)
                 }
                 "presetLevels" -> result.success(
@@ -96,6 +110,19 @@ object SoundEffects {
     private fun presetLevels(eq: Equalizer, preset: Int): List<Int> {
         eq.usePreset(preset.toShort())
         return bandLevels(eq)
+    }
+
+    private fun mirror(session: Int) {
+        if (equalizer == null || session == this.session) return
+        mirrors.remove(session)?.release()
+        try {
+            val eq = Equalizer(PRIORITY, session)
+            for ((band, level) in wantLevels) eq.setBandLevel(band, level)
+            setEnabled(eq)
+            mirrors[session] = eq
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't copy the equalizer: $e")
+        }
     }
 
     private fun reapply() {
