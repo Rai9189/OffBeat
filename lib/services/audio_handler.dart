@@ -32,9 +32,9 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.sequenceStateStream.listen(_sequenceStates.add);
     // A renamed song that was playing gets its new file once it isn't.
     _player.currentIndexStream.listen((_) {
-      final song = currentSong;
-      if (song != null) _played = heard(_played, song.path, songs);
-      _applyPitch();
+      // Mid-swap the player passes other entries; the swap sets the pitch.
+      if (_swappingFile) return;
+      _songMayHaveChanged();
       _swapRenamed();
       // A song that kept its file near its end; the swap is silent now.
       if (_swapLater) _swapPlayedFiles();
@@ -208,6 +208,24 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         // same path, so compare objects.
       })
       .distinct(identical);
+
+  /// The speed and pitch a song starts with (song_sound_provider.dart),
+  /// given as it starts: waiting for them let a song begin in the last
+  /// one's pitch.
+  ({double speed, double pitch}) Function(String songPath)? soundFor;
+
+  /// The song whose sound was set last, to tell a new song from a swap.
+  String? _soundSong;
+
+  void _startSound(String songPath) {
+    final sound = soundFor?.call(songPath);
+    if (sound == null) return;
+    if (_player.speed != sound.speed) _player.setSpeed(sound.speed);
+    if (_pitch != sound.pitch) {
+      _pitch = sound.pitch;
+      _pitchChanges.add(sound.pitch);
+    }
+  }
 
   /// The song that is loaded right now (playing or paused).
   Song? get currentSong {
@@ -491,9 +509,30 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     try {
       await _swapEntries();
     } finally {
+      // The player's news of the entries it passed comes a few ms late:
+      // read as the current song, it changed the pitch back and forth.
+      await Future<void>.delayed(_swapSettle);
       _swappingFile = false;
+      // Unless the song really changed meanwhile (Next pressed).
+      if (_songMayHaveChanged() && _swapLater) unawaited(_swapPlayedFiles());
       _swapped.add(++_swapCount);
     }
+  }
+
+  static const _swapSettle = Duration(milliseconds: 100);
+
+  /// The new song's sound, when the current song is another than before;
+  /// says whether it is.
+  bool _songMayHaveChanged() {
+    final song = currentSong;
+    if (song != null) _played = heard(_played, song.path, songs);
+    final changed = song != null && song.path != _soundSong;
+    if (changed) {
+      _soundSong = song.path;
+      _startSound(song.path);
+    }
+    _applyPitch();
+    return changed;
   }
 
   /// Says when a swap of the player's files is over: karaoke and natural

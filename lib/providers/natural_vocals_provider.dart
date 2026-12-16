@@ -131,7 +131,7 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
       final songs = _currentAndNext();
       if (songs == _songs) return;
       _songs = songs;
-      _changed();
+      _changed(newSong: true);
     }
 
     ref.listen(queueProvider, (_, next) {
@@ -171,9 +171,15 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
     _changed();
   }
 
-  void _changed() {
+  /// A new song waits only for its own sound (song_sound_provider.dart),
+  /// so a version made before is heard almost from the start.
+  bool _newSong = false;
+
+  void _changed({bool newSong = false}) {
     _settle?.cancel();
-    _settle = Timer(const Duration(milliseconds: 600), () {
+    if (newSong) _newSong = true;
+    _settle = Timer(Duration(milliseconds: _newSong ? 150 : 600), () {
+      _newSong = false;
       if (ref.mounted && _swaps == 0) _update().ignore();
     });
   }
@@ -228,15 +234,15 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
     );
     for (final (i, (song, settings)) in wanted.indexed) {
       final current = i == 0 && song.path == songs[index!].path;
-      if (current) state = state.copyWith(busy: true, progress: () => 0);
       try {
         final file = await cache.make(
           song.path,
           settings,
           progress: current
               ? (done) {
+                  // Only when it is made: one made before is used at once.
                   if (run == _run && ref.mounted) {
-                    state = state.copyWith(progress: () => done);
+                    state = state.copyWith(busy: true, progress: () => done);
                   }
                 }
               : null,

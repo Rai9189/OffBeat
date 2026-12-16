@@ -249,7 +249,22 @@ class SettingsRepository {
 
   Future<SongSound?> getSongSound(String songPath) async {
     final raw = await _get('$songSoundPrefix$songPath');
-    if (raw == null) return null;
+    return raw == null ? null : _songSound(raw);
+  }
+
+  /// Every song's kept sound, by path: few songs keep one, and a song
+  /// starting must have its sound at once (song_sound_provider.dart).
+  Future<Map<String, SongSound>> getAllSongSounds() async {
+    final rows = await (_db.select(
+      _db.settings,
+    )..where((s) => s.key.like('$songSoundPrefix%'))).get();
+    return {
+      for (final row in rows)
+        row.key.substring(songSoundPrefix.length): _songSound(row.value),
+    };
+  }
+
+  static SongSound _songSound(String raw) {
     final saved = jsonDecode(raw) as Map<String, dynamic>;
     return (
       speed: (saved['speed'] as num?)?.toDouble() ?? 1,

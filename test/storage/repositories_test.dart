@@ -352,6 +352,27 @@ void main() {
       await settings.setSongSound('/music/b.mp3', null);
       expect(await settings.getSongSound('/music/b.mp3'), isNull);
     });
+
+    test('every kept song sound is read at once, by path', () async {
+      expect(await settings.getAllSongSounds(), isEmpty);
+      await settings.setSpeed(1.2); // Not a song's.
+      await settings.setSongSound('/music/a.mp3', (
+        speed: 1,
+        pitch: 3,
+        formant: 0,
+        natural: true,
+      ));
+      await settings.setSongSound('/music/b.mp3', (
+        speed: 0.8,
+        pitch: -2,
+        formant: 1,
+        natural: false,
+      ));
+      expect(await settings.getAllSongSounds(), {
+        '/music/a.mp3': (speed: 1.0, pitch: 3.0, formant: 0.0, natural: true),
+        '/music/b.mp3': (speed: 0.8, pitch: -2.0, formant: 1.0, natural: false),
+      });
+    });
   });
 
   test('counts plays and keeps them through a rescan', () async {
