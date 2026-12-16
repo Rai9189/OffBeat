@@ -9,7 +9,7 @@
 ![Flutter](https://img.shields.io/badge/Flutter-161a19?style=flat-square&logo=flutter&logoColor=47d4a9)
 ![Android](https://img.shields.io/badge/Android-161a19?style=flat-square&logo=android&logoColor=47d4a9)
 ![Windows](https://img.shields.io/badge/Windows-161a19?style=flat-square&logo=windows11&logoColor=47d4a9)
-![Version](https://img.shields.io/badge/version-1.3.1-47d4a9?style=flat-square&labelColor=161a19)
+![Version](https://img.shields.io/badge/version-1.4.0-47d4a9?style=flat-square&labelColor=161a19)
 
 </div>
 
@@ -46,8 +46,13 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
 - Romaji for Japanese lyrics, and translations shown under each line
 
 **Sound**
-- Speed and pitch, remembered per song, and an equalizer with presets (Android and Windows), bass
-  boost on Android
+- Speed and pitch, and an equalizer with presets (Android and Windows),
+  bass boost on Android
+- Natural vocals: a higher or lower pitch keeps the singer's own voice
+  instead of a chipmunk or a slowed-down one, made on the device in a few
+  seconds; the voice colour (thinner or heavier) can be changed too
+- **Remember** keeps a song's speed, pitch, voice colour and natural vocals;
+  it plays that way from its first moment, every time
 - Karaoke on Windows: an AI model takes the singer out of the song
 
 **More**
@@ -164,6 +169,7 @@ lib/
 ├── providers/          # Riverpod state the UI listens to
 ├── screens/            # full pages
 └── widgets/            # reusable UI pieces
+native/stretch/         # C++ pitch and formant shifting for natural vocals (Android and Windows)
 assets/logo/            # logo (SVG); colors live in lib/core/theme.dart
 assets/icon/            # icon and splash PNGs (from tool/render_icons.py)
 ```
