@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../core/utils/friendly_error.dart';
 import '../providers/karaoke_provider.dart';
+import '../providers/natural_vocals_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/song_sound_provider.dart';
 import '../providers/sound_provider.dart';
@@ -15,8 +16,8 @@ import 'glass.dart';
 import 'loading.dart';
 import 'toast.dart';
 
-/// Speed, pitch, equalizer and bass boost. Everything applies to every
-/// song and is remembered.
+/// Speed, pitch, natural vocals, karaoke, equalizer and bass boost. The pin
+/// in the title keeps speed, pitch and voice for the song playing.
 Future<void> showSoundSheet(BuildContext context) => showGlassSheet(
   context: context,
   // On the laptop: two columns side by side, so all of it fits the
@@ -35,15 +36,50 @@ class _SoundSheet extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // The sheet is already inset by 16.
-        SheetTitle('Sound', padding: EdgeInsets.only(bottom: 8)),
+        SheetTitle(
+          'Sound',
+          padding: EdgeInsets.only(bottom: 8),
+          trailing: _RememberPin(),
+        ),
         SoundSettings(),
       ],
     ),
   );
 }
 
-/// Speed and pitch, fade, and the equalizer: the Sound sheet,
-/// and Settings › Playback.
+/// "Remember for this song" as a pin by the title: keeps the speed, pitch,
+/// voice colour and natural vocals for the song playing
+/// (song_sound_provider.dart).
+class _RememberPin extends ConsumerWidget {
+  const _RememberPin();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(currentSongProvider).value == null) {
+      return const SizedBox.shrink();
+    }
+    final remembered = ref.watch(songSoundProvider);
+    return Tooltip(
+      message: remembered
+          ? 'This song always plays at this speed, pitch and voice'
+          : 'Off: the speed is the same for every song, and the pitch and '
+                'voice go back to normal at the next song',
+      child: FilterChip(
+        avatar: Icon(
+          remembered ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+          size: 18,
+        ),
+        showCheckmark: false,
+        label: Text(remembered ? 'Remembered' : 'Remember'),
+        selected: remembered,
+        onSelected: ref.read(songSoundProvider.notifier).setRemember,
+      ),
+    );
+  }
+}
+
+/// Speed and pitch, natural vocals, karaoke and the equalizer: the Sound
+/// sheet, and Settings › Playback.
 class SoundSettings extends ConsumerWidget {
   const SoundSettings({super.key});
 
@@ -52,7 +88,6 @@ class SoundSettings extends ConsumerWidget {
     final info = ref.watch(soundEffectsProvider);
     final playback = [
       const _SpeedAndPitch(),
-      const _Fade(),
       if (karaokeAvailable) ...[const Divider(height: 24), const _Karaoke()],
     ];
     // The equalizer and bass boost: Android's, or mpv's on Windows.
@@ -115,9 +150,13 @@ class _Karaoke extends ConsumerWidget {
       children: [
         Row(
           children: [
-            Expanded(
-              child: Text('Karaoke', style: theme.textTheme.titleMedium),
+            Text('Karaoke', style: theme.textTheme.titleMedium),
+            const _Info(
+              'An AI model hears the singer and takes them out, on this '
+              'device. A song takes it about half a minute the first time; '
+              'the next song is made while this one plays.',
             ),
+            const Spacer(),
             Switch(value: karaoke.on, onChanged: (_) => notifier.toggle()),
           ],
         ),
@@ -139,11 +178,114 @@ class _Karaoke extends ConsumerWidget {
             onChanged: notifier.setVocals,
           ),
         ),
-        Text(
-          'An AI model hears the singer and takes them out, on this '
-          'laptop. A song takes it about half a minute the first time; the '
-          'next song is made while this one plays.',
-          style: theme.textTheme.bodySmall,
+      ],
+    );
+  }
+}
+
+/// An ⓘ that tells more on a tap (phone) or a hover (laptop).
+class _Info extends StatelessWidget {
+  const _Info(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: message,
+    triggerMode: TooltipTriggerMode.tap,
+    showDuration: const Duration(seconds: 6),
+    child: Padding(
+      padding: const EdgeInsets.all(8),
+      child: Icon(
+        Icons.info_outline_rounded,
+        size: 18,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
+}
+
+/// Natural vocals on or off, how far the current song's version is, and
+/// the voice's colour (formant), folded away as it's seldom wanted.
+class _NaturalVocals extends ConsumerWidget {
+  const _NaturalVocals();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final vocals = ref.watch(naturalVocalsProvider);
+    final notifier = ref.read(naturalVocalsProvider.notifier);
+    final formant = (ref.watch(formantProvider).value ?? 0).roundToDouble();
+    final sound = ref.read(songSoundProvider.notifier);
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            FilterChip(
+              label: const Text('Natural vocals'),
+              selected: vocals.on,
+              onSelected: sound.setNatural,
+            ),
+            const _Info(
+              'The singer keeps their own voice when the pitch moves. '
+              'Off: the whole song moves, voice and all. With the pin on, '
+              'this song keeps its own choice.',
+            ),
+          ],
+        ),
+        if (vocals.busy)
+          Row(
+            children: [
+              Expanded(
+                child: _Progress('Preparing natural vocals', vocals.progress),
+              ),
+              IconButton(
+                tooltip: 'Stop preparing',
+                onPressed: notifier.cancel,
+                icon: const Icon(Icons.close_rounded, size: 20),
+              ),
+            ],
+          ),
+        Theme(
+          // No lines above and below the fold.
+          data: theme.copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            dense: true,
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: EdgeInsets.zero,
+            initiallyExpanded: formant != 0,
+            title: const Text('Voice colour'),
+            subtitle: formant == 0
+                ? null
+                : Text(
+                    '${formant > 0 ? '+' : ''}${formant.round()}, '
+                    '${formant > 0 ? 'thinner' : 'heavier'}',
+                  ),
+            children: [
+              _SliderRow(
+                label: 'Voice',
+                value: formant == 0
+                    ? 'Normal'
+                    : '${formant > 0 ? '+' : ''}${formant.round()}',
+                onReset: formant == 0 ? null : () => sound.setFormant(0),
+                slider: Slider(
+                  value: formant.clamp(-6, 6),
+                  min: -6,
+                  max: 6,
+                  divisions: 12,
+                  label: '${formant.round()}',
+                  onChanged: sound.setFormant,
+                ),
+              ),
+              Text(
+                'Up sounds thinner, down heavier; the notes stay where they '
+                'are. A song takes a few seconds to prepare.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -221,8 +363,7 @@ class _SliderRow extends StatelessWidget {
   );
 }
 
-/// Speed and pitch sliders, and "Remember for this song", which keeps both
-/// for the song playing (song_sound_provider.dart).
+/// Speed and pitch sliders, and natural vocals.
 class _SpeedAndPitch extends ConsumerWidget {
   const _SpeedAndPitch();
 
@@ -231,8 +372,6 @@ class _SpeedAndPitch extends ConsumerWidget {
     final speed = ref.watch(speedProvider).value ?? 1;
     final pitch = (ref.watch(pitchProvider).value ?? 0).roundToDouble();
     final sound = ref.read(songSoundProvider.notifier);
-    final remembered = ref.watch(songSoundProvider);
-    final hasSong = ref.watch(currentSongProvider).value != null;
 
     return Column(
       children: [
@@ -264,29 +403,17 @@ class _SpeedAndPitch extends ConsumerWidget {
             onChanged: sound.setPitch,
           ),
         ),
-        if (hasSong)
-          SwitchListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Remember for this song'),
-            subtitle: Text(
-              remembered
-                  ? 'This song always plays at this speed and pitch'
-                  : 'Off: the speed is the same for every song, and the '
-                        'pitch goes back to normal at the next song',
-            ),
-            value: remembered,
-            onChanged: sound.setRemember,
-          ),
+        if (naturalVocalsAvailable) const _NaturalVocals(),
       ],
     );
   }
 }
 
-/// Crossfade: the next song fades in over the end of this one, 1-10 s. Remembered
-/// (playback_memory_provider.dart).
-class _Fade extends ConsumerWidget {
-  const _Fade();
+/// Crossfade: the next song fades in over the end of this one, 1-10 s.
+/// Remembered (playback_memory_provider.dart). In Settings › Playback: set
+/// once, not while listening.
+class CrossfadeSettings extends ConsumerWidget {
+  const CrossfadeSettings({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -366,32 +493,29 @@ class _Equalizer extends ConsumerWidget {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
+            // One line for the presets: chips took three. Custom shows
+            // after moving a band.
+            DropdownButton<int?>(
+              value: lit,
+              underline: const SizedBox.shrink(),
+              borderRadius: BorderRadius.circular(Radii.small),
+              onChanged: sound.equalizer
+                  ? (i) {
+                      if (i != null) run(() => notifier.usePreset(i));
+                    }
+                  : null,
+              items: [
+                for (final (i, name) in eq.presets.indexed)
+                  DropdownMenuItem(value: i, child: Text(name)),
+                if (lit == null)
+                  const DropdownMenuItem(value: null, child: Text('Custom')),
+              ],
+            ),
+            const SizedBox(width: 8),
             Switch(
               value: sound.equalizer,
               onChanged: (on) => run(() => notifier.setEqualizer(on)),
             ),
-          ],
-        ),
-        // Every preset in sight, wrapping onto more lines: a sideways row
-        // hid the last ones, and a mouse can't scroll it at all.
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (i, name) in eq.presets.indexed)
-              ChoiceChip(
-                label: Text(name),
-                selected: lit == i,
-                onSelected: sound.equalizer
-                    ? (_) => run(() => notifier.usePreset(i))
-                    : null,
-              ),
-            if (lit == null)
-              ChoiceChip(
-                label: const Text('Custom'),
-                selected: true,
-                onSelected: sound.equalizer ? (_) {} : null,
-              ),
           ],
         ),
         const SizedBox(height: 12),

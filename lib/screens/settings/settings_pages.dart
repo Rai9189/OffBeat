@@ -1,6 +1,6 @@
 part of '../settings_screen.dart';
 
-/// Speed, pitch, fade and equalizer, the same as the Sound sheet.
+/// Crossfade, then speed, pitch and equalizer as in the Sound sheet.
 class PlaybackSettingsScreen extends StatelessWidget {
   const PlaybackSettingsScreen({super.key});
 
@@ -8,6 +8,14 @@ class PlaybackSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) => const _SettingsPage(
     title: 'Playback',
     children: [
+      SettingsGroup(
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 4, 8),
+            child: CrossfadeSettings(),
+          ),
+        ],
+      ),
       SettingsGroup(
         children: [
           Padding(padding: EdgeInsets.all(16), child: SoundSettings()),
