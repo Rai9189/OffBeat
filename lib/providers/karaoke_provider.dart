@@ -107,7 +107,15 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
     // Only a sign that something changed: the news can be old by the time
     // it arrives (from the middle of a swap), so the player is asked.
     ref.listen(queueProvider, (_, next) {
-      if (next.hasValue && _swaps == 0) _followQueue();
+      // Natural vocals swaps files too.
+      if (next.hasValue &&
+          _swaps == 0 &&
+          !ref.read(audioHandlerProvider).swappingFile) {
+        _followQueue();
+      }
+    });
+    ref.listen(fileSwapProvider, (_, _) {
+      if (_swaps == 0) _followQueue();
     });
     ref.listen(failedSongProvider, (_, failed) {
       if (state.on) _log('player skipped ${failed.value?.path}');

@@ -299,7 +299,12 @@ void main() {
       await settings.setAccent(0xFF00E5FF);
       await settings.setAccentFromCover(true);
       await settings.setSpeed(1.25);
-      await settings.setSongSound('/music/a.mp3', (speed: 1.25, pitch: -2));
+      await settings.setSongSound('/music/a.mp3', (
+        speed: 1.25,
+        pitch: -2,
+        formant: 0,
+        natural: true,
+      ));
       await settings.setFade(const Duration(seconds: 3));
 
       expect(await settings.getMusicFolders(), ['/music', '/download']);
@@ -316,6 +321,8 @@ void main() {
       expect(await settings.getSongSound('/music/a.mp3'), (
         speed: 1.25,
         pitch: -2.0,
+        formant: 0.0,
+        natural: true,
       ));
       expect(await settings.getFade(), const Duration(seconds: 3));
     });
@@ -326,21 +333,25 @@ void main() {
       expect(await settings.getDownloadFolder(), r'D:\Musik');
     });
 
-    test(
-      "a song's speed and pitch move with it, and can be forgotten",
-      () async {
-        await settings.setSongSound('/music/a.mp3', (speed: 0.9, pitch: 3));
-        await settings.moveSongSound('/music/a.mp3', '/music/b.mp3');
-        expect(await settings.getSongSound('/music/a.mp3'), isNull);
-        expect(await settings.getSongSound('/music/b.mp3'), (
-          speed: 0.9,
-          pitch: 3.0,
-        ));
+    test("a song's speed, pitch, formant and natural vocals move with it, and can be forgotten", () async {
+      await settings.setSongSound('/music/a.mp3', (
+        speed: 0.9,
+        pitch: 3,
+        formant: 2,
+        natural: false,
+      ));
+      await settings.moveSongSound('/music/a.mp3', '/music/b.mp3');
+      expect(await settings.getSongSound('/music/a.mp3'), isNull);
+      expect(await settings.getSongSound('/music/b.mp3'), (
+        speed: 0.9,
+        pitch: 3.0,
+        formant: 2.0,
+        natural: false,
+      ));
 
-        await settings.setSongSound('/music/b.mp3', null);
-        expect(await settings.getSongSound('/music/b.mp3'), isNull);
-      },
-    );
+      await settings.setSongSound('/music/b.mp3', null);
+      expect(await settings.getSongSound('/music/b.mp3'), isNull);
+    });
   });
 
   test('counts plays and keeps them through a rescan', () async {

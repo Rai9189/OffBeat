@@ -64,6 +64,16 @@ final pitchProvider = StreamProvider<double>(
   (ref) => ref.watch(audioHandlerProvider).pitchStream,
 );
 
+/// A swap of the player's files (karaoke, natural vocals) is over.
+final fileSwapProvider = StreamProvider<int>(
+  (ref) => ref.watch(audioHandlerProvider).swappedStream,
+);
+
+/// The voice's colour for natural vocals, in semitones.
+final formantProvider = StreamProvider<double>(
+  (ref) => ref.watch(audioHandlerProvider).formantStream,
+);
+
 /// How long songs fade in and out; zero is off.
 final fadeProvider = StreamProvider<Duration>(
   (ref) => ref.watch(audioHandlerProvider).fadeStream,

@@ -158,9 +158,24 @@ void main() {
       await SongRepository(laptopDb).sync(laptopSongs);
       final phone = SettingsRepository(phoneDb);
       final laptop = SettingsRepository(laptopDb);
-      await phone.setSongSound('/storage/Music/a.mp3', (speed: 1.25, pitch: 2));
-      await phone.setSongSound('/storage/Music/b.mp3', (speed: 1, pitch: -1));
-      await laptop.setSongSound(r'C:\Music\b.mp3', (speed: 0.8, pitch: 3));
+      await phone.setSongSound('/storage/Music/a.mp3', (
+        speed: 1.25,
+        pitch: 2,
+        formant: 0,
+        natural: true,
+      ));
+      await phone.setSongSound('/storage/Music/b.mp3', (
+        speed: 1,
+        pitch: -1,
+        formant: 0,
+        natural: true,
+      ));
+      await laptop.setSongSound(r'C:\Music\b.mp3', (
+        speed: 0.8,
+        pitch: 3,
+        formant: 0,
+        natural: true,
+      ));
 
       final json = await PlaylistTransfer(phoneDb)
           .exportJson(everything: true, settings: false);
@@ -169,10 +184,14 @@ void main() {
       expect(await laptop.getSongSound(r'C:\Music\a.mp3'), (
         speed: 1.25,
         pitch: 2.0,
+        formant: 0.0,
+        natural: true,
       ));
       expect(await laptop.getSongSound(r'C:\Music\b.mp3'), (
         speed: 0.8,
         pitch: 3.0,
+        formant: 0.0,
+        natural: true,
       ));
     },
   );

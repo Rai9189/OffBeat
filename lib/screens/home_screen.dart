@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../models/playlist.dart';
 import '../providers/download_provider.dart';
 import '../providers/karaoke_provider.dart';
+import '../providers/natural_vocals_provider.dart';
 import '../providers/layout_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/play_count_provider.dart';
@@ -107,6 +108,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     ref.watch(playbackMemoryProvider);
     ref.watch(songSoundProvider);
+    // Kept going; only on/off, not its progress, rebuilds this screen.
+    ref.watch(naturalVocalsProvider.select((v) => v.on));
     ref.watch(playCountProvider);
     ref.watch(soundEffectsProvider);
     ref.watch(homeWidgetProvider);
@@ -550,6 +553,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.listen(karaokeProvider.select((k) => k.problem), (_, problem) {
       if (problem == null) return;
       final details = ref.read(karaokeProvider).details;
+      _showSnackBar(
+        problem,
+        actionLabel: details == null ? null : 'Details',
+        onAction: () => showProblemDetails(context, details!),
+      );
+    });
+    ref.listen(naturalVocalsProvider.select((v) => v.problem), (_, problem) {
+      if (problem == null) return;
+      final details = ref.read(naturalVocalsProvider).details;
       _showSnackBar(
         problem,
         actionLabel: details == null ? null : 'Details',

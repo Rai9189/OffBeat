@@ -34,6 +34,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.currentIndexStream.listen((_) {
       final song = currentSong;
       if (song != null) _played = heard(_played, song.path, songs);
+      _applyPitch();
       _swapRenamed();
       // A song that kept its file near its end; the swap is silent now.
       if (_swapLater) _swapPlayedFiles();
@@ -485,6 +486,23 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   Future<void> _swapPlayedFilesNow() async {
+    // The queue looks wrong all through a swap, the other entries' too.
+    _swappingFile = true;
+    try {
+      await _swapEntries();
+    } finally {
+      _swappingFile = false;
+      _swapped.add(++_swapCount);
+    }
+  }
+
+  /// Says when a swap of the player's files is over: karaoke and natural
+  /// vocals then look at the queue again. Counts the swaps.
+  Stream<int> get swappedStream => _swapped.stream;
+  final _swapped = StreamController<int>.broadcast();
+  int _swapCount = 0;
+
+  Future<void> _swapEntries() async {
     _swapLater = false;
     final sequence = _player.sequence;
     final current = _player.currentIndex;
@@ -512,7 +530,6 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     final playing = _player.playing;
     // Not while a jump or crossfade sets the volume.
     final fade = playing && !_jumping && _tail == null;
-    _swappingFile = true;
     if (fade) _jumping = true;
     try {
       if (fade) await _rampVolume(_player.volume, 0);
@@ -525,6 +542,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       // insert moved the player's index on, and playing before the seek
       // gave a moment of the next song.
       await _player.seek(position, index: current);
+      await _applyPitch();
       if (playing) {
         unawaited(_player.play());
         if (fade) {
@@ -541,7 +559,6 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         await _player.load();
       }
     } finally {
-      _swappingFile = false;
       if (fade) _jumping = false;
     }
   }
@@ -556,7 +573,53 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
-  String _fileFor(Song song) => _playedFiles[song.path] ?? song.path;
+  /// Natural vocals versions of songs (natural_vocals_cache.dart), by song
+  /// path; a karaoke file comes first. Swapped in as karaoke's are.
+  final _vocalFiles = <String, String>{};
+
+  /// The pitch each natural vocals file was made with, by file: the player
+  /// adds only what is still missing (see [_applyPitch]).
+  final _bakedPitch = <String, double>{};
+
+  /// Plays [file], made with its notes moved by [semitones], for the song at
+  /// [songPath] from now on, or its own file again when null.
+  Future<void> setVocalFile(
+    String songPath,
+    String? file, {
+    double semitones = 0,
+  }) async {
+    if (file == null) {
+      if (_vocalFiles.remove(songPath) == null) return;
+    } else {
+      // Written as the queue writes it (see [_fileAt]), to be found there.
+      file = Uri.file(file).toFilePath();
+      if (_vocalFiles[songPath] == file) return;
+      _vocalFiles[songPath] = file;
+      _bakedPitch[file] = semitones;
+    }
+    await _swapPlayedFiles();
+  }
+
+  /// Songs other than those at [songPaths] play without natural vocals
+  /// again (all of them, when empty).
+  Future<void> keepVocalFiles(Set<String> songPaths) async {
+    final before = _vocalFiles.length;
+    _vocalFiles.removeWhere((path, _) => !songPaths.contains(path));
+    if (_vocalFiles.length != before) await _swapPlayedFiles();
+  }
+
+  /// The file natural vocals plays for the song at [songPath], if any.
+  String? vocalFileOf(String songPath) => _vocalFiles[songPath];
+
+  String _fileFor(Song song) =>
+      _playedFiles[song.path] ?? _vocalFiles[song.path] ?? song.path;
+
+  /// The file the queue entry [index] plays now.
+  String? _fileAt(int? index) {
+    final sequence = _player.sequence;
+    if (index == null || index >= sequence.length) return null;
+    return (sequence[index] as UriAudioSource).uri.toFilePath();
+  }
 
   /// Removes every song after the current one.
   Future<void> clearUpcoming() async {
@@ -782,14 +845,51 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   double get speed => _player.speed;
 
   /// Higher or lower by [semitones], without changing the speed.
-  Future<void> setPitch(double semitones) =>
-      _player.setPitch(semitonesToPitch(semitones));
+  Future<void> setPitch(double semitones) {
+    _pitch = semitones;
+    _pitchChanges.add(semitones);
+    return _applyPitch();
+  }
+
+  /// The pitch asked for, in semitones. A natural vocals file has some or
+  /// all of it already; the player adds the rest.
+  double _pitch = 0;
+  final _pitchChanges = StreamController<double>.broadcast();
 
   /// The pitch now, in semitones.
-  double get pitch => pitchToSemitones(_player.pitch);
+  double get pitch => _pitch;
 
   /// The pitch in semitones.
-  Stream<double> get pitchStream => _player.pitchStream.map(pitchToSemitones);
+  Stream<double> get pitchStream async* {
+    yield _pitch;
+    yield* _pitchChanges.stream;
+  }
+
+  /// The voice's colour, in semitones: up thinner, down heavier. Heard once
+  /// natural vocals has made the song's file (natural_vocals_provider.dart).
+  Future<void> setFormant(double semitones) async {
+    _formant = semitones;
+    _formantChanges.add(semitones);
+  }
+
+  double _formant = 0;
+  final _formantChanges = StreamController<double>.broadcast();
+
+  double get formant => _formant;
+
+  Stream<double> get formantStream async* {
+    yield _formant;
+    yield* _formantChanges.stream;
+  }
+
+  /// Sets the player's pitch to what the playing file still lacks.
+  Future<void> _applyPitch() {
+    final baked = _bakedPitch[_fileAt(_player.currentIndex)] ?? 0;
+    final pitch = semitonesToPitch(_pitch - baked);
+    // Setting it again while a queue loads hangs mpv on Windows.
+    if (_player.pitch == pitch) return Future.value();
+    return _player.setPitch(pitch);
+  }
 
   /// Sets how long songs fade in and out; [Duration.zero] switches it off.
   void setFade(Duration fade) {
@@ -849,7 +949,13 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     final tail = _tail = AudioPlayer(handleAudioSessionActivation: false);
     _handingOver = true;
     try {
-      await tail.setAudioSource(_source(ending));
+      // The very file playing (a swap may be waiting for the song's end),
+      // at the same speed and pitch: the song mustn't change as it ends.
+      await tail.setAudioSource(
+        AudioSource.file(_fileAt(index) ?? _fileFor(ending), tag: ending),
+      );
+      await tail.setSpeed(_player.speed);
+      await tail.setPitch(_player.pitch);
       await tail.setVolume(0);
       if (Platform.isAndroid) _mirrorEffects(tail);
       await tail.seek(_player.position + _handOverLead);

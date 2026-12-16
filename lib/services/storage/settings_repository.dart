@@ -7,7 +7,14 @@ import 'database.dart';
 
 /// Typed access to the key/value settings table.
 /// A song's own speed (1 = normal) and pitch (semitones).
-typedef SongSound = ({double speed, double pitch});
+/// Speed, pitch, the voice's colour (natural vocals' formant) and whether
+/// natural vocals is on, kept for one song.
+typedef SongSound = ({
+  double speed,
+  double pitch,
+  double formant,
+  bool natural,
+});
 
 class SettingsRepository {
   SettingsRepository(this._db);
@@ -22,6 +29,7 @@ class SettingsRepository {
   static const _editAfterDownload = 'editAfterDownload';
   static const downloadFolderKey = 'downloadFolder';
   static const _karaokeVocals = 'karaokeVocals';
+  static const _naturalVocals = 'naturalVocals';
   static const _lastSongPath = 'lastSongPath';
   static const _lastPositionMs = 'lastPositionMs';
   static const _shuffle = 'shuffle';
@@ -235,8 +243,8 @@ class SettingsRepository {
     )..where((s) => s.key.equals('$_romajiFixes$from'))).go();
   }
 
-  /// The speed and pitch kept for one song with "Remember for this song";
-  /// songs without play at the usual speed and their own pitch.
+  /// The speed, pitch and formant kept for one song with "Remember for this
+  /// song"; songs without play at the usual speed and their own pitch.
   static const songSoundPrefix = 'sound:';
 
   Future<SongSound?> getSongSound(String songPath) async {
@@ -246,6 +254,9 @@ class SettingsRepository {
     return (
       speed: (saved['speed'] as num?)?.toDouble() ?? 1,
       pitch: (saved['pitch'] as num?)?.toDouble() ?? 0,
+      formant: (saved['formant'] as num?)?.toDouble() ?? 0,
+      // Kept before it could be turned off per song: on.
+      natural: saved['natural'] as bool? ?? true,
     );
   }
 
@@ -254,7 +265,12 @@ class SettingsRepository {
     if (sound != null) {
       return _set(
         '$songSoundPrefix$songPath',
-        jsonEncode({'speed': sound.speed, 'pitch': sound.pitch}),
+        jsonEncode({
+          'speed': sound.speed,
+          'pitch': sound.pitch,
+          if (sound.formant != 0) 'formant': sound.formant,
+          if (!sound.natural) 'natural': false,
+        }),
       );
     }
     await (_db.delete(
@@ -289,6 +305,14 @@ class SettingsRepository {
 
   Future<void> setKaraokeVocals(double vocals) =>
       _set(_karaokeVocals, '$vocals');
+
+  /// Moving the pitch keeps the singer's own voice (natural vocals). On
+  /// unless turned off.
+  Future<bool> getNaturalVocals() async =>
+      await _get(_naturalVocals) != 'false';
+
+  Future<void> setNaturalVocals(bool enabled) =>
+      _set(_naturalVocals, '$enabled');
 
   /// Solid bars and menus instead of frosted glass, for slower phones.
   Future<bool> getReduceBlur() async => await _get(_reduceBlur) == 'true';
