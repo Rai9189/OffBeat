@@ -56,15 +56,16 @@ void main() {
   });
 
   test('pasted romaji go to the lines they line up with', () {
-    expect(
-      romajiByLine('君の\n声が\n\n空へ', 'kimi no\nkoe ga\n\nsora e'),
-      {'君の': 'kimi no', '声が': 'koe ga', '空へ': 'sora e'},
-    );
+    expect(romajiByLine('君の\n声が\n\n空へ', 'kimi no\nkoe ga\n\nsora e'), {
+      '君の': 'kimi no',
+      '声が': 'koe ga',
+      '空へ': 'sora e',
+    });
     // Synced lyrics: one verse, in order.
-    expect(
-      romajiByLine('[00:01.00]君の\n[00:02.00]声が', 'kimi no\nkoe ga'),
-      {'君の': 'kimi no', '声が': 'koe ga'},
-    );
+    expect(romajiByLine('[00:01.00]君の\n[00:02.00]声が', 'kimi no\nkoe ga'), {
+      '君の': 'kimi no',
+      '声が': 'koe ga',
+    });
   });
 
   test('a line sung twice counts twice in "Romaji added for"', () {

@@ -26,16 +26,19 @@ class PlayCounter {
 
     final step = position - last;
     if (step.isNegative) {
-      // Back at the start: the song plays again (repeat one).
-      if (position < const Duration(seconds: 1)) {
+      // Back at the start: the song plays again (repeat one). A very short
+      // song on repeat counts once each [minimum] of listening, not every
+      // round.
+      if (position < const Duration(seconds: 1) && _listened >= minimum) {
         reset();
         _last = position;
       }
       return false;
     }
-    if (step > _maxStep || _counted) return false;
+    if (step > _maxStep) return false;
 
     _listened += step;
+    if (_counted) return false;
     // Updates rarely land on the very end, so a second early is the end.
     final needed = length != null && length < minimum
         ? length - const Duration(seconds: 1)

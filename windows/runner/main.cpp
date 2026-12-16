@@ -48,16 +48,18 @@ BOOL CALLBACK FindOffBeat(HWND window, LPARAM param) {
 
 // Brings the OffBeat that already runs to the front: restored if it was
 // minimized, as if its taskbar button had been clicked.
-void ShowRunning(const std::wstring& path) {
+// False when it has no window (yet, or any more).
+bool ShowRunning(const std::wstring& path) {
   Search search{path};
   ::EnumWindows(FindOffBeat, reinterpret_cast<LPARAM>(&search));
-  if (!search.found) return;
+  if (!search.found) return false;
   if (::IsIconic(search.found)) {
     ::ShowWindow(search.found, SW_RESTORE);
   } else {
     ::ShowWindow(search.found, SW_SHOW);
   }
   ::SetForegroundWindow(search.found);
+  return true;
 }
 
 }  // namespace
@@ -77,11 +79,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::wstring path = OwnPath();
   std::wstring name = L"OffBeat-";
   for (wchar_t c : path) name += c == L'\\' ? L'/' : towlower(c);
-  HANDLE single = ::CreateMutexW(nullptr, FALSE, name.c_str());
-  if (single && ::GetLastError() == ERROR_ALREADY_EXISTS) {
-    ShowRunning(path);
+  // One without a window may be closing (just ended, or killed): wait up
+  // to 5 s for it to go instead of quitting too.
+  HANDLE single = nullptr;
+  for (int tries = 0;; tries++) {
+    single = ::CreateMutexW(nullptr, FALSE, name.c_str());
+    if (!single || ::GetLastError() != ERROR_ALREADY_EXISTS) break;
     ::CloseHandle(single);
-    return EXIT_SUCCESS;
+    if (ShowRunning(path) || tries == 25) return EXIT_SUCCESS;
+    ::Sleep(200);
   }
 
   // Initialize COM, so that it is available for use in the library and/or

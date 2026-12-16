@@ -353,16 +353,15 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   Future<ConcatenatingInsertAllResponse> concatenatingInsertAll(
       ConcatenatingInsertAllRequest request) async {
     // _logger.fine('concatenatingInsertAll(${request.toMap()})');
-    for (final source in request.children) {
+    for (final (i, source) in request.children.indexed) {
       await _player.add(_convertAudioSourceIntoMediaKit(source));
 
-      final length = _player.state.playlist.medias.length;
-
-      if (length == 0 || length == 1) continue;
-
-      if (request.index < (length - 1) && request.index >= 0) {
-        await _player.move(length, request.index);
-      }
+      // OffBeat: added at the end, then moved in front of where it belongs.
+      // This moved from one past the end (mpv refused, once per song when
+      // a queue loaded) and put every song at the same index.
+      final last = _player.state.playlist.medias.length - 1;
+      final at = request.index + i;
+      if (at >= 0 && at < last) await _player.move(last, at);
     }
 
     return ConcatenatingInsertAllResponse();

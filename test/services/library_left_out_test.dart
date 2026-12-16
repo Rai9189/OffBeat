@@ -10,7 +10,8 @@ void main() {
   tearDown(() => root.deleteSync(recursive: true));
 
   String file(String path) {
-    final f = File(p.normalize(p.join(root.path, path)))..createSync(recursive: true);
+    final f = File(p.normalize(p.join(root.path, path)))
+      ..createSync(recursive: true);
     return f.path;
   }
 

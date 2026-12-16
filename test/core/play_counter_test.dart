@@ -46,4 +46,14 @@ void main() {
     expect(play(counter, 0, 40000, length: song), 1);
     expect(play(counter, 0, 40000, length: song), 1);
   });
+
+  test('a very short song on repeat counts once each 30 s, not each round', () {
+    final counter = PlayCounter();
+    const blip = Duration(milliseconds: 1800);
+    var plays = 0;
+    for (var round = 0; round < 40; round++) {
+      plays += play(counter, 0, 1800, length: blip); // 72 s in all
+    }
+    expect(plays, 3);
+  });
 }

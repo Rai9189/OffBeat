@@ -29,7 +29,23 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.playingStream.listen((_) => _broadcastState());
     _player.loopModeStream.listen((_) => _broadcastState());
     _player.sequenceStream.listen((_) => _broadcastQueue());
-    _player.sequenceStateStream.listen(_sequenceStates.add);
+    // just_audio sends a copy with each playback event, several a second
+    // while playing (mpv); only a real change goes on, or everything that
+    // follows the queue rebuilds it all the time.
+    SequenceState? last;
+    _player.sequenceStateStream.listen((state) {
+      final before = last;
+      last = state;
+      if (before != null &&
+          identical(before.sequence, state.sequence) &&
+          before.currentIndex == state.currentIndex &&
+          identical(before.shuffleIndices, state.shuffleIndices) &&
+          before.shuffleModeEnabled == state.shuffleModeEnabled &&
+          before.loopMode == state.loopMode) {
+        return;
+      }
+      _sequenceStates.add(state);
+    });
     // A renamed song that was playing gets its new file once it isn't.
     _player.currentIndexStream.listen((_) {
       // Mid-swap the player passes other entries; the swap sets the pitch.
