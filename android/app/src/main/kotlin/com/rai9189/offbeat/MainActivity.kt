@@ -24,6 +24,7 @@ class MainActivity : AudioServiceActivity() {
     private var soundChannel: MethodChannel? = null
     private var japaneseChannel: MethodChannel? = null
     private var remuxChannel: MethodChannel? = null
+    private var decodeChannel: MethodChannel? = null
     private var pendingResult: MethodChannel.Result? = null
     private var pendingWriteResult: MethodChannel.Result? = null
     private var pendingWriteSettings: (() -> Unit)? = null
@@ -98,6 +99,9 @@ class MainActivity : AudioServiceActivity() {
         // Used by lib/providers/song_editor_provider.dart.
         remuxChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, REMUX_CHANNEL)
             .apply { setMethodCallHandler(Remux::handle) }
+        // Used by lib/services/natural_vocals_cache.dart.
+        decodeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DECODE_CHANNEL)
+            .apply { setMethodCallHandler(VocalCodec::handle) }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -109,6 +113,8 @@ class MainActivity : AudioServiceActivity() {
         japaneseChannel = null
         remuxChannel?.setMethodCallHandler(null)
         remuxChannel = null
+        decodeChannel?.setMethodCallHandler(null)
+        decodeChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -375,6 +381,7 @@ class MainActivity : AudioServiceActivity() {
         const val SOUND_CHANNEL = "offbeat/sound"
         const val JAPANESE_CHANNEL = "offbeat/japanese"
         const val REMUX_CHANNEL = "offbeat/remux"
+        const val DECODE_CHANNEL = "offbeat/decode"
         const val WIDGET_CHANNEL = "offbeat/widget"
         const val REQUEST_AUDIO = 4201
         const val REQUEST_WRITE = 4202

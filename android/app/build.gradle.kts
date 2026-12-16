@@ -61,6 +61,15 @@ android {
         }
     }
 
+    // Natural vocals (pitch and formant shifting), shared with Windows; see
+    // native/stretch/CMakeLists.txt. Loaded from Dart as liboffbeat_stretch.so.
+    externalNativeBuild {
+        cmake {
+            path = file("../../native/stretch/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     buildTypes {
         release {
             // Kuromoji finds its dictionary by class name; keep it whole.

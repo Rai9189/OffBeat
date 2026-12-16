@@ -298,7 +298,8 @@ class KaraokeFiles {
     return keyFor(path, stat.size, stat.modified);
   }
 
-  @visibleForTesting
+  /// [_key] from the file's details; natural vocals names its files the
+  /// same way (natural_vocals_cache.dart).
   static String keyFor(String path, int size, DateTime modified) {
     var hash = 0xcbf29ce484222325; // FNV-1a, stable between runs.
     for (final unit

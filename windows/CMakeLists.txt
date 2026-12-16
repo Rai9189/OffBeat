@@ -55,6 +55,10 @@ add_subdirectory("mecab")
 # kissfft, for karaoke's spectrograms; see kissfft/CMakeLists.txt.
 add_subdirectory("kissfft")
 
+# Natural vocals (pitch and formant shifting), shared with Android; see
+# ../native/stretch/CMakeLists.txt.
+add_subdirectory("../native/stretch" "${CMAKE_BINARY_DIR}/offbeat_stretch")
+
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
@@ -90,6 +94,9 @@ install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
 install(FILES "$<TARGET_FILE:libmecab>" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 install(DIRECTORY "${MECAB_IPADIC_DIR}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
+  COMPONENT Runtime)
+
+install(FILES "$<TARGET_FILE:offbeat_stretch>" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
 if(PLUGIN_BUNDLED_LIBRARIES)

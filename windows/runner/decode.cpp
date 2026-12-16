@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -156,16 +157,143 @@ void ToWav(const std::wstring& from, const std::wstring& to, bool mp4,
   done.sample_rate = static_cast<int>(rate);
 }
 
-void Decode(std::wstring from, std::wstring to, Result result) {
+// A 16-bit .wav being read: its format, and the file at its samples.
+struct WavFile {
+  FILE* file = nullptr;
+  UINT32 channels = 0;
+  UINT32 rate = 0;
+  uint64_t bytes = 0;  // Of samples.
+  ~WavFile() {
+    if (file) fclose(file);
+  }
+};
+
+void OpenWav(const std::wstring& path, WavFile& wav) {
+  if (_wfopen_s(&wav.file, path.c_str(), L"rb") != 0 || !wav.file) {
+    throw std::runtime_error("Opening the .wav failed");
+  }
+  char head[12];
+  if (fread(head, 1, 12, wav.file) != 12 || memcmp(head, "RIFF", 4) ||
+      memcmp(head + 8, "WAVE", 4)) {
+    throw std::runtime_error("Not a .wav");
+  }
+  uint16_t bits = 0;
+  for (;;) {
+    char name[4];
+    uint32_t size = 0;
+    if (fread(name, 1, 4, wav.file) != 4 || fread(&size, 4, 1, wav.file) != 1) {
+      throw std::runtime_error("No samples in the .wav");
+    }
+    if (!memcmp(name, "fmt ", 4) && size >= 16) {
+      uint8_t format[16];
+      if (fread(format, 1, 16, wav.file) != 16) {
+        throw std::runtime_error("Bad .wav format");
+      }
+      wav.channels = format[2] | (format[3] << 8);
+      memcpy(&wav.rate, format + 4, 4);
+      bits = static_cast<uint16_t>(format[14] | (format[15] << 8));
+      fseek(wav.file, static_cast<long>(size - 16 + (size & 1)), SEEK_CUR);
+    } else if (!memcmp(name, "data", 4)) {
+      wav.bytes = size;
+      break;
+    } else {
+      fseek(wav.file, static_cast<long>(size + (size & 1)), SEEK_CUR);
+    }
+  }
+  if (bits != 16 || wav.channels == 0 || wav.rate == 0) {
+    throw std::runtime_error("Not a 16-bit .wav");
+  }
+}
+
+// Encodes the 16-bit .wav at [from] as AAC (192 kbps) in an .m4a at [to],
+// a tenth of a second at a time. Media Foundation's AAC encoder takes
+// 44.1 or 48 kHz, which is what ToWav gives.
+void ToM4a(const std::wstring& from, const std::wstring& to) {
+  WavFile wav;
+  OpenWav(from, wav);
+
+  winrt::com_ptr<IMFAttributes> attributes;
+  Check(MFCreateAttributes(attributes.put(), 1), "Making attributes");
+  // [to] may end in ".part": say which container rather than leave it to
+  // the name.
+  attributes->SetGUID(MF_TRANSCODE_CONTAINERTYPE,
+                      MFTranscodeContainerType_MPEG4);
+  winrt::com_ptr<IMFSinkWriter> writer;
+  Check(MFCreateSinkWriterFromURL(to.c_str(), nullptr, attributes.get(),
+                                  writer.put()),
+        "Creating the .m4a");
+
+  winrt::com_ptr<IMFMediaType> aac;
+  Check(MFCreateMediaType(aac.put()), "Making the AAC type");
+  aac->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+  aac->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC);
+  aac->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+  aac->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, wav.rate);
+  aac->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, wav.channels);
+  aac->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 192000 / 8);
+  DWORD stream = 0;
+  Check(writer->AddStream(aac.get(), &stream), "Choosing AAC");
+
+  const UINT32 block = wav.channels * 2;
+  winrt::com_ptr<IMFMediaType> pcm;
+  Check(MFCreateMediaType(pcm.put()), "Making the PCM type");
+  pcm->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+  pcm->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
+  pcm->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+  pcm->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, wav.rate);
+  pcm->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, wav.channels);
+  pcm->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, block);
+  pcm->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, wav.rate * block);
+  Check(writer->SetInputMediaType(stream, pcm.get(), nullptr),
+        "Giving it PCM");
+  Check(writer->BeginWriting(), "Starting the .m4a");
+
+  const DWORD chunk = (wav.rate / 10) * block;
+  uint64_t left = wav.bytes;
+  uint64_t frames = 0;
+  while (left > 0) {
+    winrt::com_ptr<IMFMediaBuffer> buffer;
+    Check(MFCreateMemoryBuffer(chunk, buffer.put()), "Making a buffer");
+    BYTE* data = nullptr;
+    Check(buffer->Lock(&data, nullptr, nullptr), "Locking a buffer");
+    size_t want = static_cast<size_t>(left < chunk ? left : chunk);
+    size_t got = fread(data, 1, want, wav.file);
+    got -= got % block;
+    buffer->Unlock();
+    if (got == 0) break;  // A cut-off file: keep what there is.
+    buffer->SetCurrentLength(static_cast<DWORD>(got));
+    left -= got;
+
+    winrt::com_ptr<IMFSample> sample;
+    Check(MFCreateSample(sample.put()), "Making a sample");
+    sample->AddBuffer(buffer.get());
+    const uint64_t count = got / block;
+    // In 100 ns units.
+    sample->SetSampleTime(static_cast<LONGLONG>(frames * 10000000 / wav.rate));
+    sample->SetSampleDuration(
+        static_cast<LONGLONG>(count * 10000000 / wav.rate));
+    frames += count;
+    Check(writer->WriteSample(stream, sample.get()), "Encoding");
+  }
+  if (frames == 0) throw std::runtime_error("No audio in the .wav");
+  Check(writer->Finalize(), "Finishing the .m4a");
+}
+
+// Runs on a thread of its own: toWav, or toM4a when [encode].
+void Work(std::wstring from, std::wstring to, bool encode, Result result) {
   Done done;
   done.result = std::move(result);
   winrt::init_apartment(winrt::apartment_type::multi_threaded);
   try {
-    try {
-      ToWav(from, to, false, done);
-    } catch (const std::exception&) {
-      // Some .m4a open fine but give no audio until read as MP4.
-      ToWav(from, to, true, done);
+    if (encode) {
+      ToM4a(from, to);
+    } else {
+      try {
+        ToWav(from, to, false, done);
+      } catch (const std::exception&) {
+        // Some .m4a open fine but give no audio until read as MP4.
+        ToWav(from, to, true, done);
+      }
     }
   } catch (const std::exception& e) {
     DeleteFileW(to.c_str());
@@ -190,7 +318,8 @@ void RegisterDecodeChannel(flutter::BinaryMessenger* messenger, HWND window) {
       messenger, "offbeat/decode",
       &flutter::StandardMethodCodec::GetInstance());
   channel->SetMethodCallHandler([](const auto& call, Result result) {
-    if (call.method_name() != "toWav") {
+    const bool encode = call.method_name() == "toM4a";
+    if (!encode && call.method_name() != "toWav") {
       result->NotImplemented();
       return;
     }
@@ -202,7 +331,8 @@ void RegisterDecodeChannel(flutter::BinaryMessenger* messenger, HWND window) {
     }
     const auto& from = std::get<std::string>(args->at(EncodableValue("from")));
     const auto& to = std::get<std::string>(args->at(EncodableValue("to")));
-    std::thread(Decode, Wide(from), Wide(to), std::move(result)).detach();
+    std::thread(Work, Wide(from), Wide(to), encode, std::move(result))
+        .detach();
   });
 }
 
@@ -218,6 +348,8 @@ bool HandleDecodeMessage(UINT message, WPARAM wparam) {
   }
   if (!done.error.empty()) {
     done.result->Error("failed", done.error);
+  } else if (done.channels == 0) {
+    done.result->Success();  // toM4a
   } else {
     done.result->Success(EncodableValue(EncodableMap{
         {EncodableValue("channels"), EncodableValue(done.channels)},

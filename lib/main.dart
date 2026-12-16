@@ -23,6 +23,10 @@ Future<void> main() async {
     yield LicenseEntryWithLineBreaks([
       'Plus Jakarta Sans',
     ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+    // Natural vocals' pitch shifting (native/stretch).
+    yield LicenseEntryWithLineBreaks([
+      'Signalsmith Stretch',
+    ], await rootBundle.loadString('assets/licenses/signalsmith.txt'));
   });
 
   // just_audio has no Windows support of its own; media_kit provides it.
