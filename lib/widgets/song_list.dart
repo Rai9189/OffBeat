@@ -50,6 +50,7 @@ class SongList extends ConsumerStatefulWidget {
     this.countLabel,
     this.listActions = const [],
     this.header,
+    this.floatingHeader,
     this.footer,
     this.scanning = false,
     this.onRefresh,
@@ -108,6 +109,11 @@ class SongList extends ConsumerStatefulWidget {
 
   /// Between the title and the buttons, e.g. a search field.
   final Widget? header;
+
+  /// Part of the top bar, under the title: scrolls away with the list and
+  /// slides back in as soon as it is scrolled back a little, wherever the
+  /// list is (e.g. the Library's search field). Needs a [title].
+  final Widget? floatingHeader;
 
   /// Shown after the last song, e.g. a way to search further.
   final Widget? footer;
@@ -361,13 +367,20 @@ class _SongListState extends ConsumerState<SongList> {
       slivers: [
         if (widget.title != null)
           // Songs scroll under it, blurred.
-          SliverAppBar(
-            pinned: true,
-            title: Text(widget.title!),
-            actions: widget.appBarActions,
-            backgroundColor: Colors.transparent,
-            flexibleSpace: const Glass(),
-          ),
+          if (widget.floatingHeader case final search?)
+            SearchSliverAppBar(
+              title: Text(widget.title!),
+              actions: widget.appBarActions,
+              search: search,
+            )
+          else
+            SliverAppBar(
+              pinned: true,
+              title: Text(widget.title!),
+              actions: widget.appBarActions,
+              backgroundColor: Colors.transparent,
+              flexibleSpace: const Glass(),
+            ),
         if (widget.header case final header?) SliverToBoxAdapter(child: header),
         if (_selecting)
           // Stays at the top while scrolling, so its buttons are in reach.

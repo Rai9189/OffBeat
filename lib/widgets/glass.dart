@@ -385,3 +385,64 @@ class GlassBarFade extends ConsumerWidget {
     );
   }
 }
+
+/// A glass top bar that stays, with [search] under its title: the search
+/// scrolls away with the list and slides back in as soon as the list is
+/// scrolled back a little, so it is in reach from anywhere in a long list.
+class SearchSliverAppBar extends StatelessWidget {
+  const SearchSliverAppBar({
+    super.key,
+    required this.title,
+    required this.search,
+    this.actions,
+  });
+
+  final Widget title;
+  final Widget search;
+  final List<Widget>? actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    // The field and the room around it, growing with the text size.
+    final height = 18 + MediaQuery.textScalerOf(context).scale(48);
+    return SliverAppBar(
+      pinned: true,
+      floating: true,
+      snap: true,
+      title: title,
+      actions: actions,
+      backgroundColor: Colors.transparent,
+      expandedHeight: kToolbarHeight + height,
+      flexibleSpace: LayoutBuilder(
+        builder: (context, box) {
+          // What is left under the title row as the bar folds away.
+          final below = (box.maxHeight - top - kToolbarHeight).clamp(
+            0.0,
+            height,
+          );
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              const Glass(),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: below,
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: Alignment.bottomCenter,
+                    minHeight: height,
+                    maxHeight: height,
+                    child: search,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

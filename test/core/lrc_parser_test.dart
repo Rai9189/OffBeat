@@ -153,4 +153,95 @@ void main() {
       expect(withTranslations('[00:01.00]一\n[00:02.00]二', ['one', '']), isNull);
     });
   });
+
+  group('withoutTranslations', () {
+    test('drops the rows repeating a time, keeps breaks and info', () {
+      expect(
+        withoutTranslations(
+          '[ar:X]\n[00:10.50]願い\n[00:10.50]wish\n[00:12.00]\n'
+          '[00:14.20]何でも\n[00:14.20]anything',
+        ),
+        '[ar:X]\n[00:10.50]願い\n[00:12.00]\n[00:14.20]何でも',
+      );
+    });
+
+    test('plain lyrics only when known to alternate', () {
+      expect(withoutTranslations('一\none\n二\ntwo'), '一\none\n二\ntwo');
+      expect(
+        withoutTranslations('一\none\n二\ntwo\n\n三\nthree', alternating: true),
+        '一\n二\n\n三',
+      );
+    });
+  });
+
+  group('retimeLrc', () {
+    const lrc = '[00:10.00]one\n[00:10.00]satu\n[00:20.00]two\n[00:30.00]three';
+
+    test('moves one line with its translation', () {
+      expect(
+        retimeLrc(lrc, const Duration(seconds: 10), const Duration(seconds: 9)),
+        '[00:09.00]one\n[00:09.00]satu\n[00:20.00]two\n[00:30.00]three',
+      );
+    });
+
+    test('and the lines after it, when asked', () {
+      expect(
+        retimeLrc(
+          lrc,
+          const Duration(seconds: 20),
+          const Duration(milliseconds: 21500),
+          after: true,
+        ),
+        '[00:10.00]one\n[00:10.00]satu\n[00:21.50]two\n[00:31.50]three',
+      );
+    });
+
+    test('reads times after the offset', () {
+      expect(
+        retimeLrc(
+          '[offset:+500]\n[00:10.50]one',
+          const Duration(seconds: 10),
+          const Duration(seconds: 11),
+        ),
+        '[offset:+500]\n[00:11.50]one',
+      );
+    });
+  });
+
+  group('breaks', () {
+    test('go in before the next later row', () {
+      expect(
+        addLrcBreak(
+          '[ar:X]\n[00:10.00]one\n[00:20.00]two',
+          const Duration(seconds: 15),
+        ),
+        '[ar:X]\n[00:10.00]one\n[00:15.00]\n[00:20.00]two',
+      );
+      expect(
+        addLrcBreak('[00:10.00]one', const Duration(seconds: 15)),
+        '[00:10.00]one\n[00:15.00]',
+      );
+      final lines = parseLrc(
+        addLrcBreak(
+          '[00:10.00]one\n[00:20.00]two',
+          const Duration(seconds: 15),
+        ),
+      );
+      expect(lines[1], const LyricLine(Duration(seconds: 15), ''));
+    });
+
+    test('come out again, leaving lines and other breaks', () {
+      expect(
+        removeLrcBreak(
+          '[00:10.00]one\n[00:15.00]\n[00:20.00]two\n[00:25.00]',
+          const Duration(seconds: 15),
+        ),
+        '[00:10.00]one\n[00:20.00]two\n[00:25.00]',
+      );
+      expect(
+        removeLrcBreak('[00:15.00][00:40.00]', const Duration(seconds: 15)),
+        '[00:40.00]',
+      );
+    });
+  });
 }

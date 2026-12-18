@@ -51,7 +51,7 @@ List<LyricLine> parseLrc(String content) {
     final line = raw.trim();
     final offsetMatch = _offsetTag.firstMatch(line);
     if (offsetMatch != null) {
-      offset = Duration(milliseconds: int.parse(offsetMatch.group(1)!));
+      offset = Duration(milliseconds: int.tryParse(offsetMatch.group(1)!) ?? 0);
       continue;
     }
 
@@ -127,6 +127,72 @@ String shiftLrc(String content, Duration by) =>
       final time = _toDuration(match) + by;
       return lrcTime(time < Duration.zero ? Duration.zero : time);
     });
+
+/// The `[offset:]` of [content]: how much earlier than their tags its
+/// lines show.
+Duration _offsetOf(String content) {
+  for (final raw in content.split(RegExp(r'\r?\n'))) {
+    final match = _offsetTag.firstMatch(raw.trim());
+    if (match != null) {
+      return Duration(milliseconds: int.tryParse(match[1]!) ?? 0);
+    }
+  }
+  return Duration.zero;
+}
+
+/// [content] with the line shown at [from] (and its translation) moved to
+/// [to]; with [after], every later line moves by as much. Times are as
+/// [parseLrc] shows them, after any `[offset:]`.
+String retimeLrc(
+  String content,
+  Duration from,
+  Duration to, {
+  bool after = false,
+}) {
+  final at = from + _offsetOf(content);
+  final by = to - from;
+  return content.replaceAllMapped(_timeTag, (match) {
+    final time = _toDuration(match);
+    if (time != at && !(after && time > at)) return match[0]!;
+    final moved = time + by;
+    return lrcTime(moved < Duration.zero ? Duration.zero : moved);
+  });
+}
+
+/// [content] with an instrumental break (a timed row without words) at
+/// [at], placed before the first row that comes later. [at] as
+/// [parseLrc] shows it.
+String addLrcBreak(String content, Duration at) {
+  final tag = at + _offsetOf(content);
+  final rows = const LineSplitter().convert(content);
+  final before = rows.indexWhere((raw) {
+    final match = _timeTag.matchAsPrefix(raw.trim());
+    return match != null && _toDuration(match) > tag;
+  });
+  rows.insert(before < 0 ? rows.length : before, lrcTime(tag));
+  return rows.join('\n');
+}
+
+/// [content] without the instrumental break (a timed row without words)
+/// shown at [at].
+String removeLrcBreak(String content, Duration at) {
+  final tag = at + _offsetOf(content);
+  final out = <String>[];
+  for (final raw in const LineSplitter().convert(content)) {
+    final match = _timedRow.firstMatch(raw.trim());
+    if (match == null || match[2]!.trim().isNotEmpty) {
+      out.add(raw);
+      continue;
+    }
+    // A row may carry several times; only this one goes.
+    final kept = [
+      for (final t in _timeTag.allMatches(match[1]!))
+        if (_toDuration(t) != tag) t[0]!,
+    ];
+    if (kept.isNotEmpty) out.add(kept.join());
+  }
+  return out.join('\n');
+}
 
 /// Lyrics without their time tags, one line per row; info tags dropped.
 List<String> stripLrc(String content) => [
@@ -279,6 +345,23 @@ List<String>? lyricTranslations(String lyrics) {
   );
   if (rows.values.every((t) => t == null)) return null;
   return [for (final t in rows.values) t ?? ''];
+}
+
+/// [lyrics] without the translation under their lines: synced lyrics lose
+/// the rows repeating an earlier time; plain ones, laid out [alternating]
+/// (line, translation, line, ...), every second line of each verse. Plain
+/// lyrics not known to alternate come back as they were.
+String withoutTranslations(String lyrics, {bool alternating = false}) {
+  if (parseLrc(lyrics).isEmpty) {
+    if (!alternating) return lyrics;
+    return [
+      for (final verse in lyricVerses(lyrics))
+        [for (var i = 0; i < verse.length; i += 2) verse[i]].join('\n'),
+    ].join('\n\n');
+  }
+  final out = <String>[];
+  _eachLrcRow(lyrics, line: (raw, _, _) => out.add(raw), other: out.add);
+  return out.join('\n');
 }
 
 /// [lyrics] with [translations] (from [lyricTranslations]) under their

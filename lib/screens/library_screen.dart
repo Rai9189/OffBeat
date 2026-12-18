@@ -123,7 +123,6 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _searchField(),
         _ViewChips(
           selected: _view,
           onSelect: (view) => setState(() => _view = view),
@@ -136,11 +135,9 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
       return Scaffold(
         body: CustomScrollView(
           slivers: [
-            SliverAppBar(
-              pinned: true,
+            SearchSliverAppBar(
               title: const Text('Library'),
-              backgroundColor: Colors.transparent,
-              flexibleSpace: const Glass(),
+              search: _searchField(),
             ),
             SliverToBoxAdapter(child: header),
             SliverEnter(
@@ -191,6 +188,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
                     ? sort.copyWith(reversed: !sort.reversed)
                     : sort.copyWith(by: by, reversed: false),
               ),
+          floatingHeader: _searchField(),
           header: header,
           enter: true,
         ),
@@ -198,8 +196,9 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 
-  /// Always visible, so searching is one tap away; it searches whichever
-  /// chip is chosen.
+  /// Slides back in as soon as the list is scrolled back a little, so
+  /// searching is in reach from anywhere; it searches whichever chip is
+  /// chosen.
   Widget _searchField() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
     child: TextField(

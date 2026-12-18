@@ -83,6 +83,11 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
   /// The line the next tap times.
   int _next = 0;
 
+  /// Instrumental breaks, by the line they come before (the count of lines
+  /// timed when Break was tapped; the line count for one at the end): the
+  /// lyrics show dots there instead of keeping the last line lit.
+  Map<int, Duration> _breaks = {};
+
   /// Lyrics in another script (kanji, hangul, ...) get their romaji under
   /// each line while timing: hard to sing along to what can't be read.
   /// Only shown here, never saved with the lyrics.
@@ -171,6 +176,7 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
     setState(() {
       _pairs = pairs;
       _stamps = List.filled(_units.length, null);
+      _breaks = {};
       _next = 0;
     });
     ref.read(audioHandlerProvider).seek(Duration.zero);
@@ -187,11 +193,29 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
     _follow();
   }
 
-  /// Takes back the last tap and goes back to just before that line, to
-  /// try it again.
+  /// The singing stops here: a break until the next line, once at most
+  /// between two lines.
+  bool get _canBreak => _next > 0 && !_breaks.containsKey(_next);
+
+  void _break() {
+    if (!_canBreak) return;
+    HapticFeedback.lightImpact();
+    final position = ref.read(audioHandlerProvider).position - _reaction;
+    // Never before the line it follows.
+    final after = _stamps[_next - 1]! + const Duration(milliseconds: 10);
+    setState(() => _breaks[_next] = position < after ? after : position);
+  }
+
+  /// Takes back the last tap (or Break) and goes back to just before that
+  /// line, to try it again.
   void _undo() {
     if (_next == 0) return;
     final handler = ref.read(audioHandlerProvider);
+    if (_breaks.remove(_next) != null) {
+      setState(() {});
+      handler.seek(_stamps[_next - 1]!);
+      return;
+    }
     setState(() {
       _next--;
       _stamps[_next] = null;
@@ -224,11 +248,18 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
     final ours =
         key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
-        key == LogicalKeyboardKey.backspace;
+        key == LogicalKeyboardKey.backspace ||
+        key == LogicalKeyboardKey.keyB;
     if (!ours) return false;
     // Releases and held keys are swallowed too, but only a press counts.
     if (event is KeyDownEvent) {
-      key == LogicalKeyboardKey.backspace ? _undo() : _tap();
+      if (key == LogicalKeyboardKey.backspace) {
+        _undo();
+      } else if (key == LogicalKeyboardKey.keyB) {
+        _break();
+      } else {
+        _tap();
+      }
     }
     return true;
   }
@@ -237,10 +268,12 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
     final units = _units;
     return [
       for (var i = 0; i < units.length; i++) ...[
+        if (_breaks[i] case final at?) lrcTime(at),
         '${lrcTime(_stamps[i]!)}${units[i].text}',
         if (units[i].translation case final translation?)
           '${lrcTime(_stamps[i]!)}$translation',
       ],
+      if (_breaks[units.length] case final at?) lrcTime(at),
     ].join('\n');
   }
 
@@ -333,6 +366,17 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
                 ),
           ),
           subtitle: _Under.of(units[i], roman?.elementAtOrNull(i)),
+          // A break after this line: where the dots start.
+          trailing: switch (_breaks[i + 1]) {
+            final at? => Text(
+              '• • •  ${lrcTime(at).substring(1, 9)}',
+              style: textTheme.labelMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            null => null,
+          },
         );
         if (!isNext) return tile;
         // Solid, so it still stands out on a photo
@@ -381,6 +425,17 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
           icon: const Icon(Icons.restart_alt_rounded),
           onPressed: () => _restart(pairs: _pairs),
         ),
+        // With its name: the dots alone didn't say what they do.
+        Tooltip(
+          message: Platform.isAndroid
+              ? 'The singing stops here'
+              : 'The singing stops here (B)',
+          child: TextButton.icon(
+            icon: const Icon(Icons.more_horiz_rounded),
+            label: const Text('Break'),
+            onPressed: _canBreak ? _break : null,
+          ),
+        ),
         const SizedBox(width: 8),
         // On the laptop TAP gets a row of its own in the panel.
         if (wide) const Spacer() else Expanded(child: tap),
@@ -395,11 +450,13 @@ class _SyncLyricsScreenState extends ConsumerState<SyncLyricsScreen> {
     );
     final help = Text(
       Platform.isAndroid
-          ? 'Tap TAP the moment each line starts.'
+          ? 'Tap TAP the moment each line starts, Break when the singing '
+                'stops for a while.'
           : wide
-          ? 'Enter: tap\nBackspace: undo\nSpace: play / pause\n← →: 5 s'
-          : 'Enter: tap  ·  Backspace: undo  ·  Space: play / pause  ·  '
-                '← →: 5 s',
+          ? 'Enter: tap\nB: break (singing stops)\nBackspace: undo\n'
+                'Space: play / pause\n← →: 5 s'
+          : 'Enter: tap  ·  B: break  ·  Backspace: undo  ·  '
+                'Space: play / pause  ·  ← →: 5 s',
       textAlign: wide ? TextAlign.start : TextAlign.center,
       style: textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
     );

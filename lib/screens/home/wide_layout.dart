@@ -385,10 +385,10 @@ class _SidePanel extends ConsumerWidget {
               title: 'Nothing playing',
               hint: 'Play a song to see its lyrics here.',
             ),
-            _ when lyrics.isEmpty => const EmptyState(
-              icon: Icons.lyrics_outlined,
-              title: 'No lyrics',
-              hint: 'Find lyrics for this song with ⋮ › Edit tags & details.',
+            _ when lyrics.isEmpty => NoLyricsView(
+              key: ValueKey(('no-lyrics', song.path)),
+              song: song,
+              inPanel: true,
             ),
             _ => Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),

@@ -64,7 +64,7 @@ void main() {
     expect(find.text('Undo'), findsOneWidget);
     expect(find.textContaining('Skipped'), findsNothing);
     // Once the Undo is gone, the waiting message shows.
-    for (var i = 0; i < 50; i++) {
+    for (var i = 0; i < 90; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.textContaining('Skipped'), findsOneWidget);

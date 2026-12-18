@@ -16,6 +16,7 @@ import '../providers/lyrics_script_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/song_editor_provider.dart';
 import '../providers/theme_provider.dart';
+import '../screens/edit_song_screen.dart';
 import '../services/cover_search.dart';
 import '../services/lyrics_loader.dart';
 import '../services/romanizer.dart';
@@ -23,11 +24,19 @@ import 'cover_art.dart';
 import 'glass.dart';
 import 'lyric_share_sheet.dart';
 import 'lyrics_search_sheet.dart';
+import 'player_shortcuts.dart' show pagesNavigatorKey;
 import 'toast.dart';
 
 part 'lyrics/lyrics_parts.dart';
+part 'lyrics/no_lyrics.dart';
 part 'lyrics/romaji_fix_sheet.dart';
 part 'lyrics/romaji_hint.dart';
+part 'lyrics/timing_sheet.dart';
+
+/// What to say when lyrics couldn't be saved.
+String _saveFailed(Object error) => error is WriteAccessDenied
+    ? 'OffBeat needs "All files access"'
+    : "Couldn't save the lyrics. The file may be in use.";
 
 /// How bright a line is by its distance from the one being sung, and how
 /// soft. Gentle near it, so the next lines can be read ahead; the last
@@ -110,9 +119,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
     if (picked == null || !mounted) return;
     final change = await replaceLyrics(context, old: old.text, picked: picked);
     if (change == null) return;
-    String failed(Object error) => error is WriteAccessDenied
-        ? 'OffBeat needs "All files access"'
-        : "Couldn't save the lyrics. The file may be in use.";
+    const failed = _saveFailed;
     try {
       final saved = await editor.saveLyrics(
         song,
@@ -292,8 +299,15 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
 
   (LyricsScript, bool, List<String>?)? _view;
 
-  /// Long-press on a line: share it, or fix how its romaji reads.
+  /// Long-press (or right-click) on a line: share it, fix when it starts,
+  /// add a break after it, or fix how its romaji reads. On a break: move
+  /// it or take it away.
   void _lineActions(int index) {
+    final line = _lines[index];
+    final isBreak = line.text.isEmpty;
+    final next = index + 1 < _lines.length ? _lines[index + 1] : null;
+    final path = widget.songPath;
+
     void share() {
       final song = ref.read(currentSongProvider).value;
       if (song == null) return;
@@ -305,41 +319,169 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
       );
     }
 
-    final path = widget.songPath;
-    if (!_foreign || path == null) return share();
+    ListTile action(
+      IconData icon,
+      String title,
+      VoidCallback onTap, {
+      String? subtitle,
+      required BuildContext sheet,
+    }) => ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle),
+      onTap: () {
+        Navigator.of(sheet).pop();
+        onTap();
+      },
+    );
+
     showGlassSheet<void>(
       context: context,
       builder: (sheet) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ListTile(
-            leading: const Icon(Icons.ios_share_rounded),
-            title: const Text('Share as picture'),
-            onTap: () {
-              Navigator.of(sheet).pop();
-              share();
-            },
+          if (!isBreak)
+            action(
+              Icons.ios_share_rounded,
+              'Share as picture',
+              share,
+              sheet: sheet,
+            ),
+          action(
+            Icons.timer_outlined,
+            isBreak ? 'Move break' : 'Fix timing',
+            () => _fixTiming(index),
+            subtitle: isBreak ? null : 'When this line starts',
+            sheet: sheet,
           ),
-          ListTile(
-            leading: const Icon(Icons.spellcheck_rounded),
-            title: const Text('Fix romaji'),
-            subtitle: const Text('When the song reads a word differently'),
-            onTap: () {
-              Navigator.of(sheet).pop();
-              showGlassSheet<void>(
+          if (!isBreak && !(next?.text.isEmpty ?? false))
+            action(
+              Icons.more_horiz_rounded,
+              'Add break after this line',
+              () => _addBreak(index),
+              subtitle: 'Dots while the music plays on its own',
+              sheet: sheet,
+            ),
+          if (isBreak)
+            action(
+              Icons.delete_outline_rounded,
+              'Remove break',
+              () => _saveTimes(
+                removeLrcBreak(widget.lyrics.text, line.time),
+                'Break removed',
+              ),
+              sheet: sheet,
+            ),
+          if (!isBreak && _foreign && path != null)
+            action(
+              Icons.spellcheck_rounded,
+              'Fix romaji',
+              () => showGlassSheet<void>(
                 context: context,
                 builder: (_) => _RomajiFixSheet(
                   songPath: path,
                   line: _texts[index],
                   romaji: _roman?[index],
                 ),
-              );
-            },
-          ),
+              ),
+              subtitle: 'When the song reads a word differently',
+              sheet: sheet,
+            ),
           const SizedBox(height: 8),
         ],
       ),
     );
+  }
+
+  /// Between the lines around [index]: a break can't pass either.
+  (Duration, Duration?) _between(int index) {
+    const step = Duration(milliseconds: 10);
+    final song = ref.read(currentSongProvider).value;
+    return (
+      index > 0 ? _lines[index - 1].time + step : Duration.zero,
+      index + 1 < _lines.length
+          ? _lines[index + 1].time - step
+          : song?.duration,
+    );
+  }
+
+  void _fixTiming(int index) {
+    final line = _lines[index];
+    final isBreak = line.text.isEmpty;
+    final (earliest, latest) = isBreak
+        ? _between(index)
+        : (Duration.zero, null);
+    showGlassSheet<void>(
+      context: context,
+      builder: (_) => _TimingSheet(
+        title: isBreak ? 'Move break' : 'Fix timing',
+        line: line.text,
+        initial: line.time,
+        earliest: earliest,
+        latest: latest,
+        offerAfter: !isBreak && index + 1 < _lines.length,
+        onSave: (time, after) {
+          if (time == line.time) return;
+          _saveTimes(
+            retimeLrc(widget.lyrics.text, line.time, time, after: after),
+            isBreak ? 'Break moved' : 'Timing saved',
+          );
+        },
+      ),
+    );
+  }
+
+  /// A break after line [index]: before the next line starts. Starts at
+  /// where the song is, when that's between them, else halfway.
+  void _addBreak(int index) {
+    const step = Duration(milliseconds: 10);
+    final start = _lines[index].time + step;
+    final end = index + 1 < _lines.length
+        ? _lines[index + 1].time - step
+        : ref.read(currentSongProvider).value?.duration;
+    final now = ref.read(positionProvider).value ?? Duration.zero;
+    final initial = now > start && (end == null || now < end)
+        ? now
+        : end == null
+        ? start + const Duration(seconds: 5)
+        : start + (end - start) ~/ 2;
+    showGlassSheet<void>(
+      context: context,
+      builder: (_) => _TimingSheet(
+        title: 'Add break',
+        line: _lines[index].text,
+        initial: initial,
+        earliest: start,
+        latest: end,
+        onSave: (time, _) =>
+            _saveTimes(addLrcBreak(widget.lyrics.text, time), 'Break added'),
+      ),
+    );
+  }
+
+  /// Saves [text] as the song's lyrics where they are kept, with Undo.
+  Future<void> _saveTimes(String text, String done) async {
+    final song = ref.read(currentSongProvider).value;
+    if (song == null || song.path != widget.songPath) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final editor = ref.read(songEditorProvider);
+    final old = widget.lyrics;
+    try {
+      final saved = await editor.saveLyrics(song, text, lrcPath: old.lrcPath);
+      showToast(
+        messenger,
+        done,
+        actionLabel: 'Undo',
+        onAction: () => editor
+            .saveLyrics(saved, old.text, lrcPath: old.lrcPath)
+            .catchError((Object error) {
+              showToast(messenger, _saveFailed(error));
+              return saved;
+            }),
+      );
+    } catch (error) {
+      showToast(messenger, _saveFailed(error));
+    }
   }
 
   Widget _plain(BuildContext context, LyricsScript script) {
@@ -442,10 +584,9 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
                               : null,
                           onTap: () =>
                               ref.read(audioHandlerProvider).seek(line.time),
-                          // Long-press: share this line and the next as a picture.
-                          onLongPress: line.text.isEmpty
-                              ? null
-                              : () => _lineActions(index),
+                          // Long-press (right-click on the laptop): share,
+                          // fix the timing, add or remove a break.
+                          onLongPress: () => _lineActions(index),
                         ),
                       ),
                     // After the last line, what plays next, instead of

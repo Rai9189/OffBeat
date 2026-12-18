@@ -59,6 +59,7 @@ class _Line extends StatelessWidget {
       borderRadius: BorderRadius.circular(Radii.medium),
       onTap: onTap,
       onLongPress: onLongPress,
+      onSecondaryTap: onLongPress,
       child: TweenAnimationBuilder<double>(
         tween: Tween(end: distance),
         duration: context.motion(const Duration(milliseconds: 450)),

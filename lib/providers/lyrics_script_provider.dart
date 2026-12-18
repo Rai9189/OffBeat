@@ -71,6 +71,16 @@ class RomajiFixes extends Notifier<Map<String, String>> {
     await ref.read(settingsRepositoryProvider).setRomajiFixes(songPath, state);
   }
 
+  /// Takes the fixes for [keys] (words, or whole lines) away, in one save.
+  Future<void> removeAll(Iterable<String> keys) async {
+    final gone = keys.toSet();
+    state = {
+      for (final MapEntry(:key, :value) in state.entries)
+        if (!gone.contains(key)) key: value,
+    };
+    await ref.read(settingsRepositoryProvider).setRomajiFixes(songPath, state);
+  }
+
   /// Adds [fixes] (words, or whole lines with their own romaji), replacing
   /// those already there, in one save.
   Future<void> setAll(Map<String, String> fixes) async {

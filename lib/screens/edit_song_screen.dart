@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -21,6 +22,7 @@ import '../services/audio_permission.dart';
 import '../services/cover_search.dart';
 import '../services/lyrics_loader.dart';
 import '../services/romanizer.dart';
+import '../services/sort_lines.dart';
 import '../services/tag_writer.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/cover_backdrop.dart';
@@ -33,6 +35,7 @@ import '../widgets/lyrics_search_sheet.dart';
 import '../widgets/song_page.dart';
 import 'crop_cover_screen.dart';
 import 'add_translation_screen.dart';
+import 'sort_lines_screen.dart';
 import 'sync_lyrics_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/toast.dart';
@@ -61,12 +64,22 @@ String? yearProblem(String text, {DateTime? now}) {
 /// Edits a song's tags, cover, lyrics and file name. Everything is saved
 /// into the file itself, so other music apps see the same.
 class EditSongScreen extends ConsumerStatefulWidget {
-  const EditSongScreen({super.key, required this.song});
+  const EditSongScreen({
+    super.key,
+    required this.song,
+    this.openLyrics = false,
+  });
 
   final Song song;
 
-  static Route<void> route(Song song) =>
-      MaterialPageRoute(builder: (_) => EditSongScreen(song: song));
+  /// Goes straight on to the Lyrics page once the file is read (Paste my
+  /// own, from a song without lyrics).
+  final bool openLyrics;
+
+  static Route<void> route(Song song, {bool openLyrics = false}) =>
+      MaterialPageRoute(
+        builder: (_) => EditSongScreen(song: song, openLyrics: openLyrics),
+      );
 
   @override
   ConsumerState<EditSongScreen> createState() => _EditSongScreenState();
@@ -186,6 +199,9 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
   /// Save stays off until the file was read, so it can't wipe the tags.
   bool _ready = false;
 
+  /// [EditSongScreen.openLyrics] done: a retried read doesn't open it again.
+  bool _openedLyrics = false;
+
   late final _controllers = [
     _title, _version, _artist, _featuring, _album, _albumArtist, _genre, //
     _year, _track, _disc, _fileName, _lyrics,
@@ -257,6 +273,16 @@ class _EditSongScreenState extends ConsumerState<EditSongScreen> {
     _original = _texts;
     // The Save button sits outside the FutureBuilder, so rebuild for it.
     if (mounted) setState(() => _ready = true);
+    if (widget.openLyrics && !_openedLyrics && mounted) {
+      _openedLyrics = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await _openLyrics();
+        // Back from there goes back to the player, unless lyrics were
+        // typed: then this page stays, with Save.
+        if (mounted && !_changed) Navigator.of(context).pop();
+      });
+    }
     return loaded;
   }
 

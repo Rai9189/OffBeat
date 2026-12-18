@@ -9,13 +9,26 @@ import '../core/theme.dart';
 ///
 /// Flutter's own snack bar vanishes in about 50 ms and can only be swiped
 /// one way. This one drops and fades out on its own just before its time is
-/// up, and can be swiped left, right or down.
+/// up, and can be swiped left, right or down. One with an action (Undo)
+/// stays twice as long, so there is time to reach for it.
 SnackBar toast(
   String message, {
   String? actionLabel,
   VoidCallback? onAction,
-  Duration duration = const Duration(seconds: 4),
-}) => SnackBar(
+  Duration? duration,
+}) => _toast(
+  message,
+  actionLabel,
+  onAction,
+  duration ?? Duration(seconds: actionLabel == null ? 4 : 8),
+);
+
+SnackBar _toast(
+  String message,
+  String? actionLabel,
+  VoidCallback? onAction,
+  Duration duration,
+) => SnackBar(
   duration: duration,
   // The pill is drawn by _Toast; the snack bar itself is only its slot,
   // and still handles the swipe down.

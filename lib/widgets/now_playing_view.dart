@@ -33,7 +33,8 @@ class NowPlayingView extends ConsumerStatefulWidget {
 }
 
 class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
-  /// Show lyrics instead of the cover (only when the song has lyrics).
+  /// Show lyrics instead of the cover; for a song without any, a way to
+  /// find or paste them.
   bool _showLyrics = false;
 
   @override
@@ -62,6 +63,8 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
 
     final lyricsView = loading
         ? const SizedBox.expand(key: ValueKey('lyrics-loading'))
+        : lyrics.isEmpty
+        ? NoLyricsView(key: ValueKey(('no-lyrics', song.path)), song: song)
         : LyricsView(
             // A new view when the song or its lyrics change.
             key: ValueKey((song.path, lyrics.text)),
@@ -107,7 +110,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
     // Cover and lyrics fade into each other.
     final art = AnimatedSwitcher(
       duration: context.motion(const Duration(milliseconds: 250)),
-      child: _showLyrics && (loading || !lyrics.isEmpty) ? lyricsView : cover,
+      child: _showLyrics ? lyricsView : cover,
     );
     final info = Row(
       children: [
@@ -144,26 +147,22 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
       ],
     );
     // Always the same buttons, so the cover keeps its size from song to
-    // song; Lyrics is greyed out when there are none.
+    // song. Lyrics works without any too: it leads to finding them.
     // [roomy]: a window big enough for lyrics in a column of their own,
     // where the button shows or hides that column.
     Widget buttons({required bool roomy}) => Row(
       mainAxisAlignment: MainAxisAlignment.spaceAround,
       children: [
         IconButton(
-          tooltip: lyrics.isEmpty
-              ? 'No lyrics'
-              : roomy
+          tooltip: roomy
               ? (lyricsBeside ? 'Hide lyrics' : 'Show lyrics')
               : _showLyrics
               ? 'Show cover'
               : 'Show lyrics',
-          isSelected: !lyrics.isEmpty && (roomy ? lyricsBeside : _showLyrics),
+          isSelected: roomy ? lyricsBeside : _showLyrics,
           icon: const Icon(Icons.lyrics_outlined),
           selectedIcon: const Icon(Icons.lyrics_rounded),
-          onPressed: lyrics.isEmpty
-              ? null
-              : roomy
+          onPressed: roomy
               ? ref.read(lyricsBesideProvider.notifier).toggle
               : () => setState(() => _showLyrics = !_showLyrics),
         ),
@@ -278,7 +277,7 @@ class _NowPlayingViewState extends ConsumerState<NowPlayingView> {
             sideBySide &&
             constraints.maxWidth >= 900 &&
             constraints.maxHeight >= 480;
-        final beside = roomy && lyricsBeside && (loading || !lyrics.isEmpty);
+        final beside = roomy && lyricsBeside;
         // Lyrics column shown or hidden: one layout fades through to the
         // other instead of jumping.
         return AnimatedSwitcher(

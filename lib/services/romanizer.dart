@@ -1,11 +1,8 @@
 import 'dart:io';
-import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:kana_kit/kana_kit.dart';
 import 'package:pinyin/pinyin.dart';
-
-import '../core/utils/lrc_parser.dart';
 
 final _kana = RegExp(r'[぀-ヿ]');
 final _han = RegExp(r'[㐀-䶿一-鿿]');
@@ -40,16 +37,16 @@ final _romajiWord = RegExp(
   r"[aiueoāīūēō]+|n'?|([kgsztdbpmcf])(?=\1|ch))+$",
 );
 
-/// How many of the words in [lines] read as romaji, 0 to 1; 0 with fewer
-/// than 6 words, too few to tell.
-double _romajiShare(Iterable<String> lines) {
+/// Whether one [line] reads as romaji: at least two words, nearly all of
+/// them romaji syllables ("kimi no koe", not "I heard your voice").
+bool looksLikeRomajiLine(String line) {
+  if (hasForeignScript([line])) return false;
   final words = [
-    for (final line in lines)
-      for (final word in line.toLowerCase().split(RegExp(r"[^a-zāīūēō']+")))
-        if (word.replaceAll("'", '').isNotEmpty) word.replaceAll("'", ''),
+    for (final word in line.toLowerCase().split(RegExp(r"[^a-zāīūēō']+")))
+      if (word.replaceAll("'", '').isNotEmpty) word.replaceAll("'", ''),
   ];
-  if (words.length < 6) return 0;
-  return words.where(_romajiWord.hasMatch).length / words.length;
+  if (words.length < 2) return false;
+  return words.where(_romajiWord.hasMatch).length >= words.length * 0.8;
 }
 
 /// Whether [lines] look like Japanese written in Latin letters (romaji)
@@ -64,61 +61,6 @@ bool looksLikeRomaji(Iterable<String> lines) {
   if (words.length < 20 || hasForeignScript(lines)) return false;
   final romaji = words.where(_romajiWord.hasMatch).length;
   return romaji >= words.length * 0.9;
-}
-
-/// Plain lyrics pasted with romaji lines among them, as many lyrics sites
-/// give them: original then romaji, or original, romaji and translation
-/// (either order for the last two). Gives the lyrics without the romaji
-/// (alternating with the translation, if there is one) and each line's
-/// romaji. Null when [text] isn't laid out that way.
-({String lyrics, Map<String, String> romaji, bool translated})?
-splitPastedRomaji(String text) {
-  if (parseLrc(text).isNotEmpty) return null;
-  final verses = lyricVerses(text);
-  for (final size in [3, 2]) {
-    if (verses.isEmpty ||
-        verses.any((v) => v.length % size != 0) ||
-        verses.fold(0, (n, v) => n + v.length) < size * 2) {
-      continue;
-    }
-    // Column c of every group: the original, then the Latin-letter lines.
-    List<String> column(int c) => [
-      for (final v in verses)
-        for (var i = c; i < v.length; i += size) v[i],
-    ];
-    final original = column(0);
-    // Most, not all: songs often have a line or two in English.
-    final foreign = original.where((l) => hasForeignScript([l])).length;
-    if (foreign < original.length * 0.6) continue;
-    final latin = [for (var c = 1; c < size; c++) column(c)];
-    if (latin.any((col) => col.any((l) => hasForeignScript([l])))) continue;
-    // The romaji column: nearly all its words read as romaji, and more of
-    // them than the translation's.
-    final shares = [for (final col in latin) _romajiShare(col)];
-    final best = shares.indexOf(shares.reduce(max));
-    final romajiAt = shares[best] >= 0.85 ? best : -1;
-    if (romajiAt < 0) continue;
-    final romaji = latin[romajiAt];
-    final translation = size == 3 ? latin[1 - romajiAt] : null;
-    var k = 0;
-    final lyrics = [
-      for (final v in verses)
-        [
-          for (var i = 0; i < v.length ~/ size; i++, k++) ...[
-            original[k],
-            if (translation != null) translation[k],
-          ],
-        ].join('\n'),
-    ].join('\n\n');
-    return (
-      lyrics: lyrics,
-      romaji: {
-        for (var i = 0; i < original.length; i++) original[i]: romaji[i],
-      },
-      translated: translation != null,
-    );
-  }
-  return null;
 }
 
 /// Lyrics in Latin letters: Japanese as romaji, Chinese as pinyin, Korean
