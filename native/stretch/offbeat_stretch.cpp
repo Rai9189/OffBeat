@@ -252,6 +252,83 @@ double SumSquares(const std::vector<std::vector<float>> &buffers, int count) {
 
 // Memory Dart can hand to the functions below (it has no malloc of its own
 // without another package).
+// The singer's usual pitch in Hz, measured in the .wav at [path] (a voice
+// on its own, taken apart from the music), for the formant base: the
+// median over the loud, clearly pitched parts. 0 when it can't tell.
+static double MeasureVoice(const char *path) {
+  WavIn in;
+  if (in.Open(path) != 0) return 0;
+  // Mono at about 11 kHz is plenty for a voice's pitch.
+  const int step = std::max(1, in.sample_rate / 11025);
+  const double rate = double(in.sample_rate) / step;
+  std::vector<float> mono;
+  mono.reserve(size_t(in.frames / step + 1));
+  std::vector<std::vector<float>> block(in.channels,
+                                        std::vector<float>(kChunk));
+  float sum = 0;
+  int summed = 0;
+  for (int64_t done = 0; done < in.frames; done += kChunk) {
+    const int count = int(std::min<int64_t>(kChunk, in.frames - done));
+    in.Next(block, count);
+    for (int i = 0; i < count; ++i) {
+      for (int c = 0; c < in.channels; ++c) sum += block[c][i];
+      if (++summed == step) {
+        mono.push_back(sum / float(step * in.channels));
+        sum = 0;
+        summed = 0;
+      }
+    }
+  }
+
+  const int size = 1024, hop = 512;
+  const int min_lag = int(rate / 400), max_lag = int(rate / 70);
+  if (int(mono.size()) < size + max_lag) return 0;
+  std::vector<std::pair<float, int64_t>> loudness;  // (rms, start)
+  for (int64_t at = 0; at + size + max_lag <= int64_t(mono.size());
+       at += hop) {
+    double e = 0;
+    for (int i = 0; i < size; ++i) e += mono[at + i] * mono[at + i];
+    loudness.push_back({float(std::sqrt(e / size)), at});
+  }
+  // Only the louder half: quiet parts are breaths, echoes and what the
+  // model left of the music.
+  std::vector<float> levels;
+  for (auto &l : loudness) levels.push_back(l.first);
+  std::nth_element(levels.begin(), levels.begin() + levels.size() / 2,
+                   levels.end());
+  const float quiet = levels[levels.size() / 2];
+
+  std::vector<double> pitches;
+  std::vector<double> nsdf(max_lag + 1);
+  for (auto &[level, at] : loudness) {
+    if (level <= quiet || level < 0.003f) continue;
+    const float *x = mono.data() + at;
+    double best = 0;
+    for (int lag = min_lag; lag <= max_lag; ++lag) {
+      double r = 0, m = 0;
+      for (int i = 0; i < size; ++i) {
+        r += double(x[i]) * x[i + lag];
+        m += double(x[i]) * x[i] + double(x[i + lag]) * x[i + lag];
+      }
+      nsdf[lag] = m > 0 ? 2 * r / m : 0;
+      best = std::max(best, nsdf[lag]);
+    }
+    if (best < 0.6) continue;  // No clear pitch: a consonant, or noise.
+    // The first peak close to the best: the pitch, not an octave below.
+    for (int lag = min_lag + 1; lag < max_lag; ++lag) {
+      if (nsdf[lag] >= 0.9 * best && nsdf[lag] >= nsdf[lag - 1] &&
+          nsdf[lag] >= nsdf[lag + 1]) {
+        pitches.push_back(rate / lag);
+        break;
+      }
+    }
+  }
+  if (pitches.size() < 20) return 0;
+  std::nth_element(pitches.begin(), pitches.begin() + pitches.size() / 2,
+                   pitches.end());
+  return std::clamp(pitches[pitches.size() / 2], 70.0, 400.0);
+}
+
 OB_EXPORT void *ob_alloc(int64_t bytes) {
   return std::calloc(size_t(bytes > 0 ? bytes : 1), 1);
 }
@@ -263,7 +340,9 @@ OB_EXPORT void ob_free(void *memory) { std::free(memory); }
 // - [formant_semitones] moves the voice's colour: up sounds thinner,
 //   down heavier;
 // - [keep_voice] non-zero keeps the voice's colour while the notes move,
-//   so a shifted singer still sounds like themselves.
+//   so a shifted singer still sounds like themselves;
+// - [voice_only] non-zero says [from] is the singer alone: their own pitch
+//   is measured and used as the formant base, for a smoother colour.
 // [control] is two int32s shared with the caller: [0] is written with the
 // progress in thousandths, and a non-zero [1] asks it to stop.
 //
@@ -272,7 +351,7 @@ OB_EXPORT void ob_free(void *memory) { std::free(memory); }
 // 16-bit PCM .wav, and -3 when [to] can't be written.
 OB_EXPORT int ob_shift_wav(const char *from, const char *to, double semitones,
                            double formant_semitones, int keep_voice,
-                           int32_t *control) {
+                           int voice_only, int32_t *control) {
   volatile int32_t *progress = control;
   volatile int32_t *stop = control + 1;
 
@@ -289,10 +368,13 @@ OB_EXPORT int ob_shift_wav(const char *from, const char *to, double semitones,
   signalsmith::stretch::SignalsmithStretch<float> stretch;
   stretch.presetDefault(channels, float(in.sample_rate));
   // The same settings as the samples tried by ear (8 kHz tonality limit,
-  // 100 Hz formant base).
+  // 100 Hz formant base), with the singer's own pitch as the base when
+  // they are on their own.
+  double base = voice_only ? MeasureVoice(from) : 0;
+  if (base <= 0) base = 100;
   stretch.setTransposeSemitones(float(semitones), 8000.0f / in.sample_rate);
   stretch.setFormantSemitones(float(formant_semitones), keep_voice != 0);
-  stretch.setFormantBase(100.0f / in.sample_rate);
+  stretch.setFormantBase(float(base / in.sample_rate));
 
   const int seek = stretch.outputSeekLength(1);
   const int interval = stretch.intervalSamples();

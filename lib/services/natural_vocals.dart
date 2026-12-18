@@ -15,6 +15,7 @@ class VocalShift {
     this.semitones = 0,
     this.formant = 0,
     this.keepVoice = true,
+    this.voiceOnly = false,
   });
 
   /// The 16-bit .wav to read.
@@ -31,6 +32,10 @@ class VocalShift {
 
   /// Keeps the voice's colour while the notes move.
   final bool keepVoice;
+
+  /// [from] is the singer alone (taken apart from the music): their own
+  /// pitch is measured and the colour moves around it, more smoothly.
+  final bool voiceOnly;
 
   /// Where the library is, when not beside the app (for tests).
   static String? libraryPath;
@@ -57,7 +62,15 @@ class VocalShift {
           );
     try {
       final result = await _shiftInIsolate(
-        _Job(from, to, semitones, formant, keepVoice, control.address),
+        _Job(
+          from,
+          to,
+          semitones,
+          formant,
+          keepVoice,
+          voiceOnly,
+          control.address,
+        ),
       );
       if (result == 1) {
         await _delete(to);
@@ -114,6 +127,7 @@ class _Job {
     this.semitones,
     this.formant,
     this.keepVoice,
+    this.voiceOnly,
     this.control,
   );
   final String from;
@@ -121,6 +135,7 @@ class _Job {
   final double semitones;
   final double formant;
   final bool keepVoice;
+  final bool voiceOnly;
   final int control;
 }
 
@@ -139,6 +154,7 @@ int _shift(_Job job) {
       job.semitones,
       job.formant,
       job.keepVoice ? 1 : 0,
+      job.voiceOnly ? 1 : 0,
       Pointer<Int32>.fromAddress(job.control),
     );
   } finally {
@@ -168,6 +184,7 @@ class _Native {
               Double,
               Double,
               Int32,
+              Int32,
               Pointer<Int32>,
             ),
             int Function(
@@ -175,6 +192,7 @@ class _Native {
               Pointer<Uint8>,
               double,
               double,
+              int,
               int,
               Pointer<Int32>,
             )
@@ -188,6 +206,7 @@ class _Native {
     double semitones,
     double formant,
     int keepVoice,
+    int voiceOnly,
     Pointer<Int32> control,
   )
   shiftWav;

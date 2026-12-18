@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/services/natural_vocals.dart';
@@ -22,6 +23,45 @@ class _FakeCodec extends AudioCodec {
   Future<void> toM4a(String from, String to) async {
     await File(from).copy(to);
   }
+}
+
+/// A .wav with a 44-byte header and [samples].
+Uint8List _wav(List<int> samples) {
+  final bytes = Uint8List(44 + samples.length * 2);
+  bytes.buffer.asInt16List(44).setAll(0, samples);
+  return bytes;
+}
+
+List<int> _samplesOf(String path) =>
+    File(path).readAsBytesSync().buffer.asInt16List(44);
+
+/// Writes the music as the song with its singer at [music] of each sample.
+class _FakeSeparator implements VocalSeparator {
+  bool isReady = true;
+  bool fail = false;
+  int calls = 0;
+  int doneCalls = 0;
+  final cancelled = <String>[];
+  late Directory dir;
+
+  @override
+  Future<bool> get ready async => isReady;
+
+  @override
+  Future<String> music(String path, void Function(double) progress) async {
+    calls++;
+    if (fail) throw Exception('mono');
+    progress(1);
+    final to = p.join(dir.path, 'music.wav');
+    File(to).writeAsBytesSync(_wav([for (final s in _samplesOf(path)) s ~/ 2]));
+    return to;
+  }
+
+  @override
+  Future<void> cancel(String path) async => cancelled.add(path);
+
+  @override
+  Future<void> done() async => doneCalls++;
 }
 
 void main() {
@@ -177,5 +217,92 @@ void main() {
     expect(File(c).existsSync(), isTrue);
     expect(File(a).existsSync(), isTrue);
     expect(File(b).existsSync(), isFalse);
+  });
+
+  group('only the singer changes colour', () {
+    late _FakeSeparator separator;
+    const samples = [1000, -2000, 3000, -4000, 500, 600];
+    const colour = VocalSettings(semitones: 2, formant: 3);
+
+    NaturalVocalsCache split() => NaturalVocalsCache(
+      cache: cache,
+      work: work,
+      codec: codec,
+      shifter: fakeShift,
+      separator: separator,
+    );
+
+    setUp(() {
+      File(song).writeAsBytesSync(_wav(samples));
+      separator = _FakeSeparator()..dir = dir;
+    });
+
+    test(
+      'the singer gets notes and colour, the music only the notes',
+      () async {
+        final made = (await split().make(song, colour))!;
+        expect(p.basename(made), endsWith('c.m4a'));
+        expect(shifts, hasLength(2));
+        final (singer, music) = (shifts[0], shifts[1]);
+        expect(
+          (
+            singer.semitones,
+            singer.formant,
+            singer.keepVoice,
+            singer.voiceOnly,
+          ),
+          (2, 3, true, true),
+        );
+        expect(
+          (music.semitones, music.formant, music.keepVoice, music.voiceOnly),
+          (2, 0, false, false),
+        );
+        // Put back together, the song is whole again (the fake shift copies).
+        expect(_samplesOf(made), samples);
+        expect(separator.doneCalls, 1);
+        expect(work.listSync(), isEmpty);
+      },
+    );
+
+    test('colour only: the music is not moved at all', () async {
+      final made = (await split().make(
+        song,
+        const VocalSettings(formant: -2),
+      ))!;
+      expect(shifts, hasLength(1));
+      expect(shifts.single.formant, -2);
+      expect(_samplesOf(made), samples);
+    });
+
+    test('notes only: the whole song moves, nothing taken apart', () async {
+      final made = (await split().make(song, up2))!;
+      expect(separator.calls, 0);
+      expect(p.basename(made), isNot(endsWith('c.m4a')));
+    });
+
+    test('no model yet: the whole song moves, as before', () async {
+      separator.isReady = false;
+      final made = (await split().make(song, colour))!;
+      expect(separator.calls, 0);
+      expect(shifts.single.formant, 3);
+      expect(p.basename(made), isNot(endsWith('c.m4a')));
+    });
+
+    test('taking apart fails (a mono song): the whole song moves', () async {
+      separator.fail = true;
+      final made = (await split().make(song, colour))!;
+      expect(shifts.single.formant, 3);
+      expect(p.basename(made), isNot(endsWith('c.m4a')));
+      expect(File(made).existsSync(), isTrue);
+      expect(work.listSync(), isEmpty);
+    });
+  });
+
+  test('samples are taken apart and put together', () {
+    final a = Int16List.fromList([100, -100, 32000, -32000]);
+    subtractSamples(a, Int16List.fromList([50, 50, -1000, 1000]));
+    expect(a, [50, -150, 32767, -32768]);
+    addSamples(a, Int16List.fromList([10, 10]));
+    expect(a, [60, -140, 32767, -32768]);
   });
 }

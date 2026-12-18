@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -81,6 +82,65 @@ Future<void> _delete(String path) async {
   }
 }
 
+/// Takes the singer apart from the music, so the voice's colour can move
+/// while the music keeps its own (karaoke's model, on the laptop).
+abstract interface class VocalSeparator {
+  /// Whether it can be used now (the model is there).
+  Future<bool> get ready;
+
+  /// A 16-bit .wav of the song at [path] without the singer, with the
+  /// same samples as the song decoded. [progress] goes from 0 to 1.
+  Future<String> music(String path, void Function(double progress) progress);
+
+  /// Stops taking [path] apart; its [music] then fails.
+  Future<void> cancel(String path);
+
+  /// Done for now: frees what it holds.
+  Future<void> done();
+}
+
+/// The singer alone: [song] less [music] (16-bit .wav files with a 44-byte
+/// header and the same samples), written to [to]. In an isolate: songs are
+/// tens of megabytes.
+Future<void> _vocalsOnly(String song, String music, String to) =>
+    Isolate.run(() {
+      final songBytes = File(song).readAsBytesSync();
+      subtractSamples(
+        _samples(songBytes),
+        _samples(File(music).readAsBytesSync()),
+      );
+      File(to).writeAsBytesSync(songBytes, flush: true);
+    });
+
+/// [vocals] and [music] played together, written to [to].
+Future<void> _together(String vocals, String music, String to) =>
+    Isolate.run(() {
+      final vocalBytes = File(vocals).readAsBytesSync();
+      addSamples(_samples(vocalBytes), _samples(File(music).readAsBytesSync()));
+      File(to).writeAsBytesSync(vocalBytes, flush: true);
+    });
+
+Int16List _samples(Uint8List wav) =>
+    wav.buffer.asInt16List(wav.offsetInBytes + 44, (wav.length - 44) ~/ 2);
+
+/// Takes [b] from [a], in place.
+@visibleForTesting
+void subtractSamples(Int16List a, Int16List b) {
+  final n = a.length < b.length ? a.length : b.length;
+  for (var i = 0; i < n; i++) {
+    a[i] = (a[i] - b[i]).clamp(-32768, 32767);
+  }
+}
+
+/// Adds [b] to [a], in place.
+@visibleForTesting
+void addSamples(Int16List a, Int16List b) {
+  final n = a.length < b.length ? a.length : b.length;
+  for (var i = 0; i < n; i++) {
+    a[i] = (a[i] + b[i]).clamp(-32768, 32767);
+  }
+}
+
 /// Songs with natural vocals: decoded, shifted (natural_vocals.dart) and
 /// encoded again as .m4a, then kept in [cache] so each song and setting is
 /// made only once, up to [limit] bytes (the songs played longest ago
@@ -91,12 +151,18 @@ class NaturalVocalsCache {
     required this.work,
     this.codec = const AudioCodec(),
     this.shifter = _run,
+    this.separator,
     this.limit = 300 << 20,
   });
 
   final Directory cache;
   final Directory work;
   final AudioCodec codec;
+
+  /// When there is one and the voice's colour moves, only the singer's
+  /// voice changes colour; the notes move in both. Without one (the phone,
+  /// or no model yet) the whole song is moved, as before.
+  final VocalSeparator? separator;
 
   /// Runs a shift; tests put their own.
   final Future<bool> Function(VocalShift shift, void Function(double) progress)
@@ -115,6 +181,9 @@ class NaturalVocalsCache {
   final _work = <String, ({int stops, Future<String?> made})>{};
   final _shifts = <VocalShift>{};
 
+  /// Songs being taken apart by the [separator], to stop them too.
+  final _splitting = <String>{};
+
   /// Goes up with each [stop], so work started before it gives up.
   int _stops = 0;
 
@@ -131,7 +200,13 @@ class NaturalVocalsCache {
     await work.create(recursive: true);
     final stat = await File(path).stat();
     final key = KaraokeFiles.keyFor(path, stat.size, stat.modified);
-    final kept = p.join(cache.path, '$key-${settings.key}.m4a');
+    // Only the singer's colour moves: a file of its own, as the song
+    // sounds different from one with the whole song moved.
+    final split = settings.formant != 0 && (await separator?.ready ?? false);
+    final kept = p.join(
+      cache.path,
+      '$key-${settings.key}${split ? 'c' : ''}.m4a',
+    );
     if (await File(kept).exists()) {
       // Played now: the last to go from the cache.
       await File(kept).setLastModified(DateTime.now()).catchError((_) {});
@@ -143,7 +218,7 @@ class NaturalVocalsCache {
     final made = () async {
       // Stopped work still holds its files: let it clear them first.
       await running?.made.catchError((Object _) => null);
-      return _make(path, kept, settings, progress, stops);
+      return _make(path, kept, settings, progress, stops, split: split);
     }();
     _work[kept] = (stops: stops, made: made);
     made.whenComplete(() {
@@ -157,39 +232,133 @@ class NaturalVocalsCache {
     String kept,
     VocalSettings settings,
     void Function(double)? progress,
-    int stops,
-  ) async {
+    int stops, {
+    required bool split,
+  }) async {
     bool stopped() => _stops != stops;
     if (stopped()) return null;
     // Made meanwhile by work that wasn't stopped.
     if (await File(kept).exists()) return kept;
     final base = p.join(work.path, p.basenameWithoutExtension(kept));
     final decoded = '$base.wav';
+    final vocals = '$base-vocals.wav';
+    final vocalsShifted = '$base-vocals-shifted.wav';
+    final musicShifted = '$base-music-shifted.wav';
     final shifted = '$base-shifted.wav';
     final part = '$kept.part';
+
+    /// Shifts [from] into [to]; false when stopped. [at] and [span] place
+    /// its progress within the whole.
+    Future<bool> shiftFile(
+      String from,
+      String to, {
+      required double semitones,
+      required double formant,
+      required bool keepVoice,
+      bool voiceOnly = false,
+      required double at,
+      required double span,
+    }) async {
+      final shift = VocalShift(
+        from: from,
+        to: to,
+        semitones: semitones,
+        formant: formant,
+        keepVoice: keepVoice,
+        voiceOnly: voiceOnly,
+      );
+      _shifts.add(shift);
+      try {
+        if (stopped()) shift.stop();
+        final done = await shifter(shift, (f) => progress?.call(at + f * span));
+        return done && !stopped();
+      } finally {
+        _shifts.remove(shift);
+      }
+    }
+
     try {
       progress?.call(0);
       await codec.toWav(path, decoded);
       if (stopped()) return null;
-      progress?.call(0.2);
 
-      final shift = VocalShift(
-        from: decoded,
-        to: shifted,
-        semitones: settings.semitones,
-        formant: settings.formant,
-        keepVoice: settings.keepVoice,
-      );
-      _shifts.add(shift);
-      final bool done;
-      try {
-        if (stopped()) shift.stop();
-        done = await shifter(shift, (f) => progress?.call(0.2 + f * 0.7));
-      } finally {
-        _shifts.remove(shift);
+      String? music;
+      if (split) {
+        progress?.call(0.1);
+        _splitting.add(path);
+        try {
+          music = await separator!.music(
+            path,
+            (f) => progress?.call(0.1 + f * 0.4),
+          );
+        } catch (_) {
+          if (stopped()) return null;
+          // A mono song, or the model failed: the whole song moves, as
+          // before. The file is named for that, so it is tried again later.
+          return await _make(
+            path,
+            kept.replaceFirst(RegExp(r'c\.m4a$'), '.m4a'),
+            settings,
+            progress,
+            stops,
+            split: false,
+          );
+        } finally {
+          _splitting.remove(path);
+          await separator!.done();
+        }
+        if (stopped()) return null;
       }
-      if (!done || stopped()) return null;
+
+      if (music == null) {
+        progress?.call(0.2);
+        if (!await shiftFile(
+          decoded,
+          shifted,
+          semitones: settings.semitones,
+          formant: settings.formant,
+          keepVoice: settings.keepVoice,
+          at: 0.2,
+          span: 0.7,
+        )) {
+          return null;
+        }
+      } else {
+        // The singer gets the notes and the colour; the music only the
+        // notes, so it keeps its own sound and stays in tune with them.
+        await _vocalsOnly(decoded, music, vocals);
+        await _delete(decoded);
+        if (!await shiftFile(
+          vocals,
+          vocalsShifted,
+          semitones: settings.semitones,
+          formant: settings.formant,
+          keepVoice: settings.keepVoice,
+          voiceOnly: true,
+          at: 0.5,
+          span: 0.25,
+        )) {
+          return null;
+        }
+        var band = music;
+        if (settings.semitones != 0) {
+          if (!await shiftFile(
+            music,
+            musicShifted,
+            semitones: settings.semitones,
+            formant: 0,
+            keepVoice: false,
+            at: 0.75,
+            span: 0.15,
+          )) {
+            return null;
+          }
+          band = musicShifted;
+        }
+        await _together(vocalsShifted, band, shifted);
+      }
       await _delete(decoded);
+      if (stopped()) return null;
 
       await codec.toM4a(shifted, part);
       if (stopped()) return null;
@@ -198,9 +367,16 @@ class NaturalVocalsCache {
       await _trimCache(keep: kept);
       return kept;
     } finally {
-      await _delete(decoded);
-      await _delete(shifted);
-      await _delete(part);
+      for (final file in [
+        decoded,
+        vocals,
+        vocalsShifted,
+        musicShifted,
+        shifted,
+        part,
+      ]) {
+        await _delete(file);
+      }
     }
   }
 
@@ -209,6 +385,9 @@ class NaturalVocalsCache {
     _stops++;
     for (final shift in _shifts) {
       shift.stop();
+    }
+    for (final path in _splitting) {
+      separator?.cancel(path).ignore();
     }
   }
 

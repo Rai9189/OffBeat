@@ -77,14 +77,23 @@ final karaokeProvider = NotifierProvider<KaraokeNotifier, KaraokeState>(
 /// Karaoke is made with Windows' own decoders and Windows ML.
 final karaokeAvailable = Platform.isWindows;
 
+/// Karaoke's files and model, shared with natural vocals (which takes the
+/// singer apart to move only their voice's colour): one at a time uses
+/// the model, and a song is taken apart only once.
+final karaokeSetupProvider = Provider<Future<(KaraokeFiles, KaraokeModel)>>((
+  ref,
+) async {
+  final support = (await getApplicationSupportDirectory()).path;
+  return (
+    KaraokeFiles(cache: Directory(p.join(support, 'karaoke'))),
+    KaraokeModel(p.join(support, 'models')),
+  );
+});
+
 class KaraokeNotifier extends Notifier<KaraokeState> {
-  late final Future<(KaraokeFiles, KaraokeModel)> _setup = () async {
-    final support = (await getApplicationSupportDirectory()).path;
-    return (
-      KaraokeFiles(cache: Directory(p.join(support, 'karaoke'))),
-      KaraokeModel(p.join(support, 'models')),
-    );
-  }();
+  late final Future<(KaraokeFiles, KaraokeModel)> _setup = ref.read(
+    karaokeSetupProvider,
+  );
 
   /// The current and next song, the ones that get karaoke versions.
   List<Song> _wanted = const [];

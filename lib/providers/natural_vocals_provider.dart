@@ -8,8 +8,10 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/utils/problem_log.dart';
 import '../models/song.dart';
+import '../services/karaoke.dart';
 import '../services/natural_vocals_cache.dart';
 import 'database_provider.dart';
+import 'karaoke_provider.dart';
 import 'player_provider.dart';
 
 @immutable
@@ -76,6 +78,7 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
       work: Directory(
         p.join((await getTemporaryDirectory()).path, 'offbeat_natural_vocals'),
       ),
+      separator: karaokeAvailable ? _KaraokeSeparator(ref) : null,
     );
     await cache.clearWork(); // Left from an earlier run.
     return cache;
@@ -288,5 +291,39 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
     _wanted = const [];
     (await _cache).stop();
     state = state.copyWith(busy: false, progress: () => null);
+  }
+}
+
+/// Natural vocals takes the singer apart with karaoke's model, once it is
+/// downloaded; the music it makes is kept with karaoke's.
+class _KaraokeSeparator implements VocalSeparator {
+  _KaraokeSeparator(this.ref);
+
+  final Ref ref;
+
+  Future<(KaraokeFiles, KaraokeModel)> get _setup =>
+      ref.read(karaokeSetupProvider);
+
+  @override
+  Future<bool> get ready async => (await _setup).$2.ready;
+
+  @override
+  Future<String> music(
+    String path,
+    void Function(double progress) progress,
+  ) async {
+    final (files, model) = await _setup;
+    return files.cleanMusic(path, model: model.path, progress: progress);
+  }
+
+  @override
+  Future<void> cancel(String path) async => (await _setup).$1.cancel(path);
+
+  /// The model holds about 2 GB while loaded: let it go, unless karaoke
+  /// is using it.
+  @override
+  Future<void> done() async {
+    if (ref.mounted && ref.read(karaokeProvider).on) return;
+    await (await _setup).$1.release();
   }
 }

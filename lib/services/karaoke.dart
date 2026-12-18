@@ -222,6 +222,47 @@ class KaraokeFiles {
     return mixed;
   }
 
+  /// The song at [path] without its singer, taken apart twice: what the
+  /// model left of the singer in the music (echoes, backing vocals) goes
+  /// the second time. For natural vocals, where any singer left in the
+  /// music would be heard in their own voice. Kept in [cache] too.
+  /// [progress] goes from 0 to 1 over both.
+  Future<String> cleanMusic(
+    String path, {
+    required String model,
+    void Function(double progress)? progress,
+  }) async {
+    final music = await make(
+      path,
+      0,
+      model: model,
+      progress: progress == null ? null : (f) => progress(f / 2),
+    );
+    final clean = p.join(cache.path, '${await _key(path)}-clean.wav');
+    await _once(clean, () async {
+      if (_progress.isEmpty) _listen();
+      _progress['$clean.part'] = progress == null
+          ? (_) {}
+          : (f) => progress(0.5 + f / 2);
+      _separating = path;
+      try {
+        await _separate.invokeMethod('separate', {
+          'model': model,
+          'from': music,
+          'to': '$clean.part',
+        });
+      } finally {
+        _progress.remove('$clean.part');
+        if (_separating == path) _separating = null;
+      }
+      await File('$clean.part').rename(clean);
+      await _trimCache(keep: clean);
+    });
+    // Played now: the last to go from the cache.
+    await File(clean).setLastModified(DateTime.now()).catchError((_) {});
+    return clean;
+  }
+
   /// Runs [write], which makes [file] (written as "[file].part", then
   /// renamed), unless the file is there or already being made.
   Future<void> _once(String file, Future<void> Function() write) async {
@@ -248,6 +289,12 @@ class KaraokeFiles {
         await file.delete().catchError((_) => file); // Maybe still playing.
       }
     }
+  }
+
+  /// Stops taking [path] apart, if the model is on it now; its [make]
+  /// then fails.
+  Future<void> cancel(String path) async {
+    if (_separating == path) await _separate.invokeMethod('cancel');
   }
 
   /// Frees the model's memory, when no song needs it now; it loads again

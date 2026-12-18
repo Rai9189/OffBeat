@@ -125,6 +125,18 @@ void main() {
     expect(_hz(_left(File(out))), closeTo(440, 440 * 0.03));
   }, skip: skip);
 
+  test('a voice on its own: measured, the notes still stay put', () async {
+    final out = p.join(dir.path, 'voice.wav');
+    final done = await VocalShift(
+      from: tone,
+      to: out,
+      formant: -6,
+      voiceOnly: true,
+    ).run();
+    expect(done, isTrue);
+    expect(_hz(_left(File(out))), closeTo(440, 440 * 0.03));
+  }, skip: skip);
+
   test('takes names in any script', () async {
     final from = p.join(dir.path, '夜に駆ける.wav');
     File(tone).copySync(from);

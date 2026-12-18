@@ -20,6 +20,29 @@ bool Flag(const EncodableMap& args, const char* name) {
   return value && *value;
 }
 
+// A power request, as `powercfg /requests` lists it. On a laptop with
+// Modern Standby, SetThreadExecutionState alone isn't always enough once
+// the screen goes off: "execution required" asks Windows not to freeze the
+// app, so the music goes on.
+HANDLE request = nullptr;
+bool requested[3] = {false, false, false};
+
+void Request(POWER_REQUEST_TYPE type, int slot, bool on) {
+  if (requested[slot] == on) return;
+  if (!request) {
+    REASON_CONTEXT reason{POWER_REQUEST_CONTEXT_VERSION,
+                          POWER_REQUEST_CONTEXT_SIMPLE_STRING};
+    reason.Reason.SimpleReasonString =
+        const_cast<LPWSTR>(L"Playing music");
+    request = PowerCreateRequest(&reason);
+    if (request == INVALID_HANDLE_VALUE) request = nullptr;
+    if (!request) return;
+  }
+  const BOOL done =
+      on ? PowerSetRequest(request, type) : PowerClearRequest(request, type);
+  if (done) requested[slot] = on;
+}
+
 }  // namespace
 
 void RegisterPowerChannel(flutter::BinaryMessenger* messenger) {
@@ -34,10 +57,15 @@ void RegisterPowerChannel(flutter::BinaryMessenger* messenger) {
     const auto* args = std::get_if<EncodableMap>(call.arguments());
     // ES_CONTINUOUS alone lets Windows sleep again. The state belongs to
     // this thread, the window's, which lives as long as the app.
+    const bool system = args && Flag(*args, "system");
+    const bool display = args && Flag(*args, "display");
     EXECUTION_STATE state = ES_CONTINUOUS;
-    if (args && Flag(*args, "system")) state |= ES_SYSTEM_REQUIRED;
-    if (args && Flag(*args, "display")) state |= ES_DISPLAY_REQUIRED;
+    if (system) state |= ES_SYSTEM_REQUIRED;
+    if (display) state |= ES_DISPLAY_REQUIRED;
     SetThreadExecutionState(state);
+    Request(PowerRequestSystemRequired, 0, system);
+    Request(PowerRequestExecutionRequired, 1, system);
+    Request(PowerRequestDisplayRequired, 2, display);
     result->Success();
   });
 }
