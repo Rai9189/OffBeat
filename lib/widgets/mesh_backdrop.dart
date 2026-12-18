@@ -43,9 +43,18 @@ final coverCornersProvider = FutureProvider.family<List<Color>?, String>((
 /// a lava lamp. Still when the phone asks for less motion or "Reduce blur"
 /// is on, so it costs nothing then.
 class MeshBackdrop extends ConsumerStatefulWidget {
-  const MeshBackdrop({super.key, required this.coverPath, this.moving = true});
+  const MeshBackdrop({
+    super.key,
+    required this.coverPath,
+    this.moving = true,
+    this.veil = 0.5,
+  });
 
   final String? coverPath;
+
+  /// How much of the page's own color lies over the cover's, 0 to 1: more
+  /// where there is much text on it.
+  final double veil;
 
   /// False for small cards that sit on a page: they stay still.
   final bool moving;
@@ -97,7 +106,7 @@ class _MeshBackdropState extends ConsumerState<MeshBackdrop>
                   corners: corners,
                   clock: _clock,
                   // Keeps the text readable over bright covers.
-                  veil: surface.withValues(alpha: 0.5),
+                  veil: surface.withValues(alpha: widget.veil),
                 ),
               ),
       ),

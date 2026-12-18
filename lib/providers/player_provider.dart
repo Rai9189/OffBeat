@@ -35,6 +35,16 @@ class PlayingFrom extends Notifier<String?> {
   void set(String? from) => state = from;
 }
 
+/// Plays a part of a song while the queue waits, as behind Replay (see
+/// [OffBeatAudioHandler.playClip]); null where there is no real player.
+final clipPlayerProvider =
+    Provider<
+      ({Future<void> Function(Song song) play, Future<void> Function() stop})?
+    >((ref) {
+      final handler = ref.watch(audioHandlerProvider);
+      return (play: handler.playClip, stop: handler.stopClip);
+    });
+
 final currentSongProvider = NotifierProvider<_CurrentSong, AsyncValue<Song?>>(
   _CurrentSong.new,
 );

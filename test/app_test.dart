@@ -37,6 +37,7 @@ Future<AppDatabase> pumpApp(
         lyricsAheadProvider.overrideWithValue(null),
         // Windows' media controls need the real player too.
         windowsMediaProvider.overrideWithValue(null),
+        clipPlayerProvider.overrideWithValue(null),
       ],
       child: const OffBeatApp(),
     ),

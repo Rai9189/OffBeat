@@ -209,11 +209,17 @@ class SongRepository {
   }
 
   /// When each play from [from] up to [to] happened, for Replay's clock.
-  Stream<List<DateTime>> watchPlayTimesBetween(DateTime from, DateTime to) =>
-      (_db.select(_db.plays)
-            ..where((p) => p.playedAt.isBetweenValues(from, to)))
-          .watch()
-          .map((rows) => [for (final row in rows) row.playedAt]);
+  Stream<List<({String path, DateTime at})>> watchPlayTimesBetween(
+    DateTime from,
+    DateTime to,
+  ) =>
+      (_db.select(
+        _db.plays,
+      )..where((p) => p.playedAt.isBetweenValues(from, to))).watch().map(
+        (rows) => [
+          for (final row in rows) (path: row.songPath, at: row.playedAt),
+        ],
+      );
 
   /// Each song's first play ever, for Replay's "new to you".
   Stream<Map<String, DateTime>> watchFirstPlays() {

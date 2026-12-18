@@ -35,6 +35,20 @@ typedef Replay = ({
 
   /// Songs first ever played in this stretch, most played first.
   List<Song> newSongs,
+
+  /// The day with the most time listened, and that time.
+  (DateTime, Duration)? busiestDay,
+
+  /// The most days in a row with at least one play.
+  int streak,
+
+  /// The song played most times on one day, when that was three or more:
+  /// the song, how many times, and the day.
+  (Song, int, DateTime)? onRepeat,
+
+  /// The top five songs' share of all plays, 0 to 1: high for a listener
+  /// who sticks to favourites, low for one who roams.
+  double topShare,
 });
 
 const _months = [
@@ -50,13 +64,14 @@ const _months = [
       : (DateTime(now.year), DateTime(now.year + 1));
 }
 
-final _timesProvider = StreamProvider.family<List<DateTime>, ReplayPeriod>((
-  ref,
-  period,
-) {
-  final (from, to) = _range(period);
-  return ref.watch(songRepositoryProvider).watchPlayTimesBetween(from, to);
-});
+final _timesProvider =
+    StreamProvider.family<List<({String path, DateTime at})>, ReplayPeriod>((
+      ref,
+      period,
+    ) {
+      final (from, to) = _range(period);
+      return ref.watch(songRepositoryProvider).watchPlayTimesBetween(from, to);
+    });
 
 final _firstPlaysProvider = StreamProvider<Map<String, DateTime>>(
   (ref) => ref.watch(songRepositoryProvider).watchFirstPlays(),
@@ -98,7 +113,7 @@ Replay? buildReplay({
   required String label,
   required List<({String path, int plays})> plays,
   required List<Song> songs,
-  List<DateTime> times = const [],
+  List<({String path, DateTime at})> times = const [],
   Map<String, DateTime> firstPlays = const {},
   DateTime? from,
 }) {
@@ -130,11 +145,41 @@ Replay? buildReplay({
   final byHour = List.filled(24, 0);
   final byWeekday = List.filled(7, 0);
   final days = <DateTime>{};
-  for (final at in times) {
+  final dayTime = <DateTime, Duration>{};
+  final dayPlays = <(DateTime, String), int>{};
+  for (final (:path, :at) in times) {
     byHour[at.hour]++;
     byWeekday[at.weekday - 1]++;
-    days.add(DateTime(at.year, at.month, at.day));
+    final day = DateTime(at.year, at.month, at.day);
+    days.add(day);
+    final song = byPath[path];
+    if (song == null) continue;
+    dayTime.update(
+      day,
+      (t) => t + (song.duration ?? Duration.zero),
+      ifAbsent: () => song.duration ?? Duration.zero,
+    );
+    dayPlays.update((day, path), (n) => n + 1, ifAbsent: () => 1);
   }
+  final busiest = dayTime.entries.isEmpty
+      ? null
+      : dayTime.entries.reduce((a, b) => b.value > a.value ? b : a);
+  final repeat = dayPlays.entries.isEmpty
+      ? null
+      : dayPlays.entries.reduce((a, b) => b.value > a.value ? b : a);
+
+  // Days in a row. Each day is a calendar date, so a DST hour doesn't
+  // break a run.
+  final sorted = days.toList()..sort();
+  var streak = sorted.isEmpty ? 0 : 1;
+  var run = 1;
+  for (var i = 1; i < sorted.length; i++) {
+    final previous = sorted[i - 1];
+    final next = DateTime(previous.year, previous.month, previous.day + 1);
+    run = sorted[i] == next ? run + 1 : 1;
+    if (run > streak) streak = run;
+  }
+  final topFive = top.take(5).fold(0, (sum, entry) => sum + entry.$2);
 
   return (
     label: label,
@@ -157,5 +202,11 @@ Replay? buildReplay({
         if (from != null && !(firstPlays[song.path]?.isBefore(from) ?? true))
           song,
     ],
+    busiestDay: busiest == null ? null : (busiest.key, busiest.value),
+    streak: streak,
+    onRepeat: repeat == null || repeat.value < 3
+        ? null
+        : (byPath[repeat.key.$2]!, repeat.value, repeat.key.$1),
+    topShare: total == 0 ? 0 : topFive / total,
   );
 }

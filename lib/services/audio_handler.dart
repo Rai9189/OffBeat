@@ -687,6 +687,12 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
+    // Play pressed (a media key, the notification) while a clip plays:
+    // the clip makes way rather than both sounding.
+    if (_clip != null) {
+      _resumeAfterClip = false;
+      unawaited(stopClip());
+    }
     // just_audio's play() only completes when playback stops, so don't
     // await it.
     _player.play();
@@ -1106,6 +1112,60 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     await tail.dispose();
   }
 
+  /// A part of a song playing on its own, as behind Replay, while the
+  /// queue waits paused; [stopClip] lets the queue go on if it was playing.
+  AudioPlayer? _clip;
+  bool _resumeAfterClip = false;
+
+  /// Plays [song] from a little before its middle (often near the chorus),
+  /// fading in, on its own player: the queue, its place and its play count
+  /// stay as they were.
+  Future<void> playClip(Song song) async {
+    await stopClip();
+    final clip = _clip = AudioPlayer(handleAudioSessionActivation: false);
+    _resumeAfterClip = _player.playing;
+    if (_player.playing) await pause();
+    try {
+      final length = await clip.setFilePath(song.path) ?? song.duration;
+      if (length != null) await clip.seek(length * 0.4);
+      await clip.setVolume(0);
+      if (_clip != clip) return;
+      clip.play();
+      for (var step = 1; step <= 10; step++) {
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        if (_clip != clip) return;
+        await clip.setVolume(_volume * step / 10);
+      }
+    } catch (_) {
+      // The file went away or won't play: Replay goes on without music.
+      if (_clip == clip) _clip = null;
+      await clip.dispose();
+    }
+  }
+
+  /// Fades the clip out and lets the queue go on if it was playing.
+  Future<void> stopClip() async {
+    final clip = _clip;
+    if (clip == null) return;
+    _clip = null;
+    try {
+      final volume = clip.volume;
+      await _ramp(clip, volume, 0);
+    } catch (_) {}
+    await clip.dispose();
+    if (_resumeAfterClip) {
+      _resumeAfterClip = false;
+      await play();
+    }
+  }
+
+  static Future<void> _ramp(AudioPlayer player, double from, double to) async {
+    for (var step = 1; step <= 5; step++) {
+      await Future<void>.delayed(_swapFadeStep);
+      await player.setVolume(from + (to - from) * step / 5);
+    }
+  }
+
   Future<void> setPlayerRepeatMode(PlayerRepeatMode mode) =>
       _player.setLoopMode(_toLoopMode(mode));
 
@@ -1116,6 +1176,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     await _shuffleChanges.close();
     await _fadeSubscription?.cancel();
     await _endTail();
+    await _clip?.dispose();
     await _fadeChanges.close();
     await _volumeChanges.close();
     await _player.dispose();
