@@ -163,6 +163,100 @@ void main() {
   });
 
   test(
+    'a connection already open loses its turn when the host stops',
+    () async {
+      // Opened before the guessing, holding on to try the code afterwards.
+      final early = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        host.port,
+      );
+      final replies = <int>[];
+      final closed = early.listen(replies.addAll).asFuture<void>();
+      for (var i = 0; i < SyncHost.maxWrongCodes; i++) {
+        await expectLater(
+          syncWith(peer(), '1111', ''),
+          throwsA(isA<SyncException>()),
+        );
+      }
+      await host.stoppedByItself.timeout(const Duration(seconds: 2));
+      early.write('{"code":"0482","data":""}\n');
+      await closed
+          .timeout(const Duration(seconds: 2))
+          .catchError((Object _) {});
+      expect(String.fromCharCodes(replies), isNot(contains('laptop data')));
+      expect(received, isEmpty);
+      early.destroy();
+    },
+  );
+
+  test('only a few connections wait for a code at once', () async {
+    final idle = [
+      for (var i = 0; i < SyncHost.maxWaiting; i++)
+        await Socket.connect(InternetAddress.loopbackIPv4, host.port),
+    ];
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    // One more is turned away until one of them goes.
+    await expectLater(
+      syncWith(peer(), '0482', ''),
+      throwsA(isA<SyncException>()),
+    );
+    idle.first.destroy();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect((await syncWith(peer(), '0482', '')).data, 'laptop data');
+    for (final socket in idle) {
+      socket.destroy();
+    }
+  });
+
+  test('only songs are taken, under plain names', () async {
+    expect(isSyncableName('Sign.m4a'), isTrue);
+    for (final name in [
+      '..',
+      '.',
+      '',
+      '.hidden.mp3',
+      'notes.url',
+      'shortcut.lnk',
+      'desktop.ini',
+      r'..\Sign.mp3',
+      'a/b.mp3',
+    ]) {
+      expect(isSyncableName(name), isFalse, reason: name);
+    }
+
+    final link = File('${phone.path}/notes.url')..writeAsStringSync('x');
+    await expectLater(
+      sendSong(peer(), '0482', link.path),
+      throwsA(isA<SyncException>()),
+    );
+    expect(Directory('${laptop.path}/OffBeat').existsSync(), isFalse);
+  });
+
+  test('a strange new name keeps the song where it was', () async {
+    final offered = (await syncWith(peer(), '0482', '')).library.single;
+    final old = File('${phone.path}/Big In Japan.mp3')
+      ..writeAsBytesSync([1, 2, 3]);
+    // As if a host had sent ".." as the song's name.
+    final saved = await fetchSong(
+      peer(),
+      '0482',
+      (
+        index: offered.index,
+        file: '..',
+        title: offered.title,
+        artist: offered.artist,
+        size: offered.size,
+        modified: offered.modified,
+        audio: offered.audio,
+      ),
+      phone.path,
+      replacing: old.path,
+    );
+    expect(p.normalize(saved), p.normalize(old.path));
+    expect(old.lengthSync(), 300000);
+  });
+
+  test(
     'connecting tries again while the other side isn\'t there yet',
     () async {
       // A free port, with nothing on it for now.

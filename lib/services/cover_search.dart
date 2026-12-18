@@ -47,20 +47,46 @@ String searchQuery(String artist, String title) => '$artist $title'
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
 
+/// The most [downloadBytes] takes unless told otherwise: far more than any
+/// picture or lyrics page, so a wrong address can't fill the memory.
+const defaultMaxDownload = 25 << 20;
+
 /// Downloads [url], or decodes it when it is a `data:` URL (Google Images
-/// shows some pictures that way).
-Future<Uint8List> downloadBytes(String url, {String? userAgent}) async {
-  final uri = Uri.parse(url);
-  if (uri.scheme == 'data') return uri.data!.contentAsBytes();
+/// shows some pictures that way). Only web and data addresses; anything
+/// over [maxBytes] fails.
+Future<Uint8List> downloadBytes(
+  String url, {
+  String? userAgent,
+  int maxBytes = defaultMaxDownload,
+}) async {
+  final uri = Uri.tryParse(url);
+  final scheme = uri?.scheme.toLowerCase();
+  if (uri == null || !const {'http', 'https', 'data'}.contains(scheme)) {
+    throw const FormatException("That isn't a web address.");
+  }
+  if (scheme == 'data') {
+    final data = uri.data;
+    if (data == null) {
+      throw const FormatException("That picture can't be read.");
+    }
+    final bytes = data.contentAsBytes();
+    if (bytes.length > maxBytes) throw const _TooBig();
+    return bytes;
+  }
   try {
-    return await _dartBytes(uri, userAgent);
+    return await _dartBytes(uri, userAgent, maxBytes);
   } catch (error) {
     if (!curlCanHelp(error)) rethrow;
-    return curlBytes(url, userAgent: userAgent);
+    return curlBytes(url, userAgent: userAgent, maxBytes: maxBytes);
   }
 }
 
-Future<Uint8List> _dartBytes(Uri uri, String? userAgent) async {
+/// A download bigger than allowed.
+class _TooBig extends HttpException {
+  const _TooBig() : super('The download is far bigger than expected.');
+}
+
+Future<Uint8List> _dartBytes(Uri uri, String? userAgent, int maxBytes) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   try {
     final request = await client.getUrl(uri);
@@ -69,8 +95,12 @@ Future<Uint8List> _dartBytes(Uri uri, String? userAgent) async {
     if (response.statusCode != HttpStatus.ok) {
       throw HttpException('HTTP ${response.statusCode}', uri: uri);
     }
+    if (response.contentLength > maxBytes) throw const _TooBig();
     final builder = BytesBuilder(copy: false);
-    await response.forEach(builder.add);
+    await for (final chunk in response) {
+      builder.add(chunk);
+      if (builder.length > maxBytes) throw const _TooBig();
+    }
     return builder.takeBytes();
   } finally {
     client.close();

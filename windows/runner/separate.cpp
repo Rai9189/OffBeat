@@ -221,10 +221,12 @@ void ReadWav(const std::wstring& path, std::vector<float>& left,
   if (_wfopen_s(&file, path.c_str(), L"rb") != 0 || !file) {
     throw std::runtime_error("Opening the song failed");
   }
-  fseek(file, 0, SEEK_END);
-  const long size = ftell(file);
-  fseek(file, 44, SEEK_SET);
-  std::vector<int16_t> pcm(size > 44 ? (size - 44) / 2 : 0);
+  // 64-bit: a long song's .wav can pass 2 GB.
+  _fseeki64(file, 0, SEEK_END);
+  const long long size = _ftelli64(file);
+  _fseeki64(file, 44, SEEK_SET);
+  std::vector<int16_t> pcm(size > 44 ? static_cast<size_t>((size - 44) / 2)
+                                     : 0);
   fread(pcm.data(), 2, pcm.size(), file);
   fclose(file);
   const size_t n = pcm.size() / 2;
@@ -267,6 +269,10 @@ void Separate(const std::wstring& model, const std::wstring& from,
       Stft(fft, sides[side].data() + c * kKept, side, tensor);
     }
     const std::vector<float> output = Evaluate(model, tensor);
+    // A model of another shape would be read past its output.
+    if (output.size() < kTensor) {
+      throw std::runtime_error("The voice model gave an unexpected result");
+    }
     for (int side = 0; side < 2; ++side) {
       Istft(fft, output, side, music[side].data() + c * kKept);
     }

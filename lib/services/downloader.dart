@@ -37,6 +37,9 @@ class Downloader {
       'https://github.com/denoland/deno/releases/latest/download/'
       'deno-x86_64-pc-windows-msvc.zip';
 
+  /// yt-dlp and deno are tens of MB; this leaves room for them to grow.
+  static const _maxTool = 400 << 20;
+
   Future<bool> get ready async =>
       await File(ytDlp).exists() && await File(deno).exists();
 
@@ -69,30 +72,46 @@ class Downloader {
       final sums = utf8.decode(
         await downloadBytes('$_ytDlpRelease/SHA2-256SUMS'),
       );
-      final bytes = await downloadBytes('$_ytDlpRelease/yt-dlp.exe');
+      final bytes = await downloadBytes(
+        '$_ytDlpRelease/yt-dlp.exe',
+        maxBytes: _maxTool,
+      );
       _check(bytes, sumFor(sums, 'yt-dlp.exe'), 'yt-dlp');
       step('Saving $ytDlp');
-      await File(ytDlp).writeAsBytes(bytes);
+      // Saved beside it first: a half-written yt-dlp.exe would otherwise
+      // count as there, and never be fetched again.
+      final part = File('$ytDlp.part');
+      await part.writeAsBytes(bytes, flush: true);
+      await part.rename(ytDlp);
       await File(_updated).writeAsString('${DateTime.now()}');
     }
     if (!await File(deno).exists()) {
       status?.call('Getting deno…');
       step('Getting deno from $_denoZip');
       final sum = utf8.decode(await downloadBytes('$_denoZip.sha256sum'));
-      final bytes = await downloadBytes(_denoZip);
+      final bytes = await downloadBytes(_denoZip, maxBytes: _maxTool);
       _check(bytes, sumFor(sum, null), 'deno');
       final zip = p.join(toolsDir, 'deno.zip');
       await File(zip).writeAsBytes(bytes);
+      // Unpacked into a folder of its own, then moved in whole: a broken
+      // unpack must not leave a half deno.exe that counts as there.
+      final unpacked = Directory(p.join(toolsDir, 'deno-unpack'));
+      if (await unpacked.exists()) await unpacked.delete(recursive: true);
+      await unpacked.create();
       // Windows' own tar opens zip files.
       step('Unpacking $zip');
-      final unzip = await Process.run('tar', ['-xf', zip, '-C', toolsDir]);
+      final unzip = await Process.run('tar', ['-xf', zip, '-C', unpacked.path]);
       await File(zip).delete();
-      if (unzip.exitCode != 0 || !await File(deno).exists()) {
+      final unpackedDeno = File(p.join(unpacked.path, 'deno.exe'));
+      final there = await unpackedDeno.exists();
+      if (unzip.exitCode == 0 && there) await unpackedDeno.rename(deno);
+      await unpacked.delete(recursive: true);
+      if (unzip.exitCode != 0 || !there) {
         throw DownloadException(
           "The download tools couldn't be set up.",
           details:
               'Unpacking deno: tar exit ${unzip.exitCode}, '
-              'deno.exe there: ${await File(deno).exists()}\n'
+              'deno.exe there: $there\n'
               '${unzip.stderr}',
         );
       }
@@ -121,7 +140,10 @@ class Downloader {
 
   /// UTF-8 output: otherwise Windows' old code page turns "é" in a title
   /// into a byte that isn't UTF-8, and reading it failed.
+  /// --ignore-config: only these options count, whatever yt-dlp config
+  /// files are on the computer.
   List<String> get _common => [
+    '--ignore-config',
     '--no-warnings',
     '--encoding',
     'utf-8',
@@ -184,6 +206,8 @@ class Downloader {
         'download:%(progress._percent_str)s',
         '-o',
         p.join(temp.path, 'audio.%(ext)s'),
+        // Ends the options: the address can never be read as one.
+        '--',
         url,
       ]);
       started?.call(process);

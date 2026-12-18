@@ -298,7 +298,7 @@ class SyncSession extends Notifier<SyncState> {
         name: Platform.localHostname,
         export: _export,
         receive: (data) async {
-          final result = await ref.read(restorerProvider)(data);
+          final result = await ref.read(restorerProvider)(data, synced: true);
           _say(_synced(result, 'phone'));
         },
         library: () async => [
@@ -406,7 +406,7 @@ class SyncSession extends Notifier<SyncState> {
     state = state.copyWith(busy: true, message: () => null);
     try {
       final reply = await sync.syncWith(peer, code, await _export());
-      final result = await ref.read(restorerProvider)(reply.data);
+      final result = await ref.read(restorerProvider)(reply.data, synced: true);
       _code = code;
       await _compare(reply.library);
       state = state.copyWith(

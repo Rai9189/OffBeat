@@ -69,6 +69,14 @@ Uint8List? flattenMp4(Uint8List bytes) {
           at += 4;
         }
         if (flags & 0x4 != 0) at += 4;
+        // A count larger than the box can hold is a broken file.
+        final perSample = [
+          0x100,
+          0x200,
+          0x400,
+          0x800,
+        ].where((bit) => flags & bit != 0).length;
+        if (at + count * perSample * 4 > trun.end) return null;
         for (var i = 0; i < count; i++) {
           var d = duration, s = size;
           if (flags & 0x100 != 0) {
@@ -81,7 +89,7 @@ Uint8List? flattenMp4(Uint8List bytes) {
           }
           if (flags & 0x400 != 0) at += 4;
           if (flags & 0x800 != 0) at += 4;
-          if (data + s > bytes.length) return null;
+          if (data < 0 || data + s > bytes.length) return null;
           samples.add(Uint8List.sublistView(bytes, data, data + s));
           sizes.add(s);
           durations.add(d);

@@ -61,7 +61,10 @@ EncodableMap Read() {
   if (IsClipboardFormatAvailable(CF_UNICODETEXT)) {
     HANDLE handle = GetClipboardData(CF_UNICODETEXT);
     if (const auto* text = static_cast<const wchar_t*>(GlobalLock(handle))) {
-      found[EncodableValue("text")] = EncodableValue(Utf8(text));
+      // Never read past the clipboard's memory, even without an ending 0.
+      const size_t most = GlobalSize(handle) / sizeof(wchar_t);
+      found[EncodableValue("text")] =
+          EncodableValue(Utf8(std::wstring(text, wcsnlen(text, most))));
       GlobalUnlock(handle);
     }
   }

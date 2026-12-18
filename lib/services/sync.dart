@@ -6,11 +6,13 @@ import 'dart:typed_data';
 
 import '../core/utils/friendly_error.dart';
 import 'audio_fingerprint.dart';
+import 'tag_writer.dart' show isAudioFile;
 
 /// Syncing two OffBeat apps on the same Wi-Fi, without internet.
 ///
 /// The laptop hosts: it answers "who's there?" broadcasts on [syncPort] and
-/// takes one connection at a time on a TCP port of its own. The phone finds
+/// takes connections on a TCP port of its own, only a few at a time until
+/// they have given the right code. The phone finds
 /// it, sends a 4-digit code and its data; the laptop sends its data back.
 /// Both sides then merge what they got. Plain sockets, not HTTP: Android
 /// refuses plain HTTP, and this never leaves the local network.
@@ -102,6 +104,19 @@ class SyncHost {
   /// Too many wrong codes stop the host; someone may be guessing.
   static const maxWrongCodes = 5;
 
+  /// Connections that haven't given the right code yet. A few at most, so
+  /// guesses can't be sent all at once past [maxWrongCodes].
+  static const maxWaiting = 4;
+  var _waiting = 0;
+
+  /// The first message must come within this, so a connection that never
+  /// finishes it can't hold a place for ever.
+  static const firstMessageTime = Duration(minutes: 3);
+
+  /// Open connections, closed with the host.
+  final _open = <Socket>{};
+  var _stopping = false;
+
   /// Starts answering as [name]. [export] gives this side's data to send,
   /// [receive] merges the phone's.
   /// [library] lists the songs the phone may copy; songs it sends land in
@@ -160,17 +175,30 @@ class SyncHost {
   Future<void> get stoppedByItself => _stopped.future;
 
   Future<void> _serve(Socket socket) async {
+    if (_stopping || _waiting >= maxWaiting) {
+      socket.destroy();
+      return;
+    }
+    _open.add(socket);
+    _waiting++;
+    var waiting = true;
     final conn = _Connection(socket);
     try {
-      final request = await conn.readMessage();
+      final request = await conn.readMessage().timeout(firstMessageTime);
+      // Stopped meanwhile, e.g. by too many wrong codes on other connections.
+      if (_stopping) return;
       if (request['code'] != code) {
         conn.write({'error': 'Wrong code'});
         if (++_wrongCodes >= maxWrongCodes) {
+          // The phone hears "Wrong code" before every connection closes.
+          await socket.flush().catchError((Object _) {});
           await stop();
           if (!_stopped.isCompleted) _stopped.complete();
         }
         return;
       }
+      _waiting--;
+      waiting = false;
       _activity?.call();
       switch (request) {
         // The phone copies one of the offered songs.
@@ -212,6 +240,10 @@ class SyncHost {
             conn.write({'error': "This device doesn't take songs"});
             return;
           }
+          if (!isSyncableName(name)) {
+            conn.write({'error': "$name isn't a song OffBeat plays"});
+            return;
+          }
           final saved = await conn.receiveFile(inbox, name, size);
           conn.write(
             saved == null
@@ -242,13 +274,22 @@ class SyncHost {
     } catch (_) {
       // A broken or foreign connection; the phone shows its own error.
     } finally {
+      if (waiting) _waiting--;
+      _open.remove(socket);
       await socket.flush().catchError((Object _) {});
       await socket.close();
     }
   }
 
+  /// Stops answering and closes every open connection, so none can still
+  /// try a code or finish a transfer.
   Future<void> stop() async {
+    _stopping = true;
     _udp.close();
+    for (final socket in _open.toList()) {
+      socket.destroy();
+    }
+    _open.clear();
     await _server.close();
   }
 }
@@ -485,6 +526,18 @@ Future<List<InternetAddress>> _probeAddresses() async {
 
 String _baseName(String path) => path.split(RegExp(r'[\\/]')).last;
 
+/// Whether [name] can be saved as a synced song: a plain file name (no
+/// folder, not hidden, not "." or "..") of a kind OffBeat plays.
+bool isSyncableName(String name) =>
+    name.isNotEmpty &&
+    _baseName(name) == name &&
+    !name.startsWith('.') &&
+    isAudioFile(name);
+
+/// The largest song a sync takes, and the largest message.
+const _maxSongBytes = 4 << 30;
+const _maxMessageBytes = 64 << 20;
+
 Future<int> _modifiedOf(String path) async {
   try {
     return (await File(path).lastModified()).millisecondsSinceEpoch;
@@ -527,17 +580,27 @@ class _Connection {
   }
 
   /// The next message; an error message from the other side is thrown.
+  /// One longer than [_maxMessageBytes] ends the connection.
   Future<Map<String, dynamic>> readMessage() async {
+    // The line so far, kept in pieces: joining every chunk as it came
+    // would copy a long message over and over.
+    final line = BytesBuilder(copy: false);
     while (true) {
       final end = _buffer.indexOf(10);
       if (end >= 0) {
-        final line = utf8.decode(Uint8List.sublistView(_buffer, 0, end));
+        line.add(Uint8List.sublistView(_buffer, 0, end));
         _buffer = Uint8List.sublistView(_buffer, end + 1);
-        final message = jsonDecode(line) as Map<String, dynamic>;
+        final message =
+            jsonDecode(utf8.decode(line.takeBytes())) as Map<String, dynamic>;
         if (message['error'] case final String error) {
           throw SyncException(error);
         }
         return message;
+      }
+      line.add(_buffer);
+      _buffer = Uint8List(0);
+      if (line.length > _maxMessageBytes) {
+        throw const SyncException('The other side sent too much at once.');
       }
       if (!await _more()) throw const SyncException('The connection closed.');
     }
@@ -553,10 +616,11 @@ class _Connection {
     void Function(int done, int total)? progress,
   }) async {
     final safe = _baseName(name);
-    final target = File('$folder${Platform.pathSeparator}$safe');
-    if (safe.isEmpty || safe.startsWith('.') || await target.exists()) {
-      return null;
+    if (!isSyncableName(safe)) {
+      throw SyncException("$safe isn't a song OffBeat plays");
     }
+    final target = File('$folder${Platform.pathSeparator}$safe');
+    if (await target.exists()) return null;
     await Directory(folder).create(recursive: true);
     return receiveOver(target.path, size, progress: progress);
   }
@@ -570,9 +634,12 @@ class _Connection {
     String? name,
     void Function(int done, int total)? progress,
   }) async {
+    if (size < 0 || size > _maxSongBytes) {
+      throw const SyncException("That song's size doesn't look right.");
+    }
     final target = File(path);
     var saveAs = path;
-    if (name != null && _baseName(name) == name && name != _baseName(path)) {
+    if (name != null && isSyncableName(name) && name != _baseName(path)) {
       final renamed =
           '${path.substring(0, path.length - _baseName(path).length)}$name';
       // Only a change of case on Windows is the same file.
@@ -581,7 +648,11 @@ class _Connection {
         saveAs = renamed;
       }
     }
-    final part = File('${target.path}.part');
+    // A name of its own, so no file already there is written over.
+    final part = File(
+      '${target.path}.${Random().nextInt(1 << 32).toRadixString(16)}.part',
+    );
+    await part.create(exclusive: true);
     final sink = part.openWrite();
     var done = 0;
     try {
@@ -596,8 +667,16 @@ class _Connection {
         progress?.call(done, size);
       }
       await sink.close();
-      if (saveAs != path) await target.delete();
-      await part.rename(saveAs);
+      if (saveAs == path || saveAs.toLowerCase() == path.toLowerCase()) {
+        // Same file (or only its case changes): the copy goes over it.
+        if (saveAs != path) await target.delete();
+        await part.rename(saveAs);
+      } else {
+        // A new name: the copy is in place before the old file goes, so
+        // a failure never leaves neither.
+        await part.rename(saveAs);
+        await target.delete();
+      }
       return saveAs;
     } catch (_) {
       await sink.close().catchError((Object _) {});

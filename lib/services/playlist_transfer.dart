@@ -47,6 +47,8 @@ class PlaylistTransfer {
     'lastPositionMs',
     'online',
     SettingsRepository.downloadFolderKey,
+    // Holds the path of a photo in this device's app folder.
+    'backdrop',
   };
   static const _romajiPrefix = 'romajiFixes:';
   static const _soundPrefix = SettingsRepository.songSoundPrefix;
@@ -148,7 +150,13 @@ class PlaylistTransfer {
   /// playlist whose name is already here gets the missing songs added
   /// instead, so importing the same file twice doesn't double anything.
   /// Throws [FormatException] when the file is not an OffBeat export.
-  Future<ImportResult> importJson(String json, List<Song> library) async {
+  /// [settings] false ignores any settings in it, e.g. for a sync, where
+  /// each device keeps its own look and sound whatever the other side sends.
+  Future<ImportResult> importJson(
+    String json,
+    List<Song> library, {
+    bool settings = true,
+  }) async {
     final Object? decoded;
     try {
       decoded = jsonDecode(json);
@@ -187,7 +195,7 @@ class PlaylistTransfer {
       }
     }
 
-    final rest = await _importRest(decoded, find);
+    final rest = await _importRest(decoded, find, settings: settings);
     return (
       playlists: playlistCount,
       songs: songCount,
@@ -209,7 +217,11 @@ class PlaylistTransfer {
       bool settings,
     })
   >
-  _importRest(Map<dynamic, dynamic> decoded, Song? Function(Map) find) {
+  _importRest(
+    Map<dynamic, dynamic> decoded,
+    Song? Function(Map) find, {
+    required bool settings,
+  }) {
     return _db.transaction(() async {
       var missing = 0;
       var favorites = 0;
@@ -271,9 +283,9 @@ class PlaylistTransfer {
         });
       }
 
-      final settings = decoded['settings'];
-      if (settings is Map) {
-        for (final MapEntry(:key, :value) in settings.entries) {
+      final saved = settings ? decoded['settings'] : null;
+      if (saved is Map) {
+        for (final MapEntry(:key, :value) in saved.entries) {
           if (key is! String || value is! String) continue;
           if (_deviceSettings.contains(key) ||
               key.startsWith(_romajiPrefix) ||
@@ -293,7 +305,7 @@ class PlaylistTransfer {
         favorites: favorites,
         plays: plays,
         hidden: hidden,
-        settings: settings is Map && settings.isNotEmpty,
+        settings: saved is Map && saved.isNotEmpty,
       );
     });
   }

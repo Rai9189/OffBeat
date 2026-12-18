@@ -207,6 +207,30 @@ void main() {
     expect(await SettingsRepository(laptopDb).getThemeMode(), 'dark');
   });
 
+  test('synced data never changes settings, whatever it holds', () async {
+    // As if the other side had sent settings anyway.
+    const json =
+        '{"format":"offbeat-playlists","version":2,'
+        '"settings":{"themeMode":"light"}}';
+    final result = await PlaylistTransfer(laptopDb)
+        .importJson(json, const [], settings: false);
+
+    expect(result.settings, isFalse);
+    expect(await SettingsRepository(laptopDb).getThemeMode(), 'dark');
+  });
+
+  test("a backup's background photo stays on its own device", () async {
+    // The photo's path only means something where it was taken.
+    await SettingsRepository(
+      phoneDb,
+    ).setBackdrop('{"kind":"photo","photo":"/data/backdrop/backdrop-1.jpg"}');
+
+    final json = await PlaylistTransfer(phoneDb).exportJson(everything: true);
+    await PlaylistTransfer(laptopDb).importJson(json, const []);
+
+    expect(await SettingsRepository(laptopDb).getBackdrop(), isNull);
+  });
+
   test("a backup's settings don't move the download folder", () async {
     await SettingsRepository(phoneDb).setDownloadFolder(r'D:\Musik');
 

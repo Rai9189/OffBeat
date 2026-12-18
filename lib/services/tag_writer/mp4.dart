@@ -112,7 +112,8 @@ Map<String, String> readMp4Freeform(String path) {
       var size = head.getUint32(0);
       if (size == 1 && header.length == 16) size = head.getUint64(8);
       if (size == 0) size = length - at;
-      if (size < 8) break;
+      // A size past the end of the file is a broken file.
+      if (size < 8 || size > length - at) break;
       if (String.fromCharCodes(header, 4, 8) == 'moov') {
         file.setPositionSync(at);
         final moov = file.readSync(size);
@@ -327,8 +328,12 @@ void _shiftChunkOffsets(Uint8List b, int start, int end, int by) {
       if (const {'trak', 'mdia', 'minf', 'stbl'}.contains(type)) {
         walk(at + 8, at + size);
       } else if (type == 'stco' || type == 'co64') {
-        final count = data.getUint32(at + 12);
         final wide = type == 'co64';
+        // No more entries than the box holds, whatever its count says.
+        final count = min(
+          data.getUint32(at + 12),
+          (size - 16) ~/ (wide ? 8 : 4),
+        );
         for (var i = 0; i < count; i++) {
           final entry = at + 16 + i * (wide ? 8 : 4);
           if (wide) {

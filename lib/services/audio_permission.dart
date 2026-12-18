@@ -58,8 +58,11 @@ Future<void> quitApp() async {
   exit(0);
 }
 
-/// Opens [url] in the browser.
+/// Opens [url] in the browser. Only web addresses: Windows would open a
+/// file or program just as well.
 Future<void> openUrl(String url) async {
+  final scheme = Uri.tryParse(url)?.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') return;
   if (Platform.isAndroid) {
     await _channel.invokeMethod<void>('openUrl', {'url': url});
   } else if (Platform.isWindows) {

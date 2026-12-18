@@ -80,6 +80,17 @@ android {
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
+                // A release APK with the debug key won't install over the
+                // real one; stop instead of making it quietly.
+                val releaseBuild = gradle.startParameter.taskNames.any {
+                    it.contains("Release", ignoreCase = true)
+                }
+                if (releaseBuild) {
+                    throw GradleException(
+                        "android/key.properties is missing, so the release " +
+                            "APK can't be signed with the release key.",
+                    )
+                }
                 signingConfigs.getByName("debug")
             }
         }

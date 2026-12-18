@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +9,7 @@ import 'package:offbeat/core/theme.dart';
 import 'package:offbeat/providers/database_provider.dart';
 import 'package:offbeat/providers/theme_provider.dart';
 import 'package:offbeat/services/storage/database.dart';
+import 'package:offbeat/services/storage/settings_repository.dart';
 
 /// A fresh container on [db], with the saved look read in.
 Future<ProviderContainer> _open(AppDatabase db) async {
@@ -19,6 +23,29 @@ Future<ProviderContainer> _open(AppDatabase db) async {
 }
 
 void main() {
+  test('only OffBeat\'s own background copies are ever deleted', () async {
+    expect(isOwnBackdropPhoto('/data/app/backdrop/backdrop-171.jpg'), isTrue);
+    expect(isOwnBackdropPhoto(r'C:\App\backdrop\backdrop-171.jpg'), isTrue);
+    expect(isOwnBackdropPhoto('/sdcard/Music/song.mp3'), isFalse);
+    expect(isOwnBackdropPhoto('/data/app/backdrop/source.jpg'), isFalse);
+
+    // A photo path from somewhere else, e.g. an old backup.
+    final dir = Directory.systemTemp.createTempSync('offbeat_look');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final other = File('${dir.path}/keep.txt')..writeAsStringSync('mine');
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await SettingsRepository(db)
+        .setBackdrop('{"kind":"photo","photo":${jsonEncode(other.path)}}');
+
+    final look = await _open(db);
+    addTearDown(look.dispose);
+    await look
+        .read(appearanceProvider.notifier)
+        .setBackdrop(Backdrop.photo, photoPath: '${dir.path}/new.jpg');
+    expect(other.existsSync(), isTrue);
+  });
+
   test('the background and its settings are saved and read back', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);

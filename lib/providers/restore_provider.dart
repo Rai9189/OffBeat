@@ -9,15 +9,22 @@ import 'theme_provider.dart';
 /// Merges a backup, playlist file or synced data into this device, and
 /// brings the app up to date with it. A provider, so a sync running in the
 /// background can restore after its page has closed.
-final restorerProvider = Provider<Future<ImportResult> Function(String json)>(
-  (ref) =>
-      (json) => _restore(ref, json),
-);
+/// [synced] true for data from the other device in a sync: its settings,
+/// if any, are ignored, since each device keeps its own.
+final restorerProvider =
+    Provider<Future<ImportResult> Function(String json, {bool synced})>(
+      (ref) =>
+          (json, {synced = false}) => _restore(ref, json, synced: synced),
+    );
 
-Future<ImportResult> _restore(Ref ref, String json) async {
+Future<ImportResult> _restore(
+  Ref ref,
+  String json, {
+  required bool synced,
+}) async {
   final library = await ref.read(songRepositoryProvider).getAll();
   final result = await PlaylistTransfer(ref.read(databaseProvider))
-      .importJson(json, library);
+      .importJson(json, library, settings: !synced);
   // Only songs not hidden yet count as restored.
   final hiddenHere = ref.read(hiddenSongsProvider);
   final newlyHidden = [

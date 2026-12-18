@@ -24,8 +24,10 @@ Future<void> curlToFile(
   String path, {
   String? userAgent,
   void Function(int got)? got,
+  int? maxBytes,
 }) async {
   final process = await Process.start(_curl, [
+    if (maxBytes != null) ...['--max-filesize', '$maxBytes'],
     '--fail',
     '--location',
     '--silent',
@@ -64,11 +66,15 @@ Future<void> curlToFile(
 }
 
 /// [url]'s bytes, with Windows' curl.
-Future<Uint8List> curlBytes(String url, {String? userAgent}) async {
+Future<Uint8List> curlBytes(
+  String url, {
+  String? userAgent,
+  int? maxBytes,
+}) async {
   final dir = await Directory.systemTemp.createTemp('offbeat-curl');
   try {
     final path = p.join(dir.path, 'download');
-    await curlToFile(url, path, userAgent: userAgent);
+    await curlToFile(url, path, userAgent: userAgent, maxBytes: maxBytes);
     return await File(path).readAsBytes();
   } finally {
     await dir.delete(recursive: true);

@@ -177,8 +177,12 @@ class AppearanceNotifier extends Notifier<Appearance> {
       blur: blur,
       photoPath: photoPath == null ? null : () => photoPath,
     );
-    // A replaced photo isn't needed any more.
-    if (photoPath != null && old != null && old != photoPath) {
+    // A replaced photo isn't needed any more. Only OffBeat's own copies in
+    // its backdrop folder are deleted, never a file from elsewhere.
+    if (photoPath != null &&
+        old != null &&
+        old != photoPath &&
+        isOwnBackdropPhoto(old)) {
       try {
         await File(old).delete();
       } on FileSystemException {
@@ -187,6 +191,15 @@ class AppearanceNotifier extends Notifier<Appearance> {
     }
     await _settings.setBackdrop(jsonEncode(state.backdropJson()));
   }
+}
+
+/// Whether [path] is one of the shown copies OffBeat made in its backdrop
+/// folder (backdrop_photo.dart), so it is safe to delete.
+bool isOwnBackdropPhoto(String path) {
+  final parts = path.split(RegExp(r'[\\/]'));
+  return parts.length >= 2 &&
+      parts[parts.length - 2] == 'backdrop' &&
+      RegExp(r'^backdrop-\d+\.jpg$').hasMatch(parts.last);
 }
 
 /// The main color of the playing song's cover, when "Color from cover" is

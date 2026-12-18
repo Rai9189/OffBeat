@@ -48,7 +48,10 @@ class _GoogleImagesScreenState extends State<GoogleImagesScreen> {
     )
     ..setNavigationDelegate(
       NavigationDelegate(
-        onPageFinished: (_) => _controller.runJavaScript(_script),
+        // Only Google's pages get the long-press hook.
+        onPageFinished: (url) {
+          if (isGooglePage(url)) _controller.runJavaScript(_script);
+        },
         onProgress: (progress) => setState(() => _progress = progress),
       ),
     )
@@ -62,11 +65,26 @@ class _GoogleImagesScreenState extends State<GoogleImagesScreen> {
   int _progress = 0;
   bool _downloading = false;
 
+  /// "Use this picture?" is open; another long-press waits for it.
+  bool _asking = false;
+
   Future<void> _onPicked(String url) async {
-    if (_downloading || url.isEmpty) return;
+    if (_downloading || _asking || url.isEmpty) return;
+    // A page the user went on to (a picture's own site) can't send any.
+    if (!isGooglePage(await _controller.currentUrl())) return;
+    if (!mounted) return;
+    _asking = true;
+    try {
+      await _ask(url);
+    } finally {
+      _asking = false;
+    }
+  }
+
+  Future<void> _ask(String url) async {
     // A data: address is Google's own small preview, never the original.
     final ImageProvider image = url.startsWith('data:')
-        ? MemoryImage(Uri.parse(url).data!.contentAsBytes())
+        ? MemoryImage(Uri.tryParse(url)?.data?.contentAsBytes() ?? Uint8List(0))
         : NetworkImage(url);
     final use = await showDialog<bool>(
       context: context,
@@ -145,4 +163,12 @@ class _GoogleImagesScreenState extends State<GoogleImagesScreen> {
       ),
     );
   }
+}
+
+/// Whether [url] is a page on Google (google.com, google.co.id, ...).
+bool isGooglePage(String? url) {
+  final uri = url == null ? null : Uri.tryParse(url);
+  return uri != null &&
+      uri.scheme == 'https' &&
+      RegExp(r'(^|\.)google\.[a-z]{2,3}(\.[a-z]{2})?$').hasMatch(uri.host);
 }
