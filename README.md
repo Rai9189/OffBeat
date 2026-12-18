@@ -9,7 +9,7 @@
 ![Flutter](https://img.shields.io/badge/Flutter-161a19?style=flat-square&logo=flutter&logoColor=47d4a9)
 ![Android](https://img.shields.io/badge/Android-161a19?style=flat-square&logo=android&logoColor=47d4a9)
 ![Windows](https://img.shields.io/badge/Windows-161a19?style=flat-square&logo=windows11&logoColor=47d4a9)
-![Version](https://img.shields.io/badge/version-1.4.0-47d4a9?style=flat-square&labelColor=161a19)
+![Version](https://img.shields.io/badge/version-1.5.0-47d4a9?style=flat-square&labelColor=161a19)
 
 </div>
 
@@ -28,6 +28,7 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
   the lock screen and on headset buttons (Android); pauses for calls and
   when headphones are unplugged
 - Continues where you left off
+- On a laptop, keeps playing when the screen turns itself off
 
 **Library**
 - Scans your music folders (subfolders too); **Rescan** picks up new and
@@ -42,22 +43,35 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
 
 **Lyrics**
 - Synced lyrics from `.lrc` files, the song's tag or LRCLIB
-- Sync lyrics yourself by tapping along, with romaji under each line
-- Romaji for Japanese lyrics, and translations shown under each line
+- A song without lyrics: **Find lyrics** online or **Paste my own**, right
+  from the player
+- Sync lyrics yourself by tapping along, with romaji under each line, and
+  instrumental breaks (the B key on a laptop)
+- Fix one line's timing, or add a break, by holding (right-clicking) a line
+- **Sort lines** for lyrics pasted with romaji and a translation mixed in:
+  each line is guessed as lyrics, romaji, translation or skip, and you can
+  correct it before saving
+- Romaji for Japanese and Korean lyrics, and translations shown under each
+  line; remove only the translation or your own romaji, with Undo
 
 **Sound**
 - Speed and pitch, and an equalizer with presets (Android and Windows),
-  bass boost on Android
+  bass boost on Android. A speed or pitch set without Remember stays for the
+  next songs too
 - Natural vocals: a higher or lower pitch keeps the singer's own voice
   instead of a chipmunk or a slowed-down one, made on the device in a few
-  seconds; the voice colour (thinner or heavier) can be changed too
+  seconds; the voice colour (thinner or heavier) can be changed too. On
+  Windows the voice colour changes only the singer: the music is taken out
+  first and stays as it was
 - **Remember** keeps a song's speed, pitch, voice colour and natural vocals;
   it plays that way from its first moment, every time
 - Karaoke on Windows: an AI model takes the singer out of the song
 
 **More**
-- Replay: your time listened, top songs and artists by month and year,
-  shareable as a picture
+- Replay, your month and year told as cards: time listened, when you
+  listen, top artist, top songs, songs new to you, your busiest day, your
+  longest streak, a song on repeat, and whether you stick to favourites or
+  roam. Your top song plays behind it; every card can be shared as a picture
 - Laptop layout (sidebar, song table, player bar) and keyboard shortcuts
 - Sync the phone and the laptop over Wi-Fi, no internet needed: songs are
   matched by how they sound, and you choose which copy to keep
@@ -87,7 +101,26 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
 
 Download the latest version from
 [Releases](https://github.com/Rai9189/OffBeat/releases): the APK for
-Android, the zip for Windows (unzip it anywhere and run `offbeat.exe`).
+Android, the zip for Windows.
+
+**Windows** (10 version 1809 or later, or 11; 64-bit):
+
+1. Unzip the whole zip into a folder of its own, e.g. `C:\Apps\OffBeat`.
+   Don't run it from inside the zip: `offbeat.exe` needs every file next to
+   it. Nothing else needs installing; the Visual C++ runtime comes along.
+2. Run `offbeat.exe`. Windows may say "Windows protected your PC", as the
+   app isn't signed: choose **More info › Run anyway**. It asks only once.
+3. Optional: right-click `offbeat.exe` › **Show more options › Send to ›
+   Desktop (create shortcut)**, or pin it to Start.
+
+Karaoke and the singer-only voice colour fetch an AI model (about 65 MB) the
+first time, so that needs the internet once. Taking a song apart takes about
+half a minute on a recent laptop and longer on an older one; after that the
+song is kept and plays at once.
+
+To update, close OffBeat and unzip the new version over the old folder. Your
+library, playlists and settings are kept elsewhere (`Documents\offbeat.sqlite`
+and `%APPDATA%\com.rai9189\OffBeat`), so they stay.
 
 **Android, coming from 1.2.1 or earlier:** since 1.3.0 OffBeat is signed
 with a new key, so the new version can't update the old app in place. Open
@@ -155,6 +188,12 @@ flutter build windows --release
 Copy the whole `build/windows/x64/runner/Release/` folder (the `.exe` needs
 the files next to it), e.g. to `C:\Apps\OffBeat`, and create a shortcut to
 `offbeat.exe` on the desktop or in the Start menu.
+
+The build puts the Visual C++ runtime DLLs (`msvcp140*.dll`,
+`vcruntime140*.dll`, `concrt140.dll`) in that folder too
+(`windows/CMakeLists.txt`), so the folder runs on other laptops as it is.
+To share it, zip the folder's contents, leaving out any shortcut you made
+in it.
 
 ## Project layout
 

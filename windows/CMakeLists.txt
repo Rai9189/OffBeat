@@ -99,6 +99,15 @@ install(DIRECTORY "${MECAB_IPADIC_DIR}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
 install(FILES "$<TARGET_FILE:offbeat_stretch>" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
+# The Visual C++ runtime (msvcp140, vcruntime140, ...) beside offbeat.exe, so
+# OffBeat starts on a laptop that never installed the Visual C++
+# Redistributable, instead of failing with "VCRUNTIME140_1.dll was not found".
+# The Universal C runtime is part of Windows 10 and 11 already.
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${INSTALL_BUNDLE_LIB_DIR}")
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT Runtime)
+set(CMAKE_INSTALL_UCRT_LIBRARIES FALSE)
+include(InstallRequiredSystemLibraries)
+
 if(PLUGIN_BUNDLED_LIBRARIES)
   install(FILES "${PLUGIN_BUNDLED_LIBRARIES}"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
