@@ -284,6 +284,7 @@ void main() {
       expect(await settings.getAccent(), isNull);
       expect(await settings.getAccentFromCover(), isFalse);
       expect(await settings.getSpeed(), 1);
+      expect(await settings.getPitch(), 0);
       expect(await settings.getSongSound('/music/a.mp3'), isNull);
       expect(await settings.getFade(), Duration.zero);
     });
@@ -299,6 +300,7 @@ void main() {
       await settings.setAccent(0xFF00E5FF);
       await settings.setAccentFromCover(true);
       await settings.setSpeed(1.25);
+      await settings.setPitch(3);
       await settings.setSongSound('/music/a.mp3', (
         speed: 1.25,
         pitch: -2,
@@ -318,6 +320,7 @@ void main() {
       expect(await settings.getAccent(), 0xFF00E5FF);
       expect(await settings.getAccentFromCover(), isTrue);
       expect(await settings.getSpeed(), 1.25);
+      expect(await settings.getPitch(), 3);
       expect(await settings.getSongSound('/music/a.mp3'), (
         speed: 1.25,
         pitch: -2.0,

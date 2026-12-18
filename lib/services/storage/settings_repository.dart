@@ -40,6 +40,7 @@ class SettingsRepository {
   static const _accent = 'accent';
   static const _accentFromCover = 'accentFromCover';
   static const _speed = 'speed';
+  static const _pitch = 'pitch';
   static const _fadeMs = 'fadeMs';
   static const _volume = 'volume';
   static const _soundEffects = 'soundEffects';
@@ -134,6 +135,12 @@ class SettingsRepository {
       double.tryParse(await _get(_speed) ?? '') ?? 1;
 
   Future<void> setSpeed(double speed) => _set(_speed, '$speed');
+
+  /// Pitch in semitones for songs that keep no sound of their own, 0 = normal.
+  Future<double> getPitch() async =>
+      double.tryParse(await _get(_pitch) ?? '') ?? 0;
+
+  Future<void> setPitch(double semitones) => _set(_pitch, '$semitones');
 
   /// Fade between songs; zero is off.
   Future<Duration> getFade() async =>
