@@ -14,17 +14,10 @@ import '../providers/karaoke_provider.dart';
 import '../providers/natural_vocals_provider.dart';
 import '../providers/layout_provider.dart';
 import '../providers/library_provider.dart';
-import '../providers/play_count_provider.dart';
-import '../providers/playback_memory_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
-import '../providers/power_provider.dart';
-import '../providers/song_sound_provider.dart';
-import '../providers/sound_provider.dart';
 import '../services/audio_permission.dart';
-import '../services/home_widget.dart';
 import '../services/lyrics_loader.dart';
-import '../services/windows_media.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/floating_tabs.dart';
@@ -106,18 +99,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(playbackMemoryProvider);
-    ref.watch(songSoundProvider);
-    // Kept going; only on/off, not its progress, rebuilds this screen.
-    ref.watch(naturalVocalsProvider.select((v) => v.on));
-    ref.watch(playCountProvider);
-    ref.watch(soundEffectsProvider);
-    ref.watch(homeWidgetProvider);
-    ref.watch(windowsMediaProvider);
-    ref.watch(mediaFavoriteProvider);
-    ref.watch(lyricsAheadProvider);
-    ref.watch(hiddenOutOfQueueProvider);
-    ref.watch(keepAwakeProvider);
+    // The background providers run in BackgroundWork (app.dart).
     _listenForMessages();
     // Ctrl+F jumps to the library, which then opens its search field.
     ref.listen(searchRequestProvider, (_, _) => _selectTab(_libraryTab));

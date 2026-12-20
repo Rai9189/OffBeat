@@ -5,6 +5,7 @@ import 'core/theme.dart';
 import 'providers/theme_provider.dart';
 import 'screens/home_screen.dart';
 import 'widgets/app_backdrop.dart';
+import 'widgets/background_work.dart';
 import 'widgets/player_shortcuts.dart';
 
 class OffBeatApp extends ConsumerWidget {
@@ -37,7 +38,7 @@ class OffBeatApp extends ConsumerWidget {
           fit: StackFit.expand,
           children: [
             if (look.backdrop.isPicture) const AppBackdrop(),
-            PlayerShortcuts(child: child!),
+            BackgroundWork(child: PlayerShortcuts(child: child!)),
           ],
         );
         // The app's own "Reduce animations", read everywhere the system's
