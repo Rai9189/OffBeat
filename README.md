@@ -9,7 +9,7 @@
 ![Flutter](https://img.shields.io/badge/Flutter-161a19?style=flat-square&logo=flutter&logoColor=47d4a9)
 ![Android](https://img.shields.io/badge/Android-161a19?style=flat-square&logo=android&logoColor=47d4a9)
 ![Windows](https://img.shields.io/badge/Windows-161a19?style=flat-square&logo=windows11&logoColor=47d4a9)
-![Version](https://img.shields.io/badge/version-1.5.0-47d4a9?style=flat-square&labelColor=161a19)
+![Version](https://img.shields.io/badge/version-1.6.0-47d4a9?style=flat-square&labelColor=161a19)
 
 </div>
 
@@ -38,7 +38,8 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
 - Hide single songs or whole folders; the files stay on the device
 - Edit tags (title, version, artist, featuring, album, genre, year, ...),
   the cover (from a file, an online search or a pasted picture, with
-  cropping) and the file name, written into the file
+  cropping) and the file name, written into the file. On a laptop the song
+  keeps playing while you save
 - Library check: music files that were left out of the library, and why
 
 **Lyrics**
@@ -65,7 +66,9 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
   first and stays as it was
 - **Remember** keeps a song's speed, pitch, voice colour and natural vocals;
   it plays that way from its first moment, every time
-- Karaoke on Windows: an AI model takes the singer out of the song
+- Karaoke on Windows: an AI model takes the singer out of the song. Turning
+  it on or off switches at once, without a pause, and a song keeps its
+  karaoke after you edit its tags, cover or lyrics
 
 **More**
 - Replay, your month and year told as cards: time listened, when you
