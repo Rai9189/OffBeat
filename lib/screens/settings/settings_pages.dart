@@ -311,52 +311,57 @@ class AboutScreen extends ConsumerWidget {
     final muted = context.colors.onSurfaceVariant;
     final songs = ref.watch(songsProvider).value ?? const <Song>[];
 
+    // Small capitals over a card's contents, like a cassette label.
+    Widget caption(String text) => Text(
+      text.toUpperCase(),
+      style: textTheme.labelSmall?.copyWith(color: muted, letterSpacing: 1.4),
+    );
+
     final app = _AboutCard(
       child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Row(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             // On a tile, like the app's icon.
             Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: context.colors.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(Radii.large),
               ),
               child: SvgPicture.asset(
                 'assets/logo/offbeat.svg',
-                width: 44,
-                height: 44,
+                width: 56,
+                height: 56,
               ),
             ),
-            const SizedBox(width: 20),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text.rich(
-                    TextSpan(
-                      text: 'OffBeat  ',
-                      style: textTheme.headlineSmall,
-                      children: [
-                        TextSpan(
-                          text: 'Version $appVersionLabel',
-                          style: textTheme.bodyMedium?.copyWith(color: muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text('Your music, on your own devices.'),
-                ],
+            const SizedBox(height: 14),
+            Text('OffBeat', style: textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: context.colors.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(999),
               ),
+              child: Text(
+                'Version $appVersionLabel',
+                style: textTheme.labelMedium?.copyWith(color: muted),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Your music, on your own devices.',
+              textAlign: TextAlign.center,
+              style: textTheme.bodyMedium?.copyWith(color: muted),
             ),
           ],
         ),
       ),
     );
 
-    // The library in numbers.
+    // The library in numbers, on one card.
     final bytes = songs.fold<int>(0, (sum, song) => sum + (song.size ?? 0));
     final plays = songs.fold<int>(0, (sum, song) => sum + song.playCount);
     final length = songs.fold(
@@ -370,40 +375,68 @@ class AboutScreen extends ConsumerWidget {
           null,
           (first, date) => first == null || date.isBefore(first) ? date : first,
         );
-    Widget stat(String value, String label) => _AboutCard(
+    Widget number(String value, String label) => Expanded(
+      child: Column(
+        children: [
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.headlineSmall?.copyWith(
+              color: context.colors.primary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          Text(label, style: textTheme.bodySmall?.copyWith(color: muted)),
+        ],
+      ),
+    );
+    final library = _AboutCard(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
         child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
+            caption('Your library'),
+            const SizedBox(height: 14),
+            IntrinsicHeight(
+              child: Row(
+                children: [
+                  number('${songs.length}', 'songs'),
+                  const VerticalDivider(width: 1),
+                  number(
+                    length.inHours > 0
+                        ? '${length.inHours} h'
+                        : '${length.inMinutes} min',
+                    'of music',
+                  ),
+                  const VerticalDivider(width: 1),
+                  number(
+                    bytes >= 1 << 30
+                        ? '${(bytes / (1 << 30)).toStringAsFixed(1)} GB'
+                        : '${bytes >> 20} MB',
+                    'on disk',
+                  ),
+                ],
               ),
             ),
-            Text(label, style: textTheme.bodySmall?.copyWith(color: muted)),
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            Center(
+              child: Text(
+                [
+                  '$plays plays',
+                  if (since != null) 'since ${shortDate(since)}',
+                ].join('  ·  '),
+                style: textTheme.bodyMedium?.copyWith(color: muted),
+              ),
+            ),
           ],
         ),
       ),
     );
-    final stats = [
-      stat('${songs.length}', 'songs'),
-      stat(
-        length.inHours > 0 ? '${length.inHours} h' : '${length.inMinutes} min',
-        'of music',
-      ),
-      stat(
-        bytes >= 1 << 30
-            ? '${(bytes / (1 << 30)).toStringAsFixed(1)} GB'
-            : '${bytes >> 20} MB',
-        'on disk',
-      ),
-      stat('$plays', 'plays'),
-      if (since != null) stat(shortDate(since), 'first song added'),
-    ];
 
     // The most played song and artist, once something has been played.
     final played = [...songs.where((song) => song.playCount > 0)]
@@ -417,18 +450,55 @@ class AboutScreen extends ConsumerWidget {
       null,
       (best, e) => best == null || e.value > best.value ? e : best,
     );
-    Widget top(String label, String? cover, String title, int count) =>
-        _AboutCard(
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 6,
-            ),
-            leading: CoverArt(coverPath: cover, title: title, size: 48),
-            title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text('$label · $count plays'),
-          ),
-        );
+    // A big cover on top on a phone; beside the text on a laptop, where a
+    // cover as wide as half the window would be too much.
+    Widget Function(bool wide) top(
+      String label,
+      String? cover,
+      String title,
+      int count,
+    ) => (wide) {
+      final text = [
+        caption(label),
+        const SizedBox(height: 4),
+        Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: textTheme.titleMedium,
+        ),
+        Text(
+          '$count plays',
+          style: textTheme.bodySmall?.copyWith(color: muted),
+        ),
+      ];
+      return _AboutCard(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: wide
+              ? Row(
+                  children: [
+                    CoverArt(coverPath: cover, title: title, size: 96),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: text,
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CoverArt(coverPath: cover, title: title),
+                    const SizedBox(height: 10),
+                    ...text,
+                  ],
+                ),
+        ),
+      );
+    };
     final favorites = [
       if (topArtist != null)
         top(
@@ -509,42 +579,53 @@ class AboutScreen extends ConsumerWidget {
             builder: (context, box) {
               final wide = box.maxWidth >= 640;
               // Side by side on a laptop, one under another on a phone.
-              Widget row(List<Widget> cards) => wide
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final (i, card) in cards.indexed) ...[
-                          if (i > 0) const SizedBox(width: 12),
-                          Expanded(child: card),
-                        ],
+              // [even] makes side-by-side cards equally tall.
+              Widget row(List<Widget> cards, {bool even = false}) {
+                if (!wide) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, card) in cards.indexed) ...[
+                        if (i > 0) const SizedBox(height: 12),
+                        card,
                       ],
-                    )
-                  : Column(
-                      children: [
-                        for (final (i, card) in cards.indexed) ...[
-                          if (i > 0) const SizedBox(height: 12),
-                          card,
-                        ],
-                      ],
-                    );
+                    ],
+                  );
+                }
+                final line = Row(
+                  crossAxisAlignment: even
+                      ? CrossAxisAlignment.stretch
+                      : CrossAxisAlignment.start,
+                  children: [
+                    for (final (i, card) in cards.indexed) ...[
+                      if (i > 0) const SizedBox(width: 12),
+                      Expanded(child: card),
+                    ],
+                  ],
+                );
+                return even ? IntrinsicHeight(child: line) : line;
+              }
+
               return Column(
                 children: [
-                  app,
-                  const SizedBox(height: 12),
-                  wide
-                      ? row(stats)
-                      : GridView.count(
-                          crossAxisCount: 2,
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          mainAxisSpacing: 12,
-                          crossAxisSpacing: 12,
-                          childAspectRatio: 2.4,
-                          children: stats,
-                        ),
+                  row([app, library], even: true),
                   if (favorites.isNotEmpty) ...[
                     const SizedBox(height: 12),
-                    row(favorites),
+                    // Two side by side even on a phone, so the covers
+                    // stay a sensible size.
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final (i, card) in favorites.indexed) ...[
+                          if (i > 0) const SizedBox(width: 12),
+                          Expanded(child: card(wide)),
+                        ],
+                        if (favorites.length == 1) ...[
+                          const SizedBox(width: 12),
+                          const Expanded(child: SizedBox()),
+                        ],
+                      ],
+                    ),
                   ],
                   const SizedBox(height: 12),
                   row([privacy, more]),
