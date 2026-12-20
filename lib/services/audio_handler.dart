@@ -4,9 +4,12 @@ import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:path/path.dart' as p;
 
 import '../models/repeat_mode.dart';
 import '../models/song.dart';
+import '../core/utils/problem_log.dart';
+import 'mpv_tracks.dart';
 import 'sound_effects.dart';
 
 /// One song in the queue; [id] tells apart two entries of the same song.
@@ -407,8 +410,25 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         (sequence[index].tag as Song).path != path) {
       return edit();
     }
+    // Karaoke or natural vocals: the player has another file open, so it
+    // plays on without a break while the song's file is rewritten.
+    final source = sequence[index];
+    if (source is UriAudioSource && source.uri.toFilePath() != path) {
+      return edit();
+    }
     final playing = _player.playing;
     final position = _player.position;
+    // What is heard: the song's file, or karaoke added to it as a track.
+    final heard = _fileAt(index) ?? path;
+    final track = heard == path ? null : heard;
+    final quiet = playing && !_jumping && _tail == null;
+    if (quiet) _jumping = true;
+    // A second player plays on meanwhile; failing that, faded out and in
+    // again, as a cut gave a thud.
+    final bridge = quiet
+        ? await _startBridge(heard, copy: track == null)
+        : null;
+    if (quiet && bridge == null) await _rampVolume(_player.volume, 0);
     await _player.stop();
     var renamed = false;
     try {
@@ -425,11 +445,121 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       // the old entry out moved the player to the next song, which would
       // otherwise start playing (at this song's position).
       if (renamed) await _player.seek(position, index: index);
-      if (playing) {
-        unawaited(_player.play());
-      } else {
-        await _player.load();
+      // The reopened file has lost its added karaoke track.
+      _trackOf = null;
+      _trackFile = null;
+      _trackIds.clear();
+      try {
+        if (bridge != null) {
+          await _endBridge(bridge, index, renamed ? null : track);
+        } else if (playing) {
+          unawaited(_player.play());
+          if (quiet) {
+            await _player.positionStream
+                .firstWhere((at) => at > position)
+                .timeout(const Duration(seconds: 2), onTimeout: () => position);
+            await _rampVolume(
+              0,
+              _volume * fadeVolume(_player.position, _player.duration, _fade),
+            );
+          }
+        } else {
+          await _player.load();
+        }
+      } finally {
+        if (quiet) _jumping = false;
       }
+      // Renamed with karaoke on: the entry plays its karaoke file again.
+      if (renamed && track != null) unawaited(_swapPlayedFiles());
+    }
+  }
+
+  /// Starts a second player on [file] at [_player]'s spot and moves the
+  /// sound over to it, so a save is heard without a break: [copy] plays a
+  /// copy, as the file itself is about to be rewritten. Null when it can't.
+  Future<({AudioPlayer player, String? copy})?> _startBridge(
+    String file, {
+    required bool copy,
+  }) async {
+    final player = AudioPlayer(handleAudioSessionActivation: false);
+    String? copied;
+    try {
+      if (copy) {
+        copied = p.join(
+          Directory.systemTemp.path,
+          'offbeat-${DateTime.now().microsecondsSinceEpoch}'
+          '${p.extension(file)}',
+        );
+        await File(file).copy(copied);
+      }
+      await player.setAudioSource(AudioSource.file(copied ?? file));
+      await player.setSpeed(_player.speed);
+      await player.setPitch(_player.pitch);
+      await player.setVolume(0);
+      await player.seek(_player.position + _handOverLead);
+      player.play();
+      if (!await _lineUp(player, _player, () => _player.playing)) {
+        throw StateError('The bridge player did not start');
+      }
+      await _crossover(_player, player, _player.volume);
+      return (player: player, copy: copied);
+    } catch (_) {
+      await _player.setVolume(_volume);
+      await player.dispose();
+      if (copied != null) await _deleteQuietly(copied);
+      return null;
+    }
+  }
+
+  /// Plays the reopened song on [_player] again from where [bridge] is,
+  /// with [track] added again, and moves the sound back to it.
+  Future<void> _endBridge(
+    ({AudioPlayer player, String? copy}) bridge,
+    int index,
+    String? track,
+  ) async {
+    final other = bridge.player;
+    try {
+      final volume = other.volume;
+      await _player.setVolume(0);
+      await _player.seek(other.position + _handOverLead, index: index);
+      unawaited(_player.play());
+      if (track != null) {
+        await _player.processingStateStream
+            .firstWhere((state) => state == ProcessingState.ready)
+            .timeout(const Duration(seconds: 2));
+        await _switchTrack(_player.sequence[index], _fileAt(index)!, track);
+      }
+      await _lineUp(_player, other, () => other.playing);
+      await _crossover(other, _player, volume);
+    } catch (_) {
+      // Not lined up: the song still plays on, a little off for a moment.
+      await _player.setVolume(_volume);
+    } finally {
+      await other.dispose();
+      if (bridge.copy case final copy?) await _deleteQuietly(copy);
+    }
+  }
+
+  /// Moves the sound from [from] to [to] in a short crossover.
+  Future<void> _crossover(
+    AudioPlayer from,
+    AudioPlayer to,
+    double volume,
+  ) async {
+    for (var step = 1; step <= _crossoverSteps; step++) {
+      final share = step / _crossoverSteps;
+      await to.setVolume(volume * share);
+      await from.setVolume(volume * (1 - share));
+      await Future<void>.delayed(_crossoverStep);
+    }
+  }
+
+  static Future<void> _deleteQuietly(String path) async {
+    try {
+      await File(path).delete();
+    } on FileSystemException {
+      // Already gone, or still held a moment: the temp folder is swept.
     }
   }
 
@@ -544,6 +674,10 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     if (song != null) _played = heard(_played, song.path, songs);
     final changed = song != null && song.path != _soundSong;
     if (changed) {
+      // mpv opened another file: the added tracks went with the old one.
+      _trackOf = null;
+      _trackFile = null;
+      _trackIds.clear();
       _soundSong = song.path;
       _startSound(song.path);
     }
@@ -572,7 +706,18 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     }
     if (current == null ||
         current >= files.length ||
-        files[current] == wanted[current]) {
+        _fileAt(current) == wanted[current]) {
+      return;
+    }
+    // Laptop: the other file joins the playing one as an audio track and
+    // takes over at once, with no stop and reopen.
+    if (Platform.isWindows &&
+        _tail == null &&
+        await _switchTrack(
+          sequence[current],
+          files[current],
+          wanted[current],
+        )) {
       return;
     }
     final position = _player.position;
@@ -669,11 +814,62 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   String _fileFor(Song song) =>
       _playedFiles[song.path] ?? _vocalFiles[song.path] ?? song.path;
 
-  /// The file the queue entry [index] plays now.
+  /// The file the queue entry [index] plays now: on the laptop maybe a file
+  /// added to it as an audio track (see [_switchTrack]).
   String? _fileAt(int? index) {
     final sequence = _player.sequence;
     if (index == null || index >= sequence.length) return null;
+    if (_trackFile case final track?
+        when index == _player.currentIndex && sequence[index] == _trackOf) {
+      return track;
+    }
     return (sequence[index] as UriAudioSource).uri.toFilePath();
+  }
+
+  /// Laptop: the queue entry whose file has other files added as audio
+  /// tracks, the one of them playing (null: its own), and mpv's id of
+  /// each track by file. mpv forgets them when it opens another file.
+  AudioSource? _trackOf;
+  String? _trackFile;
+  final _trackIds = <String, String>{};
+
+  /// Plays [wanted] in place of [own], the file of the current entry
+  /// [source], by switching mpv's audio track: the two are the same song
+  /// at the same length, so it carries on at the same spot. False when the
+  /// queue's mpv player can't be told apart or won't take the file.
+  Future<bool> _switchTrack(
+    AudioSource source,
+    String own,
+    String wanted,
+  ) async {
+    final index = _player.currentIndex;
+    if (index == null) return false;
+    final mpv = queuePlayer(_player.sequence.length, index);
+    if (mpv == null) return false;
+    try {
+      if (_trackOf != source) {
+        _trackOf = source;
+        _trackFile = null;
+        _trackIds
+          ..clear()
+          ..[own] = await mpv.getProperty('aid');
+      }
+      if (_trackIds[wanted] case final id?) {
+        await mpv.setProperty('aid', id);
+      } else {
+        await mpv.command(['audio-add', wanted, 'select']);
+        _trackIds[wanted] = await mpv.getProperty('aid');
+      }
+      _trackFile = wanted == own ? null : wanted;
+      await _applyPitch();
+      return true;
+    } catch (error) {
+      writeLog('Track switch failed: $error');
+      _trackOf = null;
+      _trackFile = null;
+      _trackIds.clear();
+      return false;
+    }
   }
 
   /// Removes every song after the current one.
@@ -1025,17 +1221,15 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         return;
       }
       tail.play();
-      if (!await _lineUp(tail)) {
+      if (!await _lineUp(
+        tail,
+        _player,
+        () => _tail == tail && _player.playing,
+      )) {
         await _endTail(tail);
         return;
       }
-      final volume = _player.volume;
-      for (var step = 1; step <= _crossoverSteps; step++) {
-        final share = step / _crossoverSteps;
-        await tail.setVolume(volume * share);
-        await _player.setVolume(volume * (1 - share));
-        await Future<void>.delayed(_crossoverStep);
-      }
+      await _crossover(_player, tail, _player.volume);
       // The next song starts silent and fades in with its position.
       await _player.seekToNext();
     } catch (_) {
@@ -1066,29 +1260,33 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   static const _crossoverSteps = 8;
   static const _crossoverStep = Duration(milliseconds: 15);
 
-  /// Waits until [tail] plays and is within a few milliseconds of
-  /// [_player], moving it again if it started too far off. False when it
-  /// doesn't start, or the crossfade was called off meanwhile.
-  Future<bool> _lineUp(AudioPlayer tail) async {
+  /// Waits until [follower] plays and is within a few milliseconds of
+  /// [leader], moving it again if it started too far off. False when it
+  /// doesn't start, or [going] says the hand-over was called off meanwhile.
+  Future<bool> _lineUp(
+    AudioPlayer follower,
+    AudioPlayer leader,
+    bool Function() going,
+  ) async {
     for (var attempt = 0; attempt < 3; attempt++) {
       final started = DateTime.now();
-      final from = tail.position;
+      final from = follower.position;
       // Playing, and the position moving on: sound is coming out.
-      while (!(tail.playing &&
-          tail.processingState == ProcessingState.ready &&
-          tail.position > from)) {
-        if (_tail != tail || !_player.playing) return false;
+      while (!(follower.playing &&
+          follower.processingState == ProcessingState.ready &&
+          follower.position > from)) {
+        if (!going()) return false;
         if (DateTime.now().difference(started) > const Duration(seconds: 2)) {
           return false;
         }
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
-      final off = handOverOffset(_player.position, tail.position);
+      final off = handOverOffset(leader.position, follower.position);
       if (off == Duration.zero) return true;
-      await tail.seek(tail.position + off);
+      await follower.seek(follower.position + off);
     }
     // Still a little off: the crossover softens it.
-    return _tail == tail && _player.playing;
+    return going();
   }
 
   /// The equalizer's settings on the second player too, so the sound
