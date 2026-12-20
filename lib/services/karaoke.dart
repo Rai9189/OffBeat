@@ -345,6 +345,32 @@ class KaraokeFiles {
     return keyFor(path, stat.size, stat.modified);
   }
 
+  /// [_key] of the file at [path] as it is now.
+  static Future<String> keyOf(String path) => _key(path);
+
+  /// Gives the files in [dir] made for a song under [from] its new key
+  /// [to], after an edit that rewrote the file but not its sound (tags,
+  /// cover, lyrics, name): they would otherwise be made again, a minute or
+  /// more of the model. A file the player holds open is copied instead.
+  static Future<void> carryOver(Directory dir, String from, String to) async {
+    if (from.isEmpty || from == to || !await dir.exists()) return;
+    await for (final file in dir.list()) {
+      final name = p.basename(file.path);
+      if (file is! File ||
+          !name.startsWith(from) ||
+          name.endsWith('.part') ||
+          !(name.startsWith('$from.') || name.startsWith('$from-'))) {
+        continue;
+      }
+      final moved = p.join(dir.path, to + name.substring(from.length));
+      try {
+        await file.rename(moved);
+      } on FileSystemException {
+        await file.copy(moved).catchError((_) => file);
+      }
+    }
+  }
+
   /// [_key] from the file's details; natural vocals names its files the
   /// same way (natural_vocals_cache.dart).
   static String keyFor(String path, int size, DateTime modified) {

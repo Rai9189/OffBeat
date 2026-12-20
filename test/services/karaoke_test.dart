@@ -158,4 +158,43 @@ void main() {
       expect(await files.cacheSize(), 0);
     });
   });
+
+  group('carryOver', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('carry'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    List<String> names() =>
+        [for (final f in dir.listSync()) f.uri.pathSegments.last]..sort();
+
+    test("renames the song's files to the new key, and no others", () async {
+      for (final name in [
+        'abc.wav',
+        'abc-clean.wav',
+        'abc-p3.m4a',
+        'abc.wav.part',
+        'abcd.wav',
+        'xyz.wav',
+      ]) {
+        File('${dir.path}/$name').writeAsStringSync(name);
+      }
+      await KaraokeFiles.carryOver(dir, 'abc', 'new');
+      expect(names(), [
+        'abc.wav.part',
+        'abcd.wav',
+        'new-clean.wav',
+        'new-p3.m4a',
+        'new.wav',
+        'xyz.wav',
+      ]);
+      expect(File('${dir.path}/new.wav').readAsStringSync(), 'abc.wav');
+    });
+
+    test('does nothing without an old key or a missing folder', () async {
+      File('${dir.path}/abc.wav').writeAsStringSync('x');
+      await KaraokeFiles.carryOver(dir, '', 'new');
+      await KaraokeFiles.carryOver(Directory('${dir.path}/none'), 'abc', 'n');
+      expect(names(), ['abc.wav']);
+    });
+  });
 }

@@ -4,11 +4,13 @@ import 'dart:isolate';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../core/utils/friendly_error.dart';
 import '../models/song.dart';
 import '../services/audio_permission.dart';
 import '../services/cover_search.dart';
+import '../services/karaoke.dart';
 import '../services/library_scanner.dart';
 import '../services/tag_writer.dart';
 import 'database_provider.dart';
@@ -48,6 +50,9 @@ class SongEditor {
     if (!await requestWriteAccess()) throw const WriteAccessDenied();
 
     final oldPath = song.path;
+    // The karaoke and natural vocals files are named after the file as it
+    // was; the sound stays the same, so they go on under the new name.
+    final oldKey = await KaraokeFiles.keyOf(oldPath).catchError((_) => '');
     // M4A saved as ".mp3" by a downloader: its audio goes into a plain .m4a
     // first, which takes tags, and the file is named for what it is.
     // Android (Remux.kt) and Windows (windows/runner/remux.cpp) can.
@@ -121,12 +126,31 @@ class SongEditor {
       },
     );
     await _ref.read(songRepositoryProvider).update(fresh, oldPath: oldPath);
+    await _carryOverSoundFiles(oldKey, fresh.path);
     // Now Playing and the queue show the queued copy, not the library's.
     await _ref.read(audioHandlerProvider).replaceSong(oldPath, fresh);
     _ref
       ..invalidate(lyricsProvider(oldPath))
       ..invalidate(lyricsProvider(newPath));
     return fresh;
+  }
+
+  /// Moves the song's karaoke and natural vocals files from [oldKey] to the
+  /// key of the file at [path] now. Never fails the save over them.
+  static Future<void> _carryOverSoundFiles(String oldKey, String path) async {
+    try {
+      final key = await KaraokeFiles.keyOf(path);
+      final support = (await getApplicationSupportDirectory()).path;
+      final cache = (await getApplicationCacheDirectory()).path;
+      for (final dir in [
+        p.join(support, 'karaoke'),
+        p.join(cache, 'natural_vocals'),
+      ]) {
+        await KaraokeFiles.carryOver(Directory(dir), oldKey, key);
+      }
+    } catch (_) {
+      // They are made again when needed.
+    }
   }
 
   /// Replaces only the lyrics of [song], where they are kept: [lrcPath]
