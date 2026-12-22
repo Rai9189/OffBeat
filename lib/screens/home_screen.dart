@@ -226,8 +226,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     void openPlayer() => Navigator.of(context).push(NowPlayingScreen.route());
     final tab = _tabs[_tab];
 
+    void unfold() => setState(() {
+      _folded = false;
+      _scrolled = 0;
+    });
+
     void search() {
-      setState(() => _folded = false);
+      unfold();
       ref.read(searchRequestProvider.notifier).request();
     }
 
@@ -283,7 +288,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             tooltip: 'Show tabs',
             icon: tab.selectedIcon,
             selected: true,
-            onTap: () => setState(() => _folded = false),
+            onTap: unfold,
           ),
           const SizedBox(width: 8),
           Expanded(child: MiniPlayer(onTap: openPlayer, compact: true)),
@@ -299,20 +304,46 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     return Scaffold(
       extendBody: true,
-      body: NotificationListener<UserScrollNotification>(
+      body: NotificationListener<ScrollNotification>(
         onNotification: (notification) {
           // Only up-and-down lists, not the shelves that scroll sideways.
-          if (notification.metrics.axis == Axis.vertical) {
-            final fold = switch (notification.direction) {
-              ScrollDirection.reverse => true,
-              ScrollDirection.forward => false,
-              ScrollDirection.idle => _folded,
-            };
-            if (fold != _folded) setState(() => _folded = fold);
+          if (notification.metrics.axis != Axis.vertical) return false;
+          if (notification is UserScrollNotification) {
+            if (notification.direction != _scrollDirection) {
+              _scrollDirection = notification.direction;
+              // Each click of a mouse wheel is a scroll of its own; the ones
+              // the same way add up. A finger starts over.
+              if (_scrollDirection == ScrollDirection.idle) {
+                if (!_byWheel) _scrolled = 0;
+              } else if (_scrollDirection != _lastWay) {
+                _lastWay = _scrollDirection;
+                _scrolled = 0;
+              }
+            }
+          } else if (notification is ScrollUpdateNotification &&
+              _scrollDirection != ScrollDirection.idle) {
+            // A finger wobbling up and down doesn't fold and unfold the
+            // bar; a real scroll one way does.
+            _scrolled += (notification.scrollDelta ?? 0).abs();
+            final fold = _scrollDirection == ScrollDirection.reverse;
+            final far = !fold
+                ? _unfoldAfter
+                : _byWheel
+                ? _foldAfterWheel
+                : _foldAfter;
+            if (_scrolled >= far && fold != _folded) {
+              setState(() => _folded = fold);
+            }
           }
           return false;
         },
-        child: tabs,
+        // Hears the wheel before the list scrolls by it.
+        child: Listener(
+          onPointerDown: (_) => _byWheel = false,
+          onPointerPanZoomStart: (_) => _byWheel = false,
+          onPointerSignal: (_) => _byWheel = true,
+          child: tabs,
+        ),
       ),
       bottomNavigationBar: MediaQuery.removePadding(
         context: context,
@@ -328,13 +359,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               // one fades in, rising a little, so folding reads as one
               // motion.
               AnimatedSize(
-                duration: context.motion(const Duration(milliseconds: 320)),
+                // Tabs leave slowly while reading on, come back quickly.
+                duration: context.motion(
+                  Duration(milliseconds: _folded ? 450 : 150),
+                ),
                 curve: Curves.easeOutCubic,
                 alignment: Alignment.bottomCenter,
                 child: AnimatedSwitcher(
-                  duration: context.motion(const Duration(milliseconds: 260)),
+                  // Each bar keeps the times it came with: the tabs come at
+                  // once and fade gently, the slim pill makes way at once.
+                  duration: context.motion(
+                    Duration(milliseconds: _folded ? 250 : 150),
+                  ),
+                  reverseDuration: context.motion(
+                    Duration(milliseconds: _folded ? 100 : 450),
+                  ),
                   switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
+                  switchOutCurve: Curves.easeOut,
                   layoutBuilder: (current, previous) => Stack(
                     alignment: Alignment.bottomCenter,
                     children: [
@@ -381,6 +422,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   /// Whether the phone's tab bar is folded into one slim pill.
   bool _folded = false;
+
+  /// The way the list is being scrolled, and how far, in pixels, since it
+  /// started going that way.
+  ScrollDirection _scrollDirection = ScrollDirection.idle;
+  ScrollDirection _lastWay = ScrollDirection.idle;
+  double _scrolled = 0;
+
+  /// Whether a mouse wheel scrolls, rather than a finger or touchpad.
+  bool _byWheel = false;
+
+  /// How far a list scrolls down before the bottom bar folds, and up
+  /// before it unfolds: back sooner, as scrolling up means looking for it.
+  static const _foldAfter = 48.0;
+
+  /// One click of a wheel already goes some 80 pixels: fold after three.
+  static const _foldAfterWheel = 200.0;
+  static const _unfoldAfter = 16.0;
 
   /// Laptops, wide windows and phones on their side, laid out like desktop
   /// music apps: sidebar on the left, a player bar along the bottom, and
