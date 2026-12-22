@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:just_audio/just_audio.dart';
 import 'package:path/path.dart' as p;
 
@@ -22,7 +23,9 @@ typedef QueueEntry = ({Song song, Object id});
 /// Screens never talk to just_audio directly; they go through
 /// `player_provider.dart`, which uses this class.
 class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
-  OffBeatAudioHandler() {
+  /// [endsEarly] is for tests: Android's way at the end of a song.
+  OffBeatAudioHandler({@visibleForTesting bool? endsEarly})
+    : _endsEarly = endsEarly ?? Platform.isAndroid {
     // Keep the system's view of the player (notification, lock screen) in
     // sync with just_audio.
     _player.playbackEventStream.listen(
@@ -58,6 +61,14 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       // A song that kept its file near its end; the swap is silent now.
       if (_swapLater) _swapPlayedFiles();
     });
+    if (_endsEarly) {
+      _player.playbackEventStream.listen(
+        (_) => _planSongEnd(),
+        onError: (Object _) {},
+      );
+      _player.playingStream.listen((_) => _planSongEnd());
+      _player.speedStream.listen((_) => _planSongEnd());
+    }
     _player.errorStream.listen(_skipFailed);
     _player.processingStateStream.listen((state) {
       if (state == ProcessingState.ready) _errorSkips = 0;
@@ -239,11 +250,140 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   void _startSound(String songPath) {
     final sound = soundFor?.call(songPath);
     if (sound == null) return;
+    if (_endsEarly && _player.playing && !_jumping && _tail == null) {
+      // The player got to the song by itself before [_songEnding] did (a
+      // length that is off): from its start again, in its own sound.
+      final song = currentSong;
+      final late = _newSound(song);
+      if (song != null && late != null) {
+        unawaited(
+          _quietly(
+            () => _goInSound(song, late, () => _player.seek(Duration.zero)),
+          ),
+        );
+        return;
+      }
+    }
     if (_player.speed != sound.speed) _player.setSpeed(sound.speed);
     if (_pitch != sound.pitch) {
       _pitch = sound.pitch;
       _pitchChanges.add(sound.pitch);
     }
+  }
+
+  /// Whether the player moves on by itself a moment before a song ends when
+  /// the next one has another sound (Android), as [_jump] does: set once the
+  /// next song plays, its first moments would have the last one's sound.
+  /// Not on the laptop: mpv is done with a song a second before it is heard
+  /// to end, so moving on then would cut that second off.
+  final bool _endsEarly;
+
+  /// The player's speed and pitch for [song], less the pitch its file
+  /// already has; null without a sound of its own to give.
+  ({double speed, double pitch})? _playerSound(Song? song) {
+    final sound = song == null ? null : soundFor?.call(song.path);
+    if (song == null || sound == null) return null;
+    final baked = _bakedPitch[_fileFor(song)] ?? 0;
+    return (speed: sound.speed, pitch: semitonesToPitch(sound.pitch - baked));
+  }
+
+  /// [_playerSound] when it isn't what the player has now.
+  ({double speed, double pitch})? _newSound(Song? song) {
+    final sound = _playerSound(song);
+    return sound == null ||
+            (sound.speed == _player.speed && sound.pitch == _player.pitch)
+        ? null
+        : sound;
+  }
+
+  /// True while the player goes to a song whose sound is already set: the
+  /// song before is still the current one, and mustn't get its own back.
+  bool _soundSet = false;
+
+  /// Gives the player [song]'s [sound], then lets it [go] there.
+  Future<void> _goInSound(
+    Song song,
+    ({double speed, double pitch}) sound,
+    Future<void> Function() go,
+  ) async {
+    _soundSet = true;
+    try {
+      if (_player.speed != sound.speed) await _player.setSpeed(sound.speed);
+      if (_player.pitch != sound.pitch) await _player.setPitch(sound.pitch);
+      final semitones = soundFor?.call(song.path).pitch;
+      if (semitones != null && semitones != _pitch) {
+        _pitch = semitones;
+        _pitchChanges.add(semitones);
+      }
+      await go();
+    } finally {
+      _soundSet = false;
+    }
+  }
+
+  /// Runs [change] in silence.
+  Future<void> _quietly(Future<void> Function() change) async {
+    _jumping = true;
+    try {
+      await _player.setVolume(0);
+      await change();
+    } finally {
+      _jumping = false;
+      await _player.setVolume(
+        _volume * fadeVolume(_player.position, _player.duration, _fade),
+      );
+    }
+  }
+
+  /// How long before a song's end the player moves on, when the next song
+  /// has another sound.
+  static const _endLead = Duration(milliseconds: 40);
+  Timer? _songEnd;
+
+  /// The time left of the current song at its speed; null when unknown.
+  Duration? get _left {
+    final duration = _player.duration;
+    return duration == null
+        ? null
+        : (duration - _player.position) * (1 / _player.speed);
+  }
+
+  void _planSongEnd() {
+    _songEnd?.cancel();
+    _songEnd = null;
+    final left = _left;
+    if (left == null || !_player.playing) return;
+    final wait = left - _endLead;
+    _songEnd = Timer(wait.isNegative ? Duration.zero : wait, _songEnding);
+  }
+
+  /// Moves on to a next song of another sound a moment before the player
+  /// would, with that sound set.
+  Future<void> _songEnding() async {
+    final left = _left;
+    if (left == null || !_player.playing) return;
+    // Slept through or paused meanwhile: not there yet.
+    if (left > _endLead * 3) return _planSongEnd();
+    if (_jumping ||
+        _tail != null ||
+        _swappingFile ||
+        // The sleep timer stops at this song's end.
+        _onSongEnd != null ||
+        _player.loopMode == LoopMode.one) {
+      return;
+    }
+    final next = _player.nextIndex;
+    if (next == null) return;
+    final song = _songAt(next);
+    final sound = _newSound(song);
+    if (song == null || sound == null) return;
+    await _quietly(
+      () => _goInSound(
+        song,
+        sound,
+        () => _player.seek(Duration.zero, index: next),
+      ),
+    );
   }
 
   /// The song that is loaded right now (playing or paused).
@@ -275,7 +415,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       } else {
         await loadQueue(songs, index);
       }
-    });
+    }, to: songs[index]);
     await play();
   }
 
@@ -283,7 +423,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> playAll(List<Song> songs) async {
     if (songs.isEmpty) return;
     _setShuffleFlag(false);
-    await _jump(() => loadQueue(songs, 0));
+    await _jump(() => loadQueue(songs, 0), to: songs.first);
     await play();
   }
 
@@ -291,7 +431,8 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> shuffleAll(List<Song> songs) async {
     if (songs.isEmpty) return;
     _setShuffleFlag(true);
-    await _jump(() => loadQueue(songs, Random().nextInt(songs.length)));
+    final first = Random().nextInt(songs.length);
+    await _jump(() => loadQueue(songs, first), to: songs[first]);
     await play();
   }
 
@@ -1031,11 +1172,16 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         1,
       );
       if (next != null) {
-        await _jump(() => _player.seek(Duration.zero, index: next));
+        await _jump(
+          () => _player.seek(Duration.zero, index: next),
+          to: _songAt(next),
+        );
       }
       return;
     }
-    if (_player.hasNext) await _jump(_player.seekToNext);
+    if (_player.hasNext) {
+      await _jump(_player.seekToNext, to: _songAt(_player.nextIndex));
+    }
   }
 
   /// Like most music players: after the first 3 seconds, Previous goes back
@@ -1049,16 +1195,22 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     if (restartsOnPrevious(_player.position) || previous == null) {
       await _jump(() => _seekInSong(Duration.zero));
     } else if (repeatOne) {
-      await _jump(() => _player.seek(Duration.zero, index: previous));
+      await _jump(
+        () => _player.seek(Duration.zero, index: previous),
+        to: _songAt(previous),
+      );
     } else {
-      await _jump(_player.seekToPrevious);
+      await _jump(_player.seekToPrevious, to: _songAt(previous));
     }
   }
 
   @override
   Future<void> skipToQueueItem(int index) async {
     if (index < 0 || index >= _player.sequence.length) return;
-    await _jump(() => _player.seek(Duration.zero, index: index));
+    await _jump(
+      () => _player.seek(Duration.zero, index: index),
+      to: _songAt(index),
+    );
   }
 
   @override
@@ -1141,6 +1293,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Sets the player's pitch to what the playing file still lacks.
   Future<void> _applyPitch() {
+    if (_soundSet) return Future.value();
     final baked = _bakedPitch[_fileAt(_player.currentIndex)] ?? 0;
     final pitch = semitonesToPitch(_pitch - baked);
     // Setting it again while a queue loads hangs mpv on Windows.
@@ -1231,7 +1384,13 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       }
       await _crossover(_player, tail, _player.volume);
       // The next song starts silent and fades in with its position.
-      await _player.seekToNext();
+      final next = _songAt(_player.nextIndex);
+      final sound = _newSound(next);
+      if (next != null && sound != null) {
+        await _goInSound(next, sound, _player.seekToNext);
+      } else {
+        await _player.seekToNext();
+      }
     } catch (_) {
       // Can't overlap (e.g. the file went away): the plain fade carries on.
       await _endTail(tail);
@@ -1371,6 +1530,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       setPlayerRepeatMode(_toRepeatMode(_player.loopMode).next);
 
   Future<void> dispose() async {
+    _songEnd?.cancel();
     await _shuffleChanges.close();
     await _fadeSubscription?.cancel();
     await _endTail();
@@ -1382,9 +1542,18 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Runs [jump] (to another song, or back to the start) after a quick
   /// fade out, so the music doesn't cut off. The next song then fades in
-  /// with its position.
-  Future<void> _jump(Future<void> Function() jump) async {
-    if (_fade == Duration.zero || !_player.playing) return jump();
+  /// with its position. [to] is the song it goes to, if another: a sound of
+  /// its own is set first, in a short silence. Set once the song had begun,
+  /// it came up to a second late on the laptop while the app was busy
+  /// showing the song.
+  Future<void> _jump(Future<void> Function() jump, {Song? to}) async {
+    final sound = _newSound(to);
+    if (to != null && sound != null) {
+      final go = jump;
+      jump = () => _goInSound(to, sound, go);
+    }
+    if (!_player.playing) return jump();
+    if (_fade == Duration.zero) return sound == null ? jump() : _quietly(jump);
     _jumping = true;
     try {
       final volume = _player.volume;
@@ -1519,6 +1688,10 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   AudioSource _source(Song song) => AudioSource.file(_fileFor(song), tag: song);
+
+  Song? _songAt(int? index) => index == null || index >= _player.sequence.length
+      ? null
+      : _song(_player.sequence[index]);
 
   Song _song(IndexedAudioSource source) => _edits[source] ?? source.tag as Song;
 
