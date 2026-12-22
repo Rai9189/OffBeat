@@ -10,12 +10,18 @@ typedef KeepAwake = ({bool system, bool display});
 
 /// Music playing keeps the laptop awake, and so does a download; the screen
 /// stays on only while a page that is watched (Now Playing, Sync lyrics) is
-/// open with music playing. Paused, the laptop sleeps as usual.
+/// open with music playing, or [playedLately] (stopped a few minutes ago,
+/// so there is time to pick the next song). Paused, the laptop sleeps as
+/// usual.
 KeepAwake keepAwakeFor({
   required bool playing,
   required bool downloading,
   required bool watching,
-}) => (system: playing || downloading, display: playing && watching);
+  bool playedLately = false,
+}) => (
+  system: playing || downloading,
+  display: (playing || playedLately) && watching,
+);
 
 /// Tells Windows what to stay awake for (windows/runner/power.cpp). Nothing
 /// on Android: a phone keeps playing with its screen off.

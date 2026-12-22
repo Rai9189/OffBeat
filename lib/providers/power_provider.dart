@@ -22,19 +22,51 @@ class WatchedPages extends Notifier<int> {
   void close() => state = state > 0 ? state - 1 : 0;
 }
 
-/// Keeps the laptop awake while music plays or a download runs, and its
-/// screen on while a watched page is open with music playing. Watch it
-/// once (HomeScreen does).
-final keepAwakeProvider = Provider<void>((ref) {
-  if (!Platform.isWindows) return;
-  final playing = ref.watch(
+/// Whether music is playing now.
+final _playingProvider = Provider<bool>(
+  (ref) => ref.watch(
     playerStateProvider.select((state) {
       final player = state.value;
       return player != null &&
           player.playing &&
           player.processingState != ProcessingState.completed;
     }),
-  );
+  ),
+);
+
+/// How long the screen stays on after the music stops on a watched page.
+const screenGrace = Duration(minutes: 5);
+
+/// True while music plays and for [screenGrace] after it stops.
+final _playedLatelyProvider = NotifierProvider<_PlayedLately, bool>(
+  _PlayedLately.new,
+);
+
+class _PlayedLately extends Notifier<bool> {
+  Timer? _timer;
+
+  @override
+  bool build() {
+    ref.onDispose(() => _timer?.cancel());
+    ref.listen(_playingProvider, (_, playing) {
+      _timer?.cancel();
+      if (playing) {
+        state = true;
+      } else if (state) {
+        _timer = Timer(screenGrace, () => state = false);
+      }
+    });
+    return ref.read(_playingProvider);
+  }
+}
+
+/// Keeps the laptop awake while music plays or a download runs, and its
+/// screen on while a watched page is open with music playing (or played
+/// in the last [screenGrace]). Watch it once (BackgroundWork does).
+final keepAwakeProvider = Provider<void>((ref) {
+  if (!Platform.isWindows) return;
+  final playing = ref.watch(_playingProvider);
+  final playedLately = ref.watch(_playedLatelyProvider);
   final downloading = ref.watch(
     downloadProvider.select(
       (downloads) => downloads.jobs.any((job) => !job.done && !job.failed),
@@ -47,6 +79,7 @@ final keepAwakeProvider = Provider<void>((ref) {
         playing: playing,
         downloading: downloading,
         watching: watching,
+        playedLately: playedLately,
       ),
     ),
   );
