@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -160,6 +161,125 @@ void main() {
 
     await closeApp(tester, db);
   });
+
+  testWidgets('a mouse wheel folds the tab bar after three clicks down, and '
+      'one up brings it back', (tester) async {
+    final db = await pumpApp(
+      tester,
+      songs: [
+        for (var i = 0; i < 40; i++)
+          Song(path: '/m/$i.mp3', title: 'Song $i', artist: 'Ann'),
+      ],
+    );
+    await tester.tap(find.byIcon(Icons.library_music_outlined));
+    await tester.pumpAndSettle();
+
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    mouse.hover(tester.getCenter(find.text('Song 0')));
+    // One click at Windows' usual 3 lines, on a screen at 125%.
+    Future<void> click(int way) async {
+      await tester.sendEventToBinding(mouse.scroll(Offset(0, 80.0 * way)));
+      await tester.pumpAndSettle();
+    }
+
+    await click(1);
+    await click(1);
+    expect(find.byType(FloatingTabs), findsOneWidget);
+    await click(1);
+    expect(find.byType(FloatingTabs), findsNothing);
+
+    await click(-1);
+    expect(find.byType(FloatingTabs), findsOneWidget);
+
+    // Back and forth doesn't add up.
+    await click(1);
+    await click(1);
+    await click(-1);
+    await click(1);
+    await click(1);
+    expect(find.byType(FloatingTabs), findsOneWidget);
+    await click(1);
+    expect(find.byType(FloatingTabs), findsNothing);
+
+    // Opened by its button, the clicks before it no longer count.
+    await tester.tap(find.byTooltip('Show tabs'));
+    await tester.pumpAndSettle();
+    await click(1);
+    expect(find.byType(FloatingTabs), findsOneWidget);
+
+    await closeApp(tester, db);
+  });
+
+  testWidgets('laptop: a mouse wheel closes the search after three clicks and '
+      'one back opens it', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = await pumpApp(
+      tester,
+      songs: [
+        for (var i = 0; i < 80; i++)
+          Song(path: '/m/$i.mp3', title: 'Song $i', artist: 'Ann'),
+      ],
+    );
+    await tester.tap(find.byIcon(Icons.library_music_outlined).first);
+    await tester.pumpAndSettle();
+
+    final field = find.byType(TextField);
+    double shown() => tester
+        .getSize(
+          find.ancestor(of: field, matching: find.byType(ClipRect)).first,
+        )
+        .height;
+    final list = tester
+        .state<ScrollableState>(
+          find.ancestor(of: field, matching: find.byType(Scrollable)).first,
+        )
+        .position;
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    mouse.hover(const Offset(700, 400));
+    Future<void> click(int way) async {
+      await tester.sendEventToBinding(mouse.scroll(Offset(0, 80.0 * way)));
+      await tester.pumpAndSettle();
+    }
+
+    final whole = shown();
+    expect(whole, greaterThan(50));
+    await click(1);
+    await click(1);
+    expect(shown(), whole);
+    // The third closes it, over a moment rather than at once.
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 80)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 125));
+    expect(shown(), inExclusiveRange(0, whole));
+    await tester.pumpAndSettle();
+    expect(shown(), 0);
+
+    // One click back opens it whole, and it stays.
+    await click(-1);
+    expect(shown(), whole);
+    await tester.pump(const Duration(seconds: 1));
+    expect(shown(), whole);
+
+    // Opened from the keyboard far down: the list stays where it is, and
+    // the field stays while it is typed in.
+    for (var i = 0; i < 5; i++) {
+      await click(1);
+    }
+    expect(shown(), 0);
+    final offset = list.pixels;
+    tester.widget<TextField>(field).focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    expect(shown(), whole);
+    expect(list.pixels, offset);
+    for (var i = 0; i < 4; i++) {
+      await click(1);
+    }
+    expect(shown(), whole);
+
+    await closeApp(tester, db);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('Replay shows on Home after a play and tells it as cards', (
     tester,

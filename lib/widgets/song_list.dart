@@ -51,6 +51,7 @@ class SongList extends ConsumerStatefulWidget {
     this.listActions = const [],
     this.header,
     this.floatingHeader,
+    this.keepFloatingHeader = false,
     this.footer,
     this.scanning = false,
     this.onRefresh,
@@ -114,6 +115,9 @@ class SongList extends ConsumerStatefulWidget {
   /// slides back in as soon as it is scrolled back a little, wherever the
   /// list is (e.g. the Library's search field). Needs a [title].
   final Widget? floatingHeader;
+
+  /// Keeps [floatingHeader] open on a laptop, e.g. a search with text.
+  final bool keepFloatingHeader;
 
   /// Shown after the last song, e.g. a way to search further.
   final Widget? footer;
@@ -372,6 +376,7 @@ class _SongListState extends ConsumerState<SongList> {
               title: Text(widget.title!),
               actions: widget.appBarActions,
               search: search,
+              keepSearch: widget.keepFloatingHeader,
             )
           else
             SliverAppBar(

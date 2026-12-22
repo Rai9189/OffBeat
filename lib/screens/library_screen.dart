@@ -138,6 +138,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
             SearchSliverAppBar(
               title: const Text('Library'),
               search: _searchField(),
+              keepSearch: query.isNotEmpty,
             ),
             SliverToBoxAdapter(child: header),
             SliverEnter(
@@ -189,6 +190,7 @@ class LibraryScreenState extends ConsumerState<LibraryScreen> {
                     : sort.copyWith(by: by, reversed: false),
               ),
           floatingHeader: _searchField(),
+          keepFloatingHeader: query.isNotEmpty,
           header: header,
           enter: true,
         ),

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -387,32 +388,128 @@ class GlassBarFade extends ConsumerWidget {
 }
 
 /// A glass top bar that stays, with [search] under its title: the search
-/// scrolls away with the list and slides back in as soon as the list is
-/// scrolled back a little, so it is in reach from anywhere in a long list.
-class SearchSliverAppBar extends StatelessWidget {
+/// leaves as the list scrolls on and comes back as soon as it is scrolled
+/// back a little, so it is in reach from anywhere in a long list.
+///
+/// On a phone it follows the finger. A mouse wheel jumps further per click
+/// than the field is high, so on a laptop it closes and opens by itself
+/// instead: after about three clicks on, and one click back.
+class SearchSliverAppBar extends StatefulWidget {
   const SearchSliverAppBar({
     super.key,
     required this.title,
     required this.search,
+    this.keepSearch = false,
     this.actions,
   });
 
   final Widget title;
   final Widget search;
+
+  /// Keeps the search open on a laptop, e.g. while it has text. It also
+  /// stays while it is being typed in.
+  final bool keepSearch;
   final List<Widget>? actions;
 
   @override
+  State<SearchSliverAppBar> createState() => _SearchSliverAppBarState();
+}
+
+class _SearchSliverAppBarState extends State<SearchSliverAppBar>
+    with SingleTickerProviderStateMixin {
+  /// How far the list scrolls on before the search closes, and back before
+  /// it opens. One click of a wheel goes some 80 pixels.
+  static const _closeAfter = 200.0;
+  static const _openAfter = 16.0;
+
+  /// How open the search is over a scrolled list (laptop).
+  late final _open = AnimationController(vsync: this, value: 1);
+  late final _height = CurvedAnimation(
+    parent: _open,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInOutCubic,
+  );
+
+  ScrollPosition? _position;
+  double _last = 0;
+
+  /// How far the list went since it last turned: on is above zero.
+  double _went = 0;
+  bool _typing = false;
+
+  bool get _keep => widget.keepSearch || _typing;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _open
+      ..duration = context.motion(const Duration(milliseconds: 180))
+      ..reverseDuration = context.motion(const Duration(milliseconds: 250));
+    final position = Scrollable.of(context).position;
+    if (position == _position) return;
+    _position?.removeListener(_scrolled);
+    _position = position..addListener(_scrolled);
+    _last = position.hasPixels ? position.pixels : 0;
+  }
+
+  @override
+  void didUpdateWidget(SearchSliverAppBar old) {
+    super.didUpdateWidget(old);
+    if (widget.keepSearch && !old.keepSearch) _show();
+  }
+
+  @override
+  void dispose() {
+    _position?.removeListener(_scrolled);
+    _height.dispose();
+    _open.dispose();
+    super.dispose();
+  }
+
+  void _scrolled() {
+    final pixels = _position!.pixels;
+    final step = pixels - _last;
+    _last = pixels;
+    _went = step.sign == _went.sign ? _went + step : step;
+    if (_went <= -_openAfter) {
+      _open.forward();
+    } else if (_went >= _closeAfter && !_keep) {
+      _open.reverse();
+    }
+  }
+
+  void _show() {
+    _went = 0;
+    _open.forward();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.paddingOf(context).top;
     // The field and the room around it, growing with the text size.
     final height = 18 + MediaQuery.textScalerOf(context).scale(48);
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return _bar(height, floating: true);
+    }
+    return AnimatedBuilder(
+      animation: _height,
+      // At the top of the list the bar is always whole; further down it is
+      // at least as high as the search is open, over the list, so the songs
+      // don't move along.
+      builder: (context, _) =>
+          _bar(height, floating: false, open: height * _height.value),
+    );
+  }
+
+  Widget _bar(double height, {required bool floating, double open = 0}) {
+    final top = MediaQuery.paddingOf(context).top;
     return SliverAppBar(
       pinned: true,
-      floating: true,
-      snap: true,
-      title: title,
-      actions: actions,
+      floating: floating,
+      snap: floating,
+      title: widget.title,
+      actions: widget.actions,
       backgroundColor: Colors.transparent,
+      collapsedHeight: kToolbarHeight + open,
       expandedHeight: kToolbarHeight + height,
       flexibleSpace: LayoutBuilder(
         builder: (context, box) {
@@ -435,7 +532,15 @@ class SearchSliverAppBar extends StatelessWidget {
                     alignment: Alignment.bottomCenter,
                     minHeight: height,
                     maxHeight: height,
-                    child: search,
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onFocusChange: (typing) {
+                        _typing = typing;
+                        if (typing) _show();
+                      },
+                      child: widget.search,
+                    ),
                   ),
                 ),
               ),
