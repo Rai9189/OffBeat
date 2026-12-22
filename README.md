@@ -9,7 +9,7 @@
 ![Flutter](https://img.shields.io/badge/Flutter-161a19?style=flat-square&logo=flutter&logoColor=47d4a9)
 ![Android](https://img.shields.io/badge/Android-161a19?style=flat-square&logo=android&logoColor=47d4a9)
 ![Windows](https://img.shields.io/badge/Windows-161a19?style=flat-square&logo=windows11&logoColor=47d4a9)
-![Version](https://img.shields.io/badge/version-1.6.0-47d4a9?style=flat-square&labelColor=161a19)
+![Version](https://img.shields.io/badge/version-1.6.1-47d4a9?style=flat-square&labelColor=161a19)
 
 </div>
 
@@ -28,7 +28,8 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
   the lock screen and on headset buttons (Android); pauses for calls and
   when headphones are unplugged
 - Continues where you left off
-- On a laptop, keeps playing when the screen turns itself off
+- On a laptop, keeps playing when the screen turns itself off; Now Playing
+  keeps the screen on, until 5 minutes after the music stops
 
 **Library**
 - Scans your music folders (subfolders too); **Rescan** picks up new and
@@ -109,11 +110,11 @@ Android, the zip for Windows.
 **Windows** (10 version 1809 or later, or 11; 64-bit):
 
 1. Unzip the whole zip into a folder of its own, e.g. `C:\Apps\OffBeat`.
-   Don't run it from inside the zip: `offbeat.exe` needs every file next to
+   Don't run it from inside the zip: `OffBeat.exe` needs every file next to
    it. Nothing else needs installing; the Visual C++ runtime comes along.
-2. Run `offbeat.exe`. Windows may say "Windows protected your PC", as the
+2. Run `OffBeat.exe`. Windows may say "Windows protected your PC", as the
    app isn't signed: choose **More info › Run anyway**. It asks only once.
-3. Optional: right-click `offbeat.exe` › **Show more options › Send to ›
+3. Optional: right-click `OffBeat.exe` › **Show more options › Send to ›
    Desktop (create shortcut)**, or pin it to Start.
 
 Karaoke and the singer-only voice colour fetch an AI model (about 65 MB) the
@@ -190,7 +191,7 @@ flutter build windows --release
 
 Copy the whole `build/windows/x64/runner/Release/` folder (the `.exe` needs
 the files next to it), e.g. to `C:\Apps\OffBeat`, and create a shortcut to
-`offbeat.exe` on the desktop or in the Start menu.
+`OffBeat.exe` on the desktop or in the Start menu.
 
 The build puts the Visual C++ runtime DLLs (`msvcp140*.dll`,
 `vcruntime140*.dll`, `concrt140.dll`) in that folder too
