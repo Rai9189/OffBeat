@@ -9,7 +9,7 @@
 
 namespace {
 
-// This program's own file, e.g. C:\...\offbeat.exe.
+// This program's own file, e.g. C:\...\OffBeat.exe.
 std::wstring OwnPath() {
   wchar_t path[MAX_PATH];
   const DWORD length = ::GetModuleFileNameW(nullptr, path, MAX_PATH);

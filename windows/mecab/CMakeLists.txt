@@ -3,7 +3,7 @@
 # Kuromoji uses on Android, so the laptop reads lyrics as the phone does.
 #
 # The source is downloaded once at a fixed commit and checked against its
-# hash. Builds libmecab.dll (next to offbeat.exe) and compiles the
+# hash. Builds libmecab.dll (next to OffBeat.exe) and compiles the
 # dictionary into data/mecab-ipadic.
 include(FetchContent)
 FetchContent_Declare(mecab_src

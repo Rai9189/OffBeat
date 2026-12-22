@@ -4,7 +4,7 @@ project(offbeat LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "offbeat")
+set(BINARY_NAME "OffBeat")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -99,7 +99,7 @@ install(DIRECTORY "${MECAB_IPADIC_DIR}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
 install(FILES "$<TARGET_FILE:offbeat_stretch>" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
-# The Visual C++ runtime (msvcp140, vcruntime140, ...) beside offbeat.exe, so
+# The Visual C++ runtime (msvcp140, vcruntime140, ...) beside OffBeat.exe, so
 # OffBeat starts on a laptop that never installed the Visual C++
 # Redistributable, instead of failing with "VCRUNTIME140_1.dll was not found".
 # The Universal C runtime is part of Windows 10 and 11 already.
