@@ -5,11 +5,13 @@ import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:just_audio/just_audio.dart';
+import 'package:media_kit/media_kit.dart' show NativePlayer;
 import 'package:path/path.dart' as p;
 
 import '../models/repeat_mode.dart';
 import '../models/song.dart';
 import '../core/utils/problem_log.dart';
+import 'mpv_equalizer.dart';
 import 'mpv_tracks.dart';
 import 'sound_effects.dart';
 
@@ -61,6 +63,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       // A song that kept its file near its end; the swap is silent now.
       if (_swapLater) _swapPlayedFiles();
     });
+    if (Platform.isWindows) onMpvLoad = _soundForLoad;
     if (_endsEarly) {
       _player.playbackEventStream.listen(
         (_) => _planSongEnd(),
@@ -269,6 +272,28 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       _pitch = sound.pitch;
       _pitchChanges.add(sound.pitch);
     }
+  }
+
+  /// Laptop: the queue entry whose sound mpv was given as it opened it,
+  /// maybe before it is heard: the one before keeps its own to the end.
+  int? _soundAhead;
+
+  /// Gives a song the player goes on to by itself its own speed and pitch.
+  Future<void> _soundForLoad(NativePlayer mpv) async {
+    final wasAhead = _soundAhead != null;
+    _soundAhead = null;
+    // Jumps and crossfades set the sound themselves.
+    if (_jumping || _soundSet || _swappingFile || _tail != null) return;
+    if (!_player.playing || !mayBeQueue(mpv, _player.sequence.length)) return;
+    final index = int.tryParse(await mpv.getProperty('playlist-pos'));
+    // The current one opened again keeps what it has, unless the next one's
+    // sound was set already.
+    if (index == null || (index == _player.currentIndex && !wasAhead)) return;
+    final sound = _playerSound(_songAt(index));
+    if (sound == null) return;
+    _soundAhead = index;
+    if (mpv.state.rate == sound.speed && mpv.state.pitch == sound.pitch) return;
+    await mpvEqualizer.setSound(mpv, sound.speed, sound.pitch);
   }
 
   /// Whether the player moves on by itself a moment before a song ends when
@@ -850,6 +875,16 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         _fileAt(current) == wanted[current]) {
       return;
     }
+    // Laptop: mpv may be at the next song already, with this one's last
+    // second still to be heard.
+    final left = _left;
+    if (Platform.isWindows &&
+        _player.playing &&
+        left != null &&
+        left < const Duration(milliseconds: 1500)) {
+      _swapLater = true;
+      return;
+    }
     // Laptop: the other file joins the playing one as an audio track and
     // takes over at once, with no stop and reopen.
     if (Platform.isWindows &&
@@ -1294,6 +1329,10 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Sets the player's pitch to what the playing file still lacks.
   Future<void> _applyPitch() {
     if (_soundSet) return Future.value();
+    if (_soundAhead != null) {
+      if (_soundAhead != _player.currentIndex) return Future.value();
+      _soundAhead = null;
+    }
     final baked = _bakedPitch[_fileAt(_player.currentIndex)] ?? 0;
     final pitch = semitonesToPitch(_pitch - baked);
     // Setting it again while a queue loads hangs mpv on Windows.

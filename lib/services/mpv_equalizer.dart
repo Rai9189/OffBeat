@@ -86,6 +86,25 @@ class MpvEqualizer {
     }
   }
 
+  /// Gives [player] its [speed] and [pitch] as it opens a file, equalizer
+  /// included. media_kit's own setRate and setPitch wait for an answer that
+  /// only comes after the file is open: used there, mpv stops for good.
+  Future<void> setSound(NativePlayer player, double speed, double pitch) async {
+    final scale = (speed / pitch).toStringAsFixed(8);
+    await player.setProperty('audio-pitch-correction', 'no');
+    await player.setProperty('speed', '$pitch');
+    await player.setProperty(
+      'af',
+      withEqualizer('scaletempo:scale=$scale', _filter),
+    );
+    // What those would have told the rest of media_kit.
+    player.state = player.state.copyWith(rate: speed, pitch: pitch);
+    // ignore: invalid_use_of_protected_member
+    player.rateController.add(speed);
+    // ignore: invalid_use_of_protected_member
+    player.pitchController.add(pitch);
+  }
+
   /// Puts our filter back if the chain lost it or has an old one.
   Future<void> _fix(NativePlayer player) async {
     final af = await player.getProperty('af');

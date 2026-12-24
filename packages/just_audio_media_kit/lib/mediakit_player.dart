@@ -44,6 +44,83 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   /// [LoadRequest.initialPosition] or [seek] request before [Player.play] was called and/or finished loading.
   Duration? _setPosition;
 
+  // OffBeat patch: mpv is done with a song, and goes on to the next one,
+  // while about a second of it (audio-buffer) is still to be heard. What
+  // follows holds the news back until the next song is heard: mpv counts
+  // its position up from below zero until then.
+
+  /// The song mpv went on to while [_currentIndex]'s end is still heard.
+  int? _ahead;
+  Duration? _aheadDuration;
+  Timer? _aheadLimit;
+
+  /// The speed and pitch the next song has, told along with it.
+  final _aheadData = <PlayerDataMessage>[];
+
+  /// The song asked for by [seek], which starts at once.
+  int? _asked;
+
+  /// Whether the song playing is about to end.
+  bool get _endsSoon {
+    final duration = _duration;
+    return _playing &&
+        duration != null &&
+        duration > Duration.zero &&
+        _position * 2 > duration &&
+        duration - _position <
+            const Duration(seconds: 3) *
+                (_player.state.rate < 1 ? 1 : _player.state.rate);
+  }
+
+  /// What mpv's position is off by: it takes the second still to be heard
+  /// off at its own speed, which media_kit uses for the pitch.
+  Duration get _miscounted => JustAudioMediaKit.pitch
+      ? const Duration(milliseconds: 1050) *
+          (_player.state.pitch - _player.state.rate)
+      : Duration.zero;
+
+  void _holdNews(int index) {
+    _ahead = index;
+    _aheadDuration = null;
+    _asked = null;
+    _limitHold();
+  }
+
+  /// In case the position never comes.
+  void _limitHold() {
+    _aheadLimit?.cancel();
+    _aheadLimit = Timer(
+        const Duration(seconds: 3), () => _playing ? _tellNews() : _limitHold());
+  }
+
+  void _dropHold() {
+    _ahead = null;
+    _aheadLimit?.cancel();
+    _aheadData
+      ..forEach(_addData)
+      ..clear();
+  }
+
+  /// The next song is heard now (or something is done to the playlist).
+  void _tellNews() {
+    final index = _ahead;
+    if (index == null) return;
+    _dropHold();
+    _currentIndex = index;
+    _bufferedPosition = _position = Duration.zero;
+    _duration = _aheadDuration;
+    _updatePlaybackEvent();
+  }
+
+  /// The speed of the song heard.
+  double _toldRate = 1;
+
+  void _addData(PlayerDataMessage data) {
+    if (_ahead != null) return _aheadData.add(data);
+    _toldRate = data.speed ?? _toldRate;
+    _dataController.add(data);
+  }
+
   Media? get _currentMedia {
     var medias = _player.state.playlist.medias;
     if (medias.isEmpty) return null;
@@ -78,10 +155,35 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           unawaited(_player.seek(_setPosition!));
           _setPosition = null;
         }
+        if (_ahead != null) {
+          _aheadDuration = duration;
+          return;
+        }
         _updateDuration(duration);
         _updatePlaybackEvent();
       }),
       _player.stream.position.listen((position) {
+        final ending = _ahead != null || _endsSoon;
+        // Said once as the next file opens, before any of it is heard.
+        if (position == Duration.zero) {
+          if (_setPosition case final wanted? when _mediaOpened) {
+            _setPosition = null;
+            unawaited(_player.seek(wanted));
+            return;
+          }
+          if (ending) return;
+        }
+        final heard = ending ? position + _miscounted : position;
+        if (ending && heard < Duration.zero) {
+          // The end of the song before (or of this one, repeated), counted
+          // at the speed of the next.
+          _position = (_duration ?? Duration.zero) +
+              heard * (_toldRate / _player.state.rate);
+          if (_position < Duration.zero) _position = Duration.zero;
+          _updatePlaybackEvent();
+          return;
+        }
+        _tellNews();
         _position = position;
         final start = _currentMedia?.start;
         if (start != null) _position -= start;
@@ -89,6 +191,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         _updatePlaybackEvent();
       }),
       _player.stream.buffering.listen((isBuffering) {
+        if (_ahead != null) return;
         final start = _currentMedia?.start;
         if (!isBuffering && start != null && _bufferedPosition <= start) {
           // Not ready yet, will be triggered by _player.stream.buffer
@@ -115,6 +218,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         _updatePlaybackEvent();
       }),
       _player.stream.buffer.listen((buffer) {
+        if (_ahead != null) return;
         _bufferedPosition = buffer;
         // Detect ready for clipping audio source
         final start = _currentMedia?.start;
@@ -133,6 +237,10 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         _dataController.add(PlayerDataMessage(volume: volume / 100.0));
       }),
       _player.stream.completed.listen((completed) {
+        final last = _currentIndex == _player.state.playlist.medias.length - 1 &&
+            _player.state.playlistMode == PlaylistMode.none;
+        // Told as mpv goes on to the next song, whichever way it says so.
+        if (_ahead != null || (!last && _endsSoon)) return;
         _bufferedPosition = _position = Duration.zero;
         if (completed &&
             // is at the end of the [Playlist]
@@ -147,6 +255,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         _updatePlaybackEvent();
       }),
       _player.stream.error.listen((error) {
+        _tellNews();
         final errorUri = RegExp(r'Failed to open (.*)\.').firstMatch(error)?[1];
         if (errorUri == null || errorUri == _currentMedia?.uri) {
           _processingState = ProcessingStateMessage.idle;
@@ -157,7 +266,15 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         _logger.severe('ERROR OCCURRED: $error');
       }),
       _player.stream.playlist.listen((playlist) {
+        if (_ahead != null) {
+          _ahead = playlist.index;
+          return;
+        }
         if (_currentIndex != playlist.index) {
+          if (playlist.index != _asked && _endsSoon) {
+            return _holdNews(playlist.index);
+          }
+          _asked = null;
           _bufferedPosition = _position = Duration.zero;
           _currentIndex = playlist.index;
         }
@@ -169,10 +286,10 @@ class MediaKitPlayer extends AudioPlayerPlatform {
             PlayerDataMessage(loopMode: _playlistModeToLoopMode(playlistMode)));
       }),
       _player.stream.pitch.listen((pitch) {
-        _dataController.add(PlayerDataMessage(pitch: pitch));
+        _addData(PlayerDataMessage(pitch: pitch));
       }),
       _player.stream.rate.listen((rate) {
-        _dataController.add(PlayerDataMessage(speed: rate));
+        _addData(PlayerDataMessage(speed: rate));
       }),
       _player.stream.log.listen((event) {
         // ignore: avoid_print
@@ -232,6 +349,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   @override
   Future<LoadResponse> load(LoadRequest request) async {
     _logger.finest('load(${request.toMap()})');
+    _dropHold();
     _mediaOpened = false;
     _loadCompleter = Completer();
     _currentIndex = request.initialIndex ?? 0;
@@ -323,8 +441,21 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   @override
   Future<SeekResponse> seek(SeekRequest request) async {
     _logger.finest('seek(${request.toMap()})');
-    if (request.index != null) {
-      await _player.jump(request.index!);
+    var index = request.index;
+    var reopens = false;
+    if (_ahead != null) {
+      if (index == _ahead) {
+        _tellNews();
+      } else {
+        // Still in the song heard: mpv has to go back to it.
+        index ??= _currentIndex;
+        reopens = true;
+        _dropHold();
+      }
+    }
+    if (index != null) {
+      _asked = index;
+      await _player.jump(index);
       if (!_playing) await _player.pause();
     }
 
@@ -335,7 +466,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       final start = _currentMedia?.start;
       var nativePosition = position;
       if (start != null) nativePosition += start;
-      if (_player.state.duration.inSeconds > 0) {
+      if (!reopens && _player.state.duration.inSeconds > 0) {
         await _player.seek(nativePosition);
       } else {
         _setPosition = nativePosition;
@@ -353,6 +484,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   Future<ConcatenatingInsertAllResponse> concatenatingInsertAll(
       ConcatenatingInsertAllRequest request) async {
     // _logger.fine('concatenatingInsertAll(${request.toMap()})');
+    _tellNews();
     for (final (i, source) in request.children.indexed) {
       await _player.add(_convertAudioSourceIntoMediaKit(source));
 
@@ -370,6 +502,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   @override
   Future<ConcatenatingRemoveRangeResponse> concatenatingRemoveRange(
       ConcatenatingRemoveRangeRequest request) async {
+    _tellNews();
     for (var i = request.startIndex; i < request.endIndex; i++) {
       await _player.remove(request.startIndex);
     }
@@ -380,6 +513,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   @override
   Future<ConcatenatingMoveResponse> concatenatingMove(
       ConcatenatingMoveRequest request) {
+    _tellNews();
     return _player
         .move(
             request.currentIndex,
@@ -395,6 +529,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   Future<void> release() async {
     _logger.info('releasing player resources');
     _mediaOpened = false;
+    _aheadLimit?.cancel();
     await _player.dispose();
     // cancel all stream subscriptions
     for (final StreamSubscription subscription in _streamSubscriptions) {
