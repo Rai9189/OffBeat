@@ -205,8 +205,7 @@ class _Info extends StatelessWidget {
   );
 }
 
-/// Natural vocals on or off, how far the current song's version is, and
-/// the voice's colour (formant), folded away as it's seldom wanted.
+/// Natural vocals on or off, and how far the current song's version is.
 class _NaturalVocals extends ConsumerWidget {
   const _NaturalVocals();
 
@@ -214,9 +213,7 @@ class _NaturalVocals extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final vocals = ref.watch(naturalVocalsProvider);
     final notifier = ref.read(naturalVocalsProvider.notifier);
-    final formant = (ref.watch(formantProvider).value ?? 0).roundToDouble();
     final sound = ref.read(songSoundProvider.notifier);
-    final theme = Theme.of(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -235,11 +232,16 @@ class _NaturalVocals extends ConsumerWidget {
             ),
           ],
         ),
-        if (vocals.busy)
+        if (vocals.busy || vocals.improving)
           Row(
             children: [
               Expanded(
-                child: _Progress('Preparing natural vocals', vocals.progress),
+                child: _Progress(
+                  vocals.improving
+                      ? 'Improving: finding the singer'
+                      : 'Preparing natural vocals',
+                  vocals.progress,
+                ),
               ),
               IconButton(
                 tooltip: 'Stop preparing',
@@ -248,46 +250,83 @@ class _NaturalVocals extends ConsumerWidget {
               ),
             ],
           ),
-        Theme(
-          // No lines above and below the fold.
-          data: theme.copyWith(dividerColor: Colors.transparent),
-          child: ExpansionTile(
-            dense: true,
-            tilePadding: EdgeInsets.zero,
-            childrenPadding: EdgeInsets.zero,
-            initiallyExpanded: formant != 0,
-            title: const Text('Voice colour'),
-            subtitle: formant == 0
-                ? null
-                : Text(
-                    '${formant > 0 ? '+' : ''}${formant.round()}, '
-                    '${formant > 0 ? 'thinner' : 'heavier'}',
-                  ),
-            children: [
-              _SliderRow(
-                label: 'Voice',
-                value: formant == 0
-                    ? 'Normal'
-                    : '${formant > 0 ? '+' : ''}${formant.round()}',
-                onReset: formant == 0 ? null : () => sound.setFormant(0),
-                slider: Slider(
-                  value: formant.clamp(-6, 6),
-                  min: -6,
-                  max: 6,
-                  divisions: 12,
-                  label: '${formant.round()}',
-                  onChanged: sound.setFormant,
-                ),
-              ),
-              Text(
-                'Up sounds thinner, down heavier; the notes stay where they '
-                'are. A song takes a few seconds to prepare.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-          ),
-        ),
+        const VoiceColour(),
       ],
+    );
+  }
+}
+
+/// The voice's colour (formant), folded away as it's seldom wanted. A new
+/// one takes work, so the song only changes once the slider is let go.
+@visibleForTesting
+class VoiceColour extends ConsumerStatefulWidget {
+  const VoiceColour({super.key});
+
+  @override
+  ConsumerState<VoiceColour> createState() => _VoiceColourState();
+}
+
+class _VoiceColourState extends ConsumerState<VoiceColour> {
+  /// Where the slider is while it is dragged.
+  double? _dragged;
+
+  Future<void> _set(double value) async {
+    await ref.read(songSoundProvider.notifier).setFormant(value);
+    // Not when it is being dragged again already.
+    if (mounted && _dragged == value) setState(() => _dragged = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final set = ref.watch(formantProvider).value ?? 0;
+    final formant = (_dragged ?? set).roundToDouble();
+    final sound = ref.read(songSoundProvider.notifier);
+    final theme = Theme.of(context);
+
+    return Theme(
+      // No lines above and below the fold.
+      data: theme.copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        dense: true,
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: EdgeInsets.zero,
+        initiallyExpanded: formant != 0,
+        onExpansionChanged: (open) {
+          if (open) ref.read(naturalVocalsProvider.notifier).prepare();
+        },
+        title: const Text('Voice colour'),
+        subtitle: formant == 0
+            ? null
+            : Text(
+                '${formant > 0 ? '+' : ''}${formant.round()}, '
+                '${formant > 0 ? 'thinner' : 'heavier'}',
+              ),
+        children: [
+          _SliderRow(
+            label: 'Voice',
+            value: formant == 0
+                ? 'Normal'
+                : '${formant > 0 ? '+' : ''}${formant.round()}',
+            onReset: formant == 0 ? null : () => sound.setFormant(0),
+            slider: Slider(
+              value: formant.clamp(-6, 6),
+              min: -6,
+              max: 6,
+              divisions: 12,
+              label: '${formant.round()}',
+              onChangeStart: (_) =>
+                  ref.read(naturalVocalsProvider.notifier).prepare(),
+              onChanged: (v) => setState(() => _dragged = v),
+              onChangeEnd: _set,
+            ),
+          ),
+          Text(
+            'Up sounds thinner, down heavier; the notes stay where they '
+            'are. Heard a moment after you let go.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
     );
   }
 }

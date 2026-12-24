@@ -263,6 +263,14 @@ class KaraokeFiles {
     return clean;
   }
 
+  /// What [cleanMusic] made of the song at [path] before, or null.
+  Future<String?> cleanMusicMade(String path) async {
+    final clean = p.join(cache.path, '${await _key(path)}-clean.wav');
+    if (!await File(clean).exists()) return null;
+    await File(clean).setLastModified(DateTime.now()).catchError((_) {});
+    return clean;
+  }
+
   /// Runs [write], which makes [file] (written as "[file].part", then
   /// renamed), unless the file is there or already being made.
   Future<void> _once(String file, Future<void> Function() write) async {

@@ -42,6 +42,9 @@ class _FakeSeparator implements VocalSeparator {
   int calls = 0;
   int doneCalls = 0;
   final cancelled = <String>[];
+
+  /// When set, taking apart waits for it (and fails with it).
+  Completer<void>? gate;
   late Directory dir;
 
   @override
@@ -50,6 +53,7 @@ class _FakeSeparator implements VocalSeparator {
   @override
   Future<String> music(String path, void Function(double) progress) async {
     calls++;
+    await gate?.future;
     if (fail) throw Exception('mono');
     progress(1);
     final to = p.join(dir.path, 'music.wav');
@@ -58,10 +62,20 @@ class _FakeSeparator implements VocalSeparator {
   }
 
   @override
+  Future<String?> made(String path) async => null;
+
+  @override
   Future<void> cancel(String path) async => cancelled.add(path);
 
   @override
   Future<void> done() async => doneCalls++;
+}
+
+/// Waits for [done]: files are read and written along the way.
+Future<void> _until(bool Function() done) async {
+  while (!done()) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
 }
 
 void main() {
@@ -295,6 +309,57 @@ void main() {
       expect(p.basename(made), isNot(endsWith('c.m4a')));
       expect(File(made).existsSync(), isTrue);
       expect(work.listSync(), isEmpty);
+    });
+
+    test('another colour meanwhile: taken apart only once', () async {
+      final gate = separator.gate = Completer<void>();
+      final songs = split();
+      final first = songs.make(song, colour);
+      await _until(() => separator.calls == 1);
+
+      songs.stop(keepSplit: song);
+      final told = <double>[];
+      final second = songs.make(
+        song,
+        const VocalSettings(semitones: 2, formant: 5),
+        progress: told.add,
+      );
+      // Told just before it takes the song apart.
+      await _until(() => told.contains(0.1));
+      gate.complete();
+
+      expect(await first, isNull);
+      expect(_samplesOf((await second)!), samples);
+      expect(separator.calls, 1);
+      expect(separator.cancelled, isEmpty);
+      expect(separator.doneCalls, 1);
+      expect(shifts.map((s) => s.formant), isNot(contains(3)));
+      expect(told, contains(0.5));
+      expect(work.listSync(), isEmpty);
+    });
+
+    test('asked again after a stop: taken apart anew, not failed', () async {
+      final gate = separator.gate = Completer<void>();
+      final songs = split();
+      final first = songs.make(song, colour);
+      await _until(() => separator.calls == 1);
+      songs.stop();
+      expect(separator.cancelled, [song]);
+
+      final told = <double>[];
+      final second = songs.make(
+        song,
+        const VocalSettings(formant: 5),
+        progress: told.add,
+      );
+      await _until(() => told.contains(0.1));
+      expect(separator.calls, 1);
+      separator.gate = null;
+      gate.completeError(Exception('cancelled'));
+
+      expect(await first, isNull);
+      expect(p.basename((await second)!), endsWith('c.m4a'));
+      expect(separator.calls, 2);
     });
   });
 

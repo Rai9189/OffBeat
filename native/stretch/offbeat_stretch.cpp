@@ -21,6 +21,9 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winioctl.h>
+#include <io.h>
+#include <share.h>
 #define OB_EXPORT extern "C" __declspec(dllexport)
 #else
 #define OB_EXPORT extern "C" __attribute__((visibility("default")))
@@ -48,11 +51,8 @@ FILE *OpenFile(const char *utf8_path, const char *mode) {
     if (n > 0) MultiByteToWideChar(CP_UTF8, 0, text, -1, &out[0], n);
     return out;
   };
-  FILE *file = nullptr;
-  if (_wfopen_s(&file, wide(utf8_path).c_str(), wide(mode).c_str()) != 0) {
-    return nullptr;
-  }
-  return file;
+  // Shared: the player reads a song while it is still being written.
+  return _wfsopen(wide(utf8_path).c_str(), wide(mode).c_str(), _SH_DENYNO);
 #else
   return std::fopen(utf8_path, mode);
 #endif
@@ -77,6 +77,7 @@ struct WavIn {
   int sample_rate = 0;
   int64_t frames = 0;  // In the file.
   int64_t read = 0;    // Handed out so far, silence past the end included.
+  long data_at = 0;    // Where the samples start in the file.
   std::vector<int16_t> raw;
 
   ~WavIn() {
@@ -124,11 +125,19 @@ struct WavIn {
           std::fseek(file, here, SEEK_SET);
         }
         frames = bytes / (2 * channels);
+        data_at = here;
         return 0;
       } else if (std::fseek(file, long(size + (size & 1)), SEEK_CUR)) {
         return kNotWav;
       }
     }
+  }
+
+  // Goes on from [frame].
+  void SeekTo(int64_t frame) {
+    read = frame;
+    std::fseek(file, long(data_at + std::min(frame, frames) * 2 * channels),
+               SEEK_SET);
   }
 
   // The next [count] frames as floats, one buffer per channel; silence
@@ -250,14 +259,16 @@ double SumSquares(const std::vector<std::vector<float>> &buffers, int count) {
 
 }  // namespace
 
-// Memory Dart can hand to the functions below (it has no malloc of its own
-// without another package).
 // The singer's usual pitch in Hz, measured in the .wav at [path] (a voice
 // on its own, taken apart from the music), for the formant base: the
-// median over the loud, clearly pitched parts. 0 when it can't tell.
-static double MeasureVoice(const char *path) {
-  WavIn in;
+// median over the loud, clearly pitched parts. 0 when it can't tell. With
+// [music], the voice is what the song at [path] has more than that.
+static double MeasureVoice(const char *path, const char *music = nullptr) {
+  WavIn in, less;
   if (in.Open(path) != 0) return 0;
+  if (music && (less.Open(music) != 0 || less.channels != in.channels)) {
+    return 0;
+  }
   // Mono at about 11 kHz is plenty for a voice's pitch.
   const int step = std::max(1, in.sample_rate / 11025);
   const double rate = double(in.sample_rate) / step;
@@ -265,11 +276,18 @@ static double MeasureVoice(const char *path) {
   mono.reserve(size_t(in.frames / step + 1));
   std::vector<std::vector<float>> block(in.channels,
                                         std::vector<float>(kChunk));
+  auto minus = block;
   float sum = 0;
   int summed = 0;
   for (int64_t done = 0; done < in.frames; done += kChunk) {
     const int count = int(std::min<int64_t>(kChunk, in.frames - done));
     in.Next(block, count);
+    if (music) {
+      less.Next(minus, count);
+      for (int c = 0; c < in.channels; ++c) {
+        for (int i = 0; i < count; ++i) block[c][i] -= minus[c][i];
+      }
+    }
     for (int i = 0; i < count; ++i) {
       for (int c = 0; c < in.channels; ++c) sum += block[c][i];
       if (++summed == step) {
@@ -300,8 +318,14 @@ static double MeasureVoice(const char *path) {
 
   std::vector<double> pitches;
   std::vector<double> nsdf(max_lag + 1);
+  // A few hundred spread over the song tell as much as all of them.
+  std::vector<int64_t> loud;
   for (auto &[level, at] : loudness) {
-    if (level <= quiet || level < 0.003f) continue;
+    if (level > quiet && level >= 0.003f) loud.push_back(at);
+  }
+  const size_t every = std::max<size_t>(1, loud.size() / 400);
+  for (size_t l = 0; l < loud.size(); l += every) {
+    const int64_t at = loud[l];
     const float *x = mono.data() + at;
     double best = 0;
     for (int lag = min_lag; lag <= max_lag; ++lag) {
@@ -329,6 +353,8 @@ static double MeasureVoice(const char *path) {
   return std::clamp(pitches[pitches.size() / 2], 70.0, 400.0);
 }
 
+// Memory Dart can hand to the functions below (it has no malloc of its own
+// without another package).
 OB_EXPORT void *ob_alloc(int64_t bytes) {
   return std::calloc(size_t(bytes > 0 ? bytes : 1), 1);
 }
@@ -418,4 +444,257 @@ OB_EXPORT int ob_shift_wav(const char *from, const char *to, double semitones,
   }
   *progress = 1000;
   return out.Finish() ? kDone : kCantWrite;
+}
+
+namespace {
+
+// One part of a song (the whole of it, its singer or its music) on its way
+// through the stretcher, from any point of the song on.
+struct Lane {
+  WavIn in, less;
+  bool subtract = false;  // [in] less [less]: the singer.
+  bool shifted = false;   // False: handed on as it is.
+  signalsmith::stretch::SignalsmithStretch<float> stretch;
+  std::vector<std::vector<float>> input, minus, output;
+  // For the loudness match, which is made along the way.
+  double in_squares = 0, out_squares = 0;
+  float peak = 0, gain = 0;  // 0: not known yet.
+
+  int Open(const char *from, const char *without) {
+    int opened = in.Open(from);
+    if (opened != 0 || !without) return opened;
+    subtract = true;
+    opened = less.Open(without);
+    if (opened != 0) return opened;
+    return less.channels == in.channels ? 0 : kNotWav;
+  }
+
+  void Shift(double semitones, double formant, bool keep_voice, double base) {
+    shifted = true;
+    stretch.presetDefault(in.channels, float(in.sample_rate));
+    stretch.setTransposeSemitones(float(semitones), 8000.0f / in.sample_rate);
+    stretch.setFormantSemitones(float(formant), keep_voice);
+    stretch.setFormantBase(float(base / in.sample_rate));
+  }
+
+  void Read(int count) {
+    in.Next(input, count);
+    if (!subtract) return;
+    less.Next(minus, count);
+    for (int c = 0; c < in.channels; ++c) {
+      for (int i = 0; i < count; ++i) {
+        input[c][i] = std::clamp(input[c][i] - minus[c][i], -1.0f, 1.0f);
+      }
+    }
+  }
+
+  void SeekTo(int64_t frame) {
+    const int seek = shifted ? stretch.outputSeekLength(1) : 0;
+    for (auto *b : {&input, &minus, &output}) {
+      b->assign(in.channels, std::vector<float>(std::max(seek, kChunk)));
+    }
+    in.SeekTo(frame);
+    if (subtract) less.SeekTo(frame);
+    if (!shifted) return;
+    stretch.reset();
+    Read(seek);
+    stretch.outputSeek(input, seek);
+  }
+
+  // The next [count] frames, before the loudness match.
+  void Next(int count) {
+    Read(count);
+    if (!shifted) {
+      std::swap(input, output);
+      return;
+    }
+    in_squares += SumSquares(input, count);
+    stretch.process(input, count, output, count);
+    out_squares += SumSquares(output, count);
+    for (auto &channel : output) {
+      for (int i = 0; i < count; ++i) {
+        peak = std::max(peak, std::fabs(channel[i]));
+      }
+    }
+  }
+
+  // The gain that brings what was made so far back to the original's
+  // loudness, as in ob_shift_wav.
+  float Wanted() const {
+    if (!shifted || out_squares < 1e-3 || in_squares < 1e-3) return 1;
+    double wanted = std::sqrt(in_squares / out_squares);
+    if (peak > 0) wanted = std::min(wanted, 1.0 / std::min(peak, 1.0f));
+    return float(std::clamp(wanted, 0.5, 2.0));
+  }
+
+  // Adds the frames made last to [mix], moving slowly to [Wanted].
+  void AddTo(std::vector<std::vector<float>> &mix, int count) {
+    if (gain == 0) gain = Wanted();
+    const float to = gain + (Wanted() - gain) * 0.1f;
+    for (int c = 0; c < in.channels; ++c) {
+      for (int i = 0; i < count; ++i) {
+        mix[c][i] += output[c][i] * (gain + (to - gain) * i / count);
+      }
+    }
+    gain = to;
+  }
+};
+
+// A .wav of a known length, filled in from anywhere while it is played.
+struct WavLive {
+  FILE *file = nullptr;
+  int channels = 0;
+  std::vector<int16_t> raw, there;
+
+  ~WavLive() {
+    if (file) std::fclose(file);
+  }
+
+  bool Open(const char *path, int channel_count, int sample_rate,
+            int64_t frames) {
+    WavOut head;
+    if (!head.Open(path, channel_count, sample_rate)) return false;
+    head.frames = frames;
+    if (!head.Finish()) return false;
+    channels = channel_count;
+    file = OpenFile(path, "r+b");
+    if (!file) return false;
+#ifdef _WIN32
+    // Without this Windows first fills the skipped part with zeros.
+    DWORD got = 0;
+    DeviceIoControl(HANDLE(_get_osfhandle(_fileno(file))), FSCTL_SET_SPARSE,
+                    nullptr, 0, nullptr, 0, &got, nullptr);
+#endif
+    // Its full length from the start: the player reads that when it opens.
+    const int16_t zero = 0;
+    std::fseek(file, long(44 + frames * 2 * channels - 2), SEEK_SET);
+    return std::fwrite(&zero, 2, 1, file) == 1 && std::fflush(file) == 0;
+  }
+
+  // Writes [count] frames at [frame]; those from [fade_from] on (-1: none)
+  // pass over into what is there already.
+  bool Write(const std::vector<std::vector<float>> &from, int64_t frame,
+             int count, int64_t fade_from = -1, int64_t fade_length = 1) {
+    const long at = long(44 + frame * 2 * channels);
+    raw.resize(size_t(count) * channels);
+    const bool fades = fade_from >= 0 && frame + count > fade_from;
+    if (fades) {
+      there.assign(raw.size(), 0);
+      std::fseek(file, at, SEEK_SET);
+      if (std::fread(there.data(), 2 * channels, size_t(count), file) !=
+          size_t(count)) {
+        return false;
+      }
+    }
+    for (int i = 0; i < count; ++i) {
+      const float old =
+          fades ? std::clamp(float(frame + i - fade_from) / fade_length, 0.0f,
+                             1.0f)
+                : 0;
+      for (int c = 0; c < channels; ++c) {
+        const size_t k = size_t(i) * channels + c;
+        float v = std::clamp(from[c][i], -1.0f, 1.0f) * 32767.0f;
+        if (old > 0) v += (there[k] - v) * old;
+        raw[k] = int16_t(std::lround(v));
+      }
+    }
+    std::fseek(file, at, SEEK_SET);
+    return std::fwrite(raw.data(), 2 * channels, size_t(count), file) ==
+               size_t(count) &&
+           std::fflush(file) == 0;
+  }
+};
+
+}  // namespace
+
+// Like ob_shift_wav, but made to be played while it is made: [to] has its
+// full length at once and is filled in from [start_ms] to the end, then from
+// the beginning up to there. With [music] (the song without its singer, may
+// be null) only the singer changes colour; the notes move in both.
+//
+// [control] is five int32s shared with the caller:
+// [0] progress in thousandths; [1] non-zero asks it to stop;
+// [2], [3] the part that can be played, from and to, in ms;
+// [4] the singer's pitch in thousandths of Hz, for the next time this song
+//     is made (0: not measured yet).
+OB_EXPORT int ob_shift_live(const char *song, const char *music,
+                            const char *to, double semitones,
+                            double formant_semitones, int keep_voice,
+                            int32_t start_ms, int32_t *control) {
+  volatile int32_t *shared = control;
+
+  double base = 100;
+  if (music) {
+    if (shared[4] <= 0) {
+      const double found = MeasureVoice(song, music);
+      shared[4] = int32_t((found > 0 ? found : 100) * 1000);
+    }
+    base = shared[4] / 1000.0;
+  }
+
+  Lane voice, band;
+  int opened = voice.Open(song, music);
+  if (opened == 0 && music) opened = band.Open(music, nullptr);
+  if (opened != 0) return opened;
+  const int channels = voice.in.channels;
+  const int rate = voice.in.sample_rate;
+  const int64_t frames = voice.in.frames;
+  voice.Shift(semitones, formant_semitones, keep_voice != 0, base);
+  if (music && semitones != 0) band.Shift(semitones, 0, false, 100);
+
+  const int64_t start = std::max<int64_t>(int64_t(start_ms) * rate / 1000, 0);
+  if (frames - start <
+      voice.stretch.outputSeekLength(1) + voice.stretch.intervalSamples()) {
+    return kTooShort;
+  }
+  WavLive out;
+  if (!out.Open(to, channels, rate, frames)) return kCantWrite;
+
+  std::vector<std::vector<float>> mix(channels, std::vector<float>(kChunk));
+  auto ms = [&](int64_t frame) { return int32_t(frame * 1000 / rate); };
+  int64_t made = 0;
+  // Makes [from] to [until], fading into what is there from [fade_from] on.
+  auto make = [&](int64_t from, int64_t until, int64_t fade_from) {
+    voice.SeekTo(from);
+    if (music) band.SeekTo(from);
+    if (voice.gain == 0) {
+      // About a second heard first, to start at the right loudness.
+      for (int i = 0; i < 10; ++i) {
+        voice.Next(kChunk);
+        if (music) band.Next(kChunk);
+      }
+      voice.gain = voice.Wanted();
+      band.gain = band.Wanted();
+      voice.SeekTo(from);
+      if (music) band.SeekTo(from);
+    }
+    for (int64_t at = from; at < until; at += kChunk) {
+      if (shared[1]) return kCancelled;
+      const int count = int(std::min<int64_t>(kChunk, until - at));
+      for (auto &channel : mix) std::fill(channel.begin(), channel.end(), 0.f);
+      voice.Next(count);
+      voice.AddTo(mix, count);
+      if (music) {
+        band.Next(count);
+        band.AddTo(mix, count);
+      }
+      if (!out.Write(mix, at, count, fade_from, rate / 10)) return kCantWrite;
+      made += count;
+      shared[0] = int32_t(std::min<int64_t>(made * 1000 / frames, 999));
+      if (fade_from < 0) shared[3] = ms(at + count);
+    }
+    return kDone;
+  };
+
+  shared[2] = shared[3] = ms(start);
+  int result = make(start, frames, -1);
+  if (result == kDone && start > 0) {
+    // A little past where the first part began, whose very start is rough.
+    const int64_t until = std::min<int64_t>(start + rate * 3 / 20, frames);
+    result = make(0, until, std::max<int64_t>(until - rate / 10, 0));
+  }
+  if (result != kDone) return result;
+  shared[2] = 0;
+  shared[0] = 1000;
+  return kDone;
 }

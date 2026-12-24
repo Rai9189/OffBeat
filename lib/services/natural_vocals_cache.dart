@@ -92,6 +92,9 @@ abstract interface class VocalSeparator {
   /// same samples as the song decoded. [progress] goes from 0 to 1.
   Future<String> music(String path, void Function(double progress) progress);
 
+  /// That .wav when it was made before, else null.
+  Future<String?> made(String path);
+
   /// Stops taking [path] apart; its [music] then fails.
   Future<void> cancel(String path);
 
@@ -141,6 +144,16 @@ void addSamples(Int16List a, Int16List b) {
   }
 }
 
+/// A song being taken apart.
+class _Split {
+  late final Future<String> music;
+
+  /// Told how far it is: the last to ask for it.
+  void Function(double)? progress;
+  double done = 0;
+  bool cancelled = false;
+}
+
 /// Songs with natural vocals: decoded, shifted (natural_vocals.dart) and
 /// encoded again as .m4a, then kept in [cache] so each song and setting is
 /// made only once, up to [limit] bytes (the songs played longest ago
@@ -151,6 +164,7 @@ class NaturalVocalsCache {
     required this.work,
     this.codec = const AudioCodec(),
     this.shifter = _run,
+    this.live = _asIs,
     this.separator,
     this.limit = 300 << 20,
   });
@@ -168,6 +182,11 @@ class NaturalVocalsCache {
   final Future<bool> Function(VocalShift shift, void Function(double) progress)
   shifter;
 
+  /// The shift to run for a live one; tests put their own.
+  final LiveShift Function(LiveShift shift) live;
+
+  static LiveShift _asIs(LiveShift shift) => shift;
+
   static Future<bool> _run(VocalShift shift, void Function(double) progress) =>
       shift.run(progress: progress);
 
@@ -181,8 +200,9 @@ class NaturalVocalsCache {
   final _work = <String, ({int stops, Future<String?> made})>{};
   final _shifts = <VocalShift>{};
 
-  /// Songs being taken apart by the [separator], to stop them too.
-  final _splitting = <String>{};
+  /// Songs being taken apart by the [separator], by path. The music is the
+  /// same for every setting, so a changed setting waits for the same work.
+  final _splits = <String, _Split>{};
 
   /// Goes up with each [stop], so work started before it gives up.
   int _stops = 0;
@@ -285,11 +305,11 @@ class NaturalVocalsCache {
       String? music;
       if (split) {
         progress?.call(0.1);
-        _splitting.add(path);
         try {
-          music = await separator!.music(
+          music = await takeApart(
             path,
             (f) => progress?.call(0.1 + f * 0.4),
+            wanted: () => !stopped(),
           );
         } catch (_) {
           if (stopped()) return null;
@@ -303,9 +323,6 @@ class NaturalVocalsCache {
             stops,
             split: false,
           );
-        } finally {
-          _splitting.remove(path);
-          await separator!.done();
         }
         if (stopped()) return null;
       }
@@ -380,14 +397,164 @@ class NaturalVocalsCache {
     }
   }
 
-  /// Stops all songs being made; their [make] gives null.
-  void stop() {
+  /// The music of the song at [path], from the work under way if any.
+  /// [progress] is told from now on, first how far that work is. Throws
+  /// when it fails, is stopped, or is not [wanted] any more by the time it
+  /// could begin.
+  Future<String> takeApart(
+    String path,
+    void Function(double) progress, {
+    bool Function()? wanted,
+  }) async {
+    // One given up on must end first, or its failure would be ours.
+    while (_splits[path]?.cancelled ?? false) {
+      await _splits[path]!.music.then((_) {}, onError: (_) {});
+    }
+    if (!(wanted?.call() ?? true)) throw StateError('No longer wanted');
+    if (_splits[path] case final running?) {
+      running.progress = progress;
+      progress(running.done);
+      return running.music;
+    }
+    final split = _splits[path] = _Split()..progress = progress;
+    return split.music = () async {
+      try {
+        return await separator!.music(path, (f) {
+          split.done = f;
+          split.progress?.call(f);
+        });
+      } finally {
+        _splits.remove(path);
+        await separator!.done();
+      }
+    }();
+  }
+
+  /// Stops all songs being made; their [make] gives null. The song at
+  /// [keepSplit] is still taken apart, for the [make] about to follow.
+  void stop({String? keepSplit}) {
     _stops++;
     for (final shift in _shifts) {
       shift.stop();
     }
-    for (final path in _splitting) {
+    for (final MapEntry(key: path, value: split) in _splits.entries) {
+      if (path == keepSplit) continue;
+      split.cancelled = true;
       separator?.cancel(path).ignore();
+    }
+  }
+
+  /// Whether only the singer will change with [settings].
+  Future<bool> splits(VocalSettings settings) async =>
+      settings.formant != 0 && (await separator?.ready ?? false);
+
+  Future<String> _keptFor(
+    String path,
+    VocalSettings settings, {
+    required bool split,
+  }) async => p.join(
+    cache.path,
+    '${await _key(path)}-${settings.key}${split ? 'c' : ''}.m4a',
+  );
+
+  static Future<String> _key(String path) async {
+    final stat = await File(path).stat();
+    return KaraokeFiles.keyFor(path, stat.size, stat.modified);
+  }
+
+  /// The song at [path] as [settings] say, if it was made before.
+  Future<String?> made(String path, VocalSettings settings) async {
+    final kept = await _keptFor(path, settings, split: await splits(settings));
+    if (!await File(kept).exists()) return null;
+    await File(kept).setLastModified(DateTime.now()).catchError((_) {});
+    return kept;
+  }
+
+  /// Songs decoded for [startLive], by path: kept while the song plays, so
+  /// another setting starts at once.
+  final _sources = <String, Future<String>>{};
+
+  /// The singers' own pitches, as measured, by song.
+  final _voices = <String, int>{};
+  int _lives = 0;
+
+  /// The song at [path] as a .wav, decoded if it isn't yet.
+  Future<String> source(String path) => _sources[path] ??= () async {
+    try {
+      await work.create(recursive: true);
+      final to = p.join(work.path, '${await _key(path)}-source.wav');
+      await codec.toWav(path, to);
+      return to;
+    } catch (_) {
+      _sources.remove(path);
+      rethrow;
+    }
+  }();
+
+  /// Starts making the song at [path] from [start] on, to be played
+  /// meanwhile. With [music], only its singer changes colour.
+  Future<LiveShift> startLive(
+    String path,
+    VocalSettings settings, {
+    required Duration start,
+    String? music,
+  }) async {
+    final song = await source(path);
+    final shift = live(
+      LiveShift(
+        song: song,
+        music: music,
+        file: p.join(
+          work.path,
+          '${await _key(path)}-${settings.key}-${_lives++}-live.wav',
+        ),
+        start: start,
+        semitones: settings.semitones,
+        formant: settings.formant,
+        keepVoice: settings.keepVoice,
+        voicePitch: _voices[path] ?? 0,
+      ),
+    );
+    shift.done.whenComplete(() {
+      if (shift.voicePitch > 0) _voices[path] = shift.voicePitch;
+    }).ignore();
+    return shift;
+  }
+
+  /// Keeps [shift], once done, for the next time the song plays; returns
+  /// where. [split] says it was made with the song's music.
+  Future<String> keepLive(
+    String path,
+    VocalSettings settings,
+    LiveShift shift, {
+    required bool split,
+  }) async {
+    await cache.create(recursive: true);
+    final kept = await _keptFor(path, settings, split: split);
+    final part = '$kept.part';
+    try {
+      await codec.toM4a(shift.file, part);
+      await File(part).rename(kept);
+    } finally {
+      await _delete(part);
+    }
+    await _trimCache(keep: kept);
+    return kept;
+  }
+
+  /// Deletes decoded songs and songs made live, but those of [path] and
+  /// the file [playing].
+  Future<void> clearLive({String? path, String? playing}) async {
+    _sources.removeWhere((song, _) => song != path);
+    if (!await work.exists()) return;
+    final source = path == null ? null : '${await _key(path)}-source.wav';
+    await for (final file in work.list()) {
+      final name = p.basename(file.path);
+      if (name == source || p.equals(file.path, playing ?? '')) continue;
+      if (name.endsWith('-live.wav') || name.endsWith('-source.wav')) {
+        // Maybe still open in the player: it goes the next time.
+        await _delete(file.path);
+      }
     }
   }
 

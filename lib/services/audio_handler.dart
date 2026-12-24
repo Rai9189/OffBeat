@@ -109,7 +109,17 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   void _broadcastQueue() =>
       queue.add([for (final s in _player.sequence) _toMediaItem(_song(s))]);
 
-  final AudioPlayer _player = AudioPlayer();
+  /// On the phone it reads 15 s ahead rather than 50: songs come from the
+  /// phone itself, and one made while it plays (see [setVocalFile]) must be
+  /// ready that far.
+  final AudioPlayer _player = AudioPlayer(
+    audioLoadConfiguration: const AudioLoadConfiguration(
+      androidLoadControl: AndroidLoadControl(
+        minBufferDuration: Duration(seconds: 15),
+        maxBufferDuration: Duration(seconds: 15),
+      ),
+    ),
+  );
 
   /// Files that failed in a row; reset once a song is ready to play.
   int _errorSkips = 0;
@@ -844,6 +854,11 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       _trackOf = null;
       _trackFile = null;
       _trackIds.clear();
+      if (_live.isNotEmpty) {
+        // The song before was still being made: that is over.
+        _live.clear();
+        _readFarAhead().ignore();
+      }
       _soundSong = song.path;
       _startSound(song.path);
     }
@@ -873,6 +888,11 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     if (current == null ||
         current >= files.length ||
         _fileAt(current) == wanted[current]) {
+      return;
+    }
+    if (_sameSound[_fileAt(current)] == wanted[current]) {
+      // Nothing to hear: the kept file takes over once the song is over.
+      _swapLater = true;
       return;
     }
     // Laptop: mpv may be at the next song already, with this one's last
@@ -957,12 +977,60 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// adds only what is still missing (see [_applyPitch]).
   final _bakedPitch = <String, double>{};
 
+  /// Files still being made while they play, and whether they can be played
+  /// from a position on.
+  final _live = <String, bool Function(Duration position)>{};
+
+  /// The kept file (natural_vocals_cache.dart) of a song made live, by the
+  /// file it was made in: the same sound.
+  final _sameSound = <String, String>{};
+
+  /// How far a song being made must be ready past the position before it is
+  /// played: as far as the player reads ahead, and some more.
+  static final liveAhead = Platform.isAndroid
+      ? const Duration(seconds: 18)
+      : const Duration(seconds: 6);
+
+  /// Fires when the song went to a spot its live file doesn't have yet; its
+  /// own file plays now. Counts them.
+  Stream<int> get leftLiveStream => _leftLive.stream;
+  final _leftLive = StreamController<int>.broadcast();
+  int _leftLiveCount = 0;
+
+  /// The file played live is whole now; [kept] is the same sound, for the
+  /// next time the song plays.
+  Future<void> finishLive(String songPath, String file, {String? kept}) async {
+    file = Uri.file(file).toFilePath();
+    if (_live.remove(file) != null) await _readFarAhead();
+    if (kept == null || _vocalFiles[songPath] != file) return;
+    kept = Uri.file(kept).toFilePath();
+    _sameSound[file] = kept;
+    await setVocalFile(songPath, kept, semitones: _bakedPitch[file] ?? 0);
+  }
+
+  /// Whether the song at [songPath] plays a file that isn't whole.
+  bool isLive(String songPath) => _live.containsKey(_vocalFiles[songPath]);
+
+  /// Laptop: mpv reads files far ahead again, as it does on its own, once
+  /// none is still being made ([_switchTrack] stops it: it would take in
+  /// the empty part).
+  Future<void> _readFarAhead() async {
+    final index = _player.currentIndex;
+    if (!Platform.isWindows || _live.isNotEmpty || index == null) return;
+    await queuePlayer(
+      _player.sequence.length,
+      index,
+    )?.setProperty('cache', 'yes');
+  }
+
   /// Plays [file], made with its notes moved by [semitones], for the song at
-  /// [songPath] from now on, or its own file again when null.
+  /// [songPath] from now on, or its own file again when null. While the file
+  /// is still being made, [playable] says from where it can be played.
   Future<void> setVocalFile(
     String songPath,
     String? file, {
     double semitones = 0,
+    bool Function(Duration position)? playable,
   }) async {
     if (file == null) {
       if (_vocalFiles.remove(songPath) == null) return;
@@ -972,6 +1040,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       if (_vocalFiles[songPath] == file) return;
       _vocalFiles[songPath] = file;
       _bakedPitch[file] = semitones;
+      if (playable != null) _live[file] = playable;
     }
     await _swapPlayedFiles();
   }
@@ -1030,6 +1099,8 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
           ..clear()
           ..[own] = await mpv.getProperty('aid');
       }
+      if (_live.containsKey(wanted)) await mpv.setProperty('cache', 'no');
+      final before = _trackFile;
       if (_trackIds[wanted] case final id?) {
         await mpv.setProperty('aid', id);
       } else {
@@ -1038,6 +1109,14 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       }
       _trackFile = wanted == own ? null : wanted;
       await _applyPitch();
+      // One made live isn't played again: let go of its file.
+      if (before != null &&
+          before != wanted &&
+          (_live.remove(before) != null || _sameSound.containsKey(before))) {
+        final id = _trackIds.remove(before);
+        if (id != null) await mpv.command(['audio-remove', id]);
+      }
+      await _readFarAhead();
       return true;
     } catch (error) {
       writeLog('Track switch failed: $error');
@@ -1090,6 +1169,13 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Seeks in the current song, first reloading it if its file was
   /// rewritten while it played (see [_rewritten]).
   Future<void> _seekInSong(Duration position) async {
+    final live = _live[_fileAt(_player.currentIndex)];
+    if (live != null && !live(position)) {
+      // Not made there yet: the song's own file, until it is made anew.
+      final song = currentSong;
+      if (song != null) await setVocalFile(song.path, null);
+      _leftLive.add(++_leftLiveCount);
+    }
     final index = _player.currentIndex;
     final sequence = _player.sequence;
     if (index == null ||

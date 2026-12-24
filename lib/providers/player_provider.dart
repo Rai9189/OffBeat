@@ -202,3 +202,9 @@ class ClipPreview extends Notifier<bool> {
 
   Future<void> stop() => _player.pause();
 }
+
+/// Counts the times the song went to a spot its natural vocals, still being
+/// made, don't have yet (natural_vocals_provider.dart makes them anew).
+final leftLiveProvider = StreamProvider<int>(
+  (ref) => ref.watch(audioHandlerProvider).leftLiveStream,
+);

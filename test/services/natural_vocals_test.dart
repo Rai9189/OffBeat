@@ -174,4 +174,82 @@ void main() {
     );
     expect(File(out).existsSync(), isFalse);
   }, skip: skip);
+
+  group('made while it plays', () {
+    /// Shifts the tone from [start] on.
+    LiveShift live({Duration start = Duration.zero, String? music}) =>
+        LiveShift(
+          song: tone,
+          music: music,
+          file: p.join(dir.path, 'live.wav'),
+          start: start,
+          semitones: 12,
+          keepVoice: false,
+        );
+
+    setUp(() => File(tone).writeAsBytesSync(_toneWav(440, 8)));
+
+    test('whole in the end: length, notes, loudness, no gap', () async {
+      final shift = live(start: const Duration(seconds: 4));
+      expect(await shift.done, isTrue);
+      expect(shift.finished, isTrue);
+      final made = _left(File(shift.file));
+      final original = _left(File(tone));
+      expect(made.length, original.length);
+      expect(_hz(made), closeTo(880, 880 * 0.03));
+      expect(_rms(made) / _rms(original), closeTo(1, 0.1));
+      // Also where the two parts meet, just after 4 s: no silence, no jump.
+      const step = _rate ~/ 50;
+      for (var at = 3 * _rate; at < 5 * _rate; at += step) {
+        final part = Int16List.sublistView(made, at, at + step);
+        expect(_rms(part) / _rms(original), closeTo(1, 0.35), reason: '$at');
+      }
+      var jump = 0;
+      for (var i = 3 * _rate; i < 5 * _rate; i++) {
+        jump = max(jump, (made[i] - made[i - 1]).abs());
+      }
+      // The steepest an 880 Hz tone of this loudness gets, and some.
+      expect(jump, lessThan(12000 * 2 * pi * 880 / _rate * 1.3));
+    });
+
+    test('can be played only where it is made', () async {
+      final shift = live(start: const Duration(seconds: 4));
+      final done = shift.done;
+      expect(shift.canPlay(const Duration(seconds: 1)), isFalse);
+      while (!shift.canPlay(const Duration(seconds: 5)) && !shift.finished) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      shift.stop();
+      if (!await done) {
+        expect(shift.canPlay(const Duration(seconds: 1)), isFalse);
+        expect(shift.canPlay(const Duration(seconds: 5)), isTrue);
+      }
+    });
+
+    test('with its music, the song minus the singer stays in place', () async {
+      // The "singer" is what the song has more than the music: nothing.
+      final music = p.join(dir.path, 'music.wav');
+      File(music).writeAsBytesSync(_toneWav(440, 8));
+      final shift = LiveShift(
+        song: tone,
+        music: music,
+        file: p.join(dir.path, 'live.wav'),
+        start: const Duration(seconds: 2),
+        formant: 4,
+      );
+      expect(await shift.done, isTrue);
+      final made = _left(File(shift.file));
+      final original = _left(File(tone));
+      for (var i = 0; i < made.length; i += 97) {
+        expect(made[i], closeTo(original[i], 2), reason: '$i');
+      }
+    });
+
+    test('too short, or no song: throws', () async {
+      File(tone).writeAsBytesSync(_toneWav(440, 0.05));
+      await expectLater(live().done, throwsA(isA<VocalShiftException>()));
+      File(tone).deleteSync();
+      await expectLater(live().done, throwsA(isA<VocalShiftException>()));
+    });
+  }, skip: skip);
 }
