@@ -9,14 +9,15 @@
 ![Flutter](https://img.shields.io/badge/Flutter-161a19?style=flat-square&logo=flutter&logoColor=47d4a9)
 ![Android](https://img.shields.io/badge/Android-161a19?style=flat-square&logo=android&logoColor=47d4a9)
 ![Windows](https://img.shields.io/badge/Windows-161a19?style=flat-square&logo=windows11&logoColor=47d4a9)
-![Version](https://img.shields.io/badge/version-1.6.2-47d4a9?style=flat-square&labelColor=161a19)
+![Version](https://img.shields.io/badge/version-1.7.0-47d4a9?style=flat-square&labelColor=161a19)
 
 </div>
 
 No account, no streaming. OffBeat plays the music files that are already on
 your device: MP3, M4A, FLAC, WAV, OGG and Opus. The internet is only used
 when you ask for it: a cover search (iTunes, Google Images), lyrics
-(LRCLIB), or the karaoke model, fetched once.
+(LRCLIB), or the karaoke model, fetched once. Once a day it also looks on
+GitHub for a new version.
 
 ## Features
 
@@ -37,6 +38,8 @@ when you ask for it: a cover search (iTunes, Google Images), lyrics
 - Favorites, playlists with your own cover, search and sort, albums,
   artists and folders; search marks the words that match
 - Hide single songs or whole folders; the files stay on the device
+- Deleted songs wait 30 days in the **Trash**, and come back with their
+  favorite, playlists and plays
 - Edit tags (title, version, artist, featuring, album, genre, year, ...),
   the cover (from a file, an online search or a pasted picture, with
   cropping) and the file name, written into the file. On a laptop the song
@@ -131,6 +134,10 @@ with a new key, so the new version can't update the old app in place. Open
 Settings › Backup & restore › **Back up everything**, uninstall OffBeat,
 install the new version, then use **Restore from file**. Your music files are
 not touched. From 1.3.0 on, each update installs over the last one.
+
+From 1.7.0 on, OffBeat looks for a new version once a day and tells you;
+**Update** downloads it, checks it and installs it. On a laptop the old
+version comes back when something fails.
 
 ## Run
 
