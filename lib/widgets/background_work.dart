@@ -9,6 +9,7 @@ import '../providers/player_provider.dart';
 import '../providers/power_provider.dart';
 import '../providers/song_sound_provider.dart';
 import '../providers/sound_provider.dart';
+import '../providers/trash_provider.dart';
 import '../services/home_widget.dart';
 import '../services/windows_media.dart';
 
@@ -35,6 +36,7 @@ class BackgroundWork extends ConsumerWidget {
     ref.watch(lyricsAheadProvider);
     ref.watch(hiddenOutOfQueueProvider);
     ref.watch(keepAwakeProvider);
+    ref.watch(trashSweepProvider);
     return child;
   }
 }

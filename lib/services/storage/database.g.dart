@@ -1800,6 +1800,307 @@ class PlaysCompanion extends UpdateCompanion<PlayRow> {
   }
 }
 
+class $TrashedSongsTable extends TrashedSongs
+    with TableInfo<$TrashedSongsTable, TrashRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TrashedSongsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dataMeta = const VerificationMeta('data');
+  @override
+  late final GeneratedColumn<String> data = GeneratedColumn<String>(
+    'data',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, path, deletedAt, data];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'trashed_songs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TrashRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deletedAtMeta);
+    }
+    if (data.containsKey('data')) {
+      context.handle(
+        _dataMeta,
+        this.data.isAcceptableOrUnknown(data['data']!, _dataMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dataMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  TrashRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TrashRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      path: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}path'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      )!,
+      data: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}data'],
+      )!,
+    );
+  }
+
+  @override
+  $TrashedSongsTable createAlias(String alias) {
+    return $TrashedSongsTable(attachedDatabase, alias);
+  }
+}
+
+class TrashRow extends DataClass implements Insertable<TrashRow> {
+  /// Also names the file in the Trash (TrashFiles).
+  final int id;
+
+  /// Where the file was.
+  final String path;
+  final DateTime deletedAt;
+
+  /// The song's row, playlists and plays as JSON (TrashRepository).
+  final String data;
+  const TrashRow({
+    required this.id,
+    required this.path,
+    required this.deletedAt,
+    required this.data,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['path'] = Variable<String>(path);
+    map['deleted_at'] = Variable<DateTime>(deletedAt);
+    map['data'] = Variable<String>(data);
+    return map;
+  }
+
+  TrashedSongsCompanion toCompanion(bool nullToAbsent) {
+    return TrashedSongsCompanion(
+      id: Value(id),
+      path: Value(path),
+      deletedAt: Value(deletedAt),
+      data: Value(data),
+    );
+  }
+
+  factory TrashRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TrashRow(
+      id: serializer.fromJson<int>(json['id']),
+      path: serializer.fromJson<String>(json['path']),
+      deletedAt: serializer.fromJson<DateTime>(json['deletedAt']),
+      data: serializer.fromJson<String>(json['data']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'path': serializer.toJson<String>(path),
+      'deletedAt': serializer.toJson<DateTime>(deletedAt),
+      'data': serializer.toJson<String>(data),
+    };
+  }
+
+  TrashRow copyWith({
+    int? id,
+    String? path,
+    DateTime? deletedAt,
+    String? data,
+  }) => TrashRow(
+    id: id ?? this.id,
+    path: path ?? this.path,
+    deletedAt: deletedAt ?? this.deletedAt,
+    data: data ?? this.data,
+  );
+  TrashRow copyWithCompanion(TrashedSongsCompanion data) {
+    return TrashRow(
+      id: data.id.present ? data.id.value : this.id,
+      path: data.path.present ? data.path.value : this.path,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      data: data.data.present ? data.data.value : this.data,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TrashRow(')
+          ..write('id: $id, ')
+          ..write('path: $path, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('data: $data')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, path, deletedAt, data);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TrashRow &&
+          other.id == this.id &&
+          other.path == this.path &&
+          other.deletedAt == this.deletedAt &&
+          other.data == this.data);
+}
+
+class TrashedSongsCompanion extends UpdateCompanion<TrashRow> {
+  final Value<int> id;
+  final Value<String> path;
+  final Value<DateTime> deletedAt;
+  final Value<String> data;
+  const TrashedSongsCompanion({
+    this.id = const Value.absent(),
+    this.path = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.data = const Value.absent(),
+  });
+  TrashedSongsCompanion.insert({
+    this.id = const Value.absent(),
+    required String path,
+    required DateTime deletedAt,
+    required String data,
+  }) : path = Value(path),
+       deletedAt = Value(deletedAt),
+       data = Value(data);
+  static Insertable<TrashRow> custom({
+    Expression<int>? id,
+    Expression<String>? path,
+    Expression<DateTime>? deletedAt,
+    Expression<String>? data,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (path != null) 'path': path,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (data != null) 'data': data,
+    });
+  }
+
+  TrashedSongsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? path,
+    Value<DateTime>? deletedAt,
+    Value<String>? data,
+  }) {
+    return TrashedSongsCompanion(
+      id: id ?? this.id,
+      path: path ?? this.path,
+      deletedAt: deletedAt ?? this.deletedAt,
+      data: data ?? this.data,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (data.present) {
+      map['data'] = Variable<String>(data.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TrashedSongsCompanion(')
+          ..write('id: $id, ')
+          ..write('path: $path, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('data: $data')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1808,6 +2109,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $PlaylistSongsTable playlistSongs = $PlaylistSongsTable(this);
   late final $SettingsTable settings = $SettingsTable(this);
   late final $PlaysTable plays = $PlaysTable(this);
+  late final $TrashedSongsTable trashedSongs = $TrashedSongsTable(this);
   late final Index playsBySong = Index(
     'plays_by_song',
     'CREATE INDEX plays_by_song ON plays (song_path, played_at)',
@@ -1826,6 +2128,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     playlistSongs,
     settings,
     plays,
+    trashedSongs,
     playsBySong,
     playsByDate,
   ];
@@ -3444,6 +3747,187 @@ typedef $$PlaysTableProcessedTableManager =
       PlayRow,
       PrefetchHooks Function({bool songPath})
     >;
+typedef $$TrashedSongsTableCreateCompanionBuilder =
+    TrashedSongsCompanion Function({
+      Value<int> id,
+      required String path,
+      required DateTime deletedAt,
+      required String data,
+    });
+typedef $$TrashedSongsTableUpdateCompanionBuilder =
+    TrashedSongsCompanion Function({
+      Value<int> id,
+      Value<String> path,
+      Value<DateTime> deletedAt,
+      Value<String> data,
+    });
+
+class $$TrashedSongsTableFilterComposer
+    extends Composer<_$AppDatabase, $TrashedSongsTable> {
+  $$TrashedSongsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$TrashedSongsTableOrderingComposer
+    extends Composer<_$AppDatabase, $TrashedSongsTable> {
+  $$TrashedSongsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$TrashedSongsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TrashedSongsTable> {
+  $$TrashedSongsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get data =>
+      $composableBuilder(column: $table.data, builder: (column) => column);
+}
+
+class $$TrashedSongsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TrashedSongsTable,
+          TrashRow,
+          $$TrashedSongsTableFilterComposer,
+          $$TrashedSongsTableOrderingComposer,
+          $$TrashedSongsTableAnnotationComposer,
+          $$TrashedSongsTableCreateCompanionBuilder,
+          $$TrashedSongsTableUpdateCompanionBuilder,
+          (
+            TrashRow,
+            BaseReferences<_$AppDatabase, $TrashedSongsTable, TrashRow>,
+          ),
+          TrashRow,
+          PrefetchHooks Function()
+        > {
+  $$TrashedSongsTableTableManager(_$AppDatabase db, $TrashedSongsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TrashedSongsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TrashedSongsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TrashedSongsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> path = const Value.absent(),
+                Value<DateTime> deletedAt = const Value.absent(),
+                Value<String> data = const Value.absent(),
+              }) => TrashedSongsCompanion(
+                id: id,
+                path: path,
+                deletedAt: deletedAt,
+                data: data,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String path,
+                required DateTime deletedAt,
+                required String data,
+              }) => TrashedSongsCompanion.insert(
+                id: id,
+                path: path,
+                deletedAt: deletedAt,
+                data: data,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TrashedSongsTable, TrashRow>(table),
+                  BaseReferences<_$AppDatabase, $TrashedSongsTable, TrashRow>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$TrashedSongsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TrashedSongsTable,
+      TrashRow,
+      $$TrashedSongsTableFilterComposer,
+      $$TrashedSongsTableOrderingComposer,
+      $$TrashedSongsTableAnnotationComposer,
+      $$TrashedSongsTableCreateCompanionBuilder,
+      $$TrashedSongsTableUpdateCompanionBuilder,
+      (TrashRow, BaseReferences<_$AppDatabase, $TrashedSongsTable, TrashRow>),
+      TrashRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -3458,4 +3942,6 @@ class $AppDatabaseManager {
       $$SettingsTableTableManager(_db, _db.settings);
   $$PlaysTableTableManager get plays =>
       $$PlaysTableTableManager(_db, _db.plays);
+  $$TrashedSongsTableTableManager get trashedSongs =>
+      $$TrashedSongsTableTableManager(_db, _db.trashedSongs);
 }

@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/core/utils/song_filter.dart';
 import 'package:offbeat/models/song.dart';
 import 'package:offbeat/providers/database_provider.dart';
-import 'package:offbeat/providers/song_editor_provider.dart';
+import 'package:offbeat/providers/trash_provider.dart';
 import 'package:offbeat/services/storage/database.dart';
 import 'package:offbeat/widgets/letter_scroller.dart';
 import 'package:offbeat/widgets/song_list.dart';
@@ -95,7 +95,7 @@ void main() {
   testWidgets('deletes the selected songs after the confirmation', (
     tester,
   ) async {
-    final editor = _FakeEditor();
+    final editor = _FakeTrash();
     final songs = [
       for (var i = 0; i < 3; i++)
         Song(path: '/music/$i.mp3', title: 'Song $i', artist: 'Artist'),
@@ -103,10 +103,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          _memoryDatabase(),
-          songEditorProvider.overrideWithValue(editor),
-        ],
+        overrides: [_memoryDatabase(), trashProvider.overrideWithValue(editor)],
         child: MaterialApp(
           home: Scaffold(body: SongList(songs: songs)),
         ),
@@ -122,7 +119,7 @@ void main() {
     // The sheet names the songs that go.
     expect(find.textContaining('Delete 2 songs from this'), findsOneWidget);
     expect(find.text('Song 0'), findsWidgets);
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete 2 songs'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Move to Trash'));
     await tester.pumpAndSettle();
 
     expect(editor.deleted, ['/music/0.mp3', '/music/2.mp3']);
@@ -132,17 +129,14 @@ void main() {
   testWidgets('a song is deleted from its ⋮ menu, after the menu closed', (
     tester,
   ) async {
-    final editor = _FakeEditor();
+    final editor = _FakeTrash();
     final songs = [
       for (var i = 0; i < 2; i++)
         Song(path: '/music/$i.mp3', title: 'Song $i', artist: 'Artist'),
     ];
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          _memoryDatabase(),
-          songEditorProvider.overrideWithValue(editor),
-        ],
+        overrides: [_memoryDatabase(), trashProvider.overrideWithValue(editor)],
         child: MaterialApp(
           home: Scaffold(body: SongList(songs: songs)),
         ),
@@ -153,7 +147,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete from device'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete 1 song'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Move to Trash'));
     await tester.pumpAndSettle();
 
     expect(editor.deleted, ['/music/0.mp3']);
@@ -163,7 +157,7 @@ void main() {
   });
 
   testWidgets('Select all, then hide instead of deleting', (tester) async {
-    final editor = _FakeEditor();
+    final editor = _FakeTrash();
     final songs = [
       for (var i = 0; i < 5; i++)
         Song(path: '/music/$i.mp3', title: 'Song $i', artist: 'Artist'),
@@ -171,10 +165,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          _memoryDatabase(),
-          songEditorProvider.overrideWithValue(editor),
-        ],
+        overrides: [_memoryDatabase(), trashProvider.overrideWithValue(editor)],
         child: MaterialApp(
           home: Scaffold(body: SongList(songs: songs)),
         ),
@@ -298,13 +289,13 @@ Override _memoryDatabase() {
   return databaseProvider.overrideWithValue(db);
 }
 
-class _FakeEditor implements SongEditor {
+class _FakeTrash implements Trash {
   List<String>? deleted;
 
   @override
-  Future<int> delete(List<Song> songs) async {
+  Future<({int failed, List<int> ids})> put(List<Song> songs) async {
     deleted = [for (final song in songs) song.path];
-    return 0;
+    return (failed: 0, ids: [1]);
   }
 
   @override

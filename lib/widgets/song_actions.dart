@@ -6,15 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/layout.dart';
 import '../core/theme.dart';
+import '../core/utils/friendly_error.dart';
 import '../models/playlist.dart';
 import '../models/song.dart';
 import '../providers/database_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
-import '../providers/song_editor_provider.dart';
+import '../providers/trash_provider.dart';
 import '../screens/album_screen.dart';
 import '../screens/edit_song_screen.dart';
 import '../screens/ringtone_screen.dart';
+import '../screens/trash_screen.dart';
 import '../providers/playlist_provider.dart';
 import '../screens/playlists_screen.dart';
 import 'cover_art.dart';
@@ -434,8 +436,8 @@ Future<void> hideSongs(BuildContext context, WidgetRef ref, List<Song> songs) {
   return hidden.hide(paths);
 }
 
-/// Asks in a sheet that lists the songs, then deletes their files from the
-/// device, or only hides them when the user picks that instead.
+/// Asks in a sheet that lists the songs, then moves their files to the
+/// Trash, or only hides them when the user picks that instead.
 Future<void> deleteSongs(
   BuildContext context,
   WidgetRef ref,
@@ -450,25 +452,29 @@ Future<void> deleteSongs(
   if (choice != _DeleteChoice.delete) return;
 
   final messenger = ScaffoldMessenger.of(context);
-  String message;
+  final trash = ref.read(trashProvider);
   try {
-    final failed = await ref.read(songEditorProvider).delete(songs);
-    message = failed == 0
-        ? 'Deleted ${_songCount(songs.length)}'
-        : "Couldn't delete ${_songCount(failed)}";
-  } on WriteAccessDenied catch (error) {
-    message = error.toString();
+    final (:ids, :failed) = await trash.put(songs);
+    showToast(
+      messenger,
+      failed == 0
+          ? 'Moved ${_songCount(songs.length)} to the Trash'
+          : "Couldn't delete ${_songCount(failed)}",
+      actionLabel: ids.isEmpty ? null : 'Undo',
+      onAction: ids.isEmpty
+          ? null
+          : () => restoreFromTrash(messenger, trash, ids),
+    );
+  } catch (error) {
+    showToast(messenger, failureMessage("Couldn't delete.", error));
   }
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(toast(message));
 }
 
 String _songCount(int count) => '$count ${count == 1 ? 'song' : 'songs'}';
 
 enum _DeleteChoice { delete, hide }
 
-/// Names the songs about to go (three, then "+5 more"), with a red Delete
+/// Names the songs about to go (three, then "+5 more"), with Move to Trash
 /// and the safer "Hide from library instead", in thumb reach.
 class _DeleteSheet extends StatelessWidget {
   const _DeleteSheet({required this.songs});
@@ -544,20 +550,18 @@ class _DeleteSheet extends StatelessWidget {
             ),
           const SizedBox(height: 12),
           Text(
-            "The files are removed from your storage. This can't be "
-            'undone.',
+            'You can restore ${songs.length == 1 ? 'it' : 'them'} for '
+            '$trashDays days, with favorites and playlists, from '
+            'Settings › Library › Trash.',
             style: textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 16),
           FilledButton(
-            style: big.copyWith(
-              backgroundColor: WidgetStatePropertyAll(colors.error),
-              foregroundColor: WidgetStatePropertyAll(colors.onError),
-            ),
+            style: big,
             onPressed: () => pick(_DeleteChoice.delete),
-            child: Text('Delete $count'),
+            child: const Text('Move to Trash'),
           ),
           const SizedBox(height: 8),
           FilledButton.tonal(

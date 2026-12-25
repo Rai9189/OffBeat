@@ -427,6 +427,8 @@ void main() {
       ),
     );
     expect(await indexes(old), containsAll(['plays_by_song', 'plays_by_date']));
+    // And the Trash, new in version 8.
+    expect(await old.select(old.trashedSongs).get(), isEmpty);
     await old.close();
   });
 

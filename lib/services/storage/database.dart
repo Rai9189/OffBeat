@@ -72,6 +72,21 @@ class Plays extends Table {
   DateTimeColumn get playedAt => dateTime()();
 }
 
+/// Songs deleted in the last weeks, whose files wait in the Trash. Not rows
+/// of [Songs], so nothing else in the app sees them.
+@DataClassName('TrashRow')
+class TrashedSongs extends Table {
+  /// Also names the file in the Trash (TrashFiles).
+  IntColumn get id => integer().autoIncrement()();
+
+  /// Where the file was.
+  TextColumn get path => text()();
+  DateTimeColumn get deletedAt => dateTime()();
+
+  /// The song's row, playlists and plays as JSON (TrashRepository).
+  TextColumn get data => text()();
+}
+
 /// Simple key/value store for settings (folders, last song, theme, ...).
 @DataClassName('SettingRow')
 class Settings extends Table {
@@ -82,13 +97,15 @@ class Settings extends Table {
   Set<Column<Object>> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [Songs, Playlists, PlaylistSongs, Settings, Plays])
+@DriftDatabase(
+  tables: [Songs, Playlists, PlaylistSongs, Settings, Plays, TrashedSongs],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
     : super(executor ?? driftDatabase(name: 'offbeat'));
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -116,6 +133,7 @@ class AppDatabase extends _$AppDatabase {
         // Read again on the next scan, as for versions above.
         await customStatement('UPDATE songs SET size_bytes = NULL');
       }
+      if (from < 8) await m.createTable(trashedSongs);
     },
     beforeOpen: (details) async {
       // SQLite only enforces "onDelete: cascade" with this switched on.

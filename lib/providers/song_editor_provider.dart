@@ -30,7 +30,8 @@ class WriteAccessDenied implements Exception, UserFacingError {
 
 final songEditorProvider = Provider(SongEditor.new);
 
-/// Changes and deletes song files, and keeps the library in step.
+/// Changes song files, and keeps the library in step. Deleting them is
+/// trash_provider.dart's.
 class SongEditor {
   SongEditor(this._ref);
 
@@ -178,27 +179,6 @@ class SongEditor {
       ),
       lrcPath: lrcPath,
     );
-  }
-
-  /// Deletes the files of [songs] from the device and removes them from the
-  /// library, playlists and queue. Returns how many could not be deleted.
-  Future<int> delete(List<Song> songs) async {
-    if (!await requestWriteAccess()) throw const WriteAccessDenied();
-
-    final deleted = <String>{};
-    for (final song in songs) {
-      final file = File(song.path);
-      try {
-        await file.delete();
-        deleted.add(song.path);
-      } on FileSystemException {
-        if (!await file.exists()) deleted.add(song.path);
-      }
-    }
-    await _ref.read(audioHandlerProvider).removeSongs(deleted);
-    await _ref.read(songRepositoryProvider).delete(deleted);
-    await _ref.read(hiddenSongsProvider.notifier).show(deleted);
-    return songs.length - deleted.length;
   }
 
   // The isolate work lives in static methods: a closure made in an instance
