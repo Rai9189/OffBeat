@@ -108,6 +108,8 @@ class _Tab extends StatelessWidget {
       button: true,
       label: tab.label,
       excludeSemantics: true,
+      // The InkWell's own tap is left out along with its label.
+      onTap: onTap,
       child: InkWell(
         borderRadius: BorderRadius.circular(Radii.pill),
         onTap: onTap,

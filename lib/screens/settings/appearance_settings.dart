@@ -211,7 +211,7 @@ class _AppearanceSettingsScreenState
 }
 
 /// A background as a small picture of itself, with its name under it.
-class _BackdropTile extends StatelessWidget {
+class _BackdropTile extends StatefulWidget {
   const _BackdropTile({
     required this.width,
     required this.kind,
@@ -229,7 +229,17 @@ class _BackdropTile extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<_BackdropTile> createState() => _BackdropTileState();
+}
+
+class _BackdropTileState extends State<_BackdropTile> {
+  /// Reached with the Tab key: its frame says so.
+  var _focused = false;
+
+  @override
   Widget build(BuildContext context) {
+    final _BackdropTile(:width, :kind, :selected, :look, :coverPath, :onTap) =
+        widget;
     final colors = context.colors;
     final empty =
         (kind == Backdrop.photo && look.photoPath == null) ||
@@ -238,8 +248,10 @@ class _BackdropTile extends StatelessWidget {
       button: true,
       selected: selected,
       label: '${kind.label} background',
-      child: GestureDetector(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Radii.medium + 2),
         onTap: onTap,
+        onFocusChange: (focused) => setState(() => _focused = focused),
         child: SizedBox(
           width: width,
           child: Column(
@@ -253,8 +265,12 @@ class _BackdropTile extends StatelessWidget {
                   // A frame on every tile: the patterned ones (Vinyl, Speaker,
                   // Tape) blended into the page and looked switched off.
                   border: Border.all(
-                    color: selected ? colors.primary : colors.outlineVariant,
-                    width: 2,
+                    color: _focused
+                        ? colors.onSurface
+                        : selected
+                        ? colors.primary
+                        : colors.outlineVariant,
+                    width: _focused ? 4 : 2,
                   ),
                 ),
                 child: ClipRRect(

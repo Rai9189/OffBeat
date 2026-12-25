@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme.dart';
@@ -563,7 +564,7 @@ class _Equalizer extends ConsumerWidget {
             for (final (band, hz) in eq.frequencies.indexed)
               if (band < sound.bands.length)
                 Expanded(
-                  child: _Fader(
+                  child: EqualizerFader(
                     level: sound.bands[band].clamp(eq.minLevel, eq.maxLevel),
                     min: eq.minLevel,
                     max: eq.maxLevel,
@@ -604,8 +605,9 @@ class _Equalizer extends ConsumerWidget {
 
 /// A vertical mixer fader for one band, in millibels. Drag or tap to set.
 /// It claims vertical drags first, so moving it doesn't scroll the sheet.
-class _Fader extends StatelessWidget {
-  const _Fader({
+class EqualizerFader extends StatelessWidget {
+  const EqualizerFader({
+    super.key,
     required this.level,
     required this.min,
     required this.max,
@@ -637,9 +639,20 @@ class _Fader extends StatelessWidget {
       if (next != level) onChanged!(next.clamp(min, max));
     }
 
+    int after(int step) => ((db + step) * 100).clamp(min, max);
+    void nudge(int step) {
+      if (after(step) != level) onChanged!(after(step));
+    }
+
+    String spoken(int step) => '${(after(step) / 100).round()} dB';
+
     return Semantics(
       label: '$label Hz',
       value: '$db dB',
+      increasedValue: spoken(1),
+      decreasedValue: spoken(-1),
+      onIncrease: enabled ? () => nudge(1) : null,
+      onDecrease: enabled ? () => nudge(-1) : null,
       slider: true,
       child: Column(
         children: [
@@ -651,50 +664,71 @@ class _Fader extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: enabled ? (d) => setFrom(d.localPosition.dy) : null,
-            onVerticalDragUpdate: enabled
-                ? (d) => setFrom(d.localPosition.dy)
-                : null,
-            child: SizedBox(
-              height: _height,
-              width: 48,
-              child: Stack(
-                alignment: Alignment.topCenter,
-                children: [
-                  // Track, with a tick at 0 dB.
-                  Positioned(
-                    top: _knobHeight / 2,
-                    bottom: _knobHeight / 2,
-                    child: Container(
-                      width: 4,
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(2),
+          Focus(
+            canRequestFocus: enabled,
+            onKeyEvent: (_, event) {
+              final step = switch (event.logicalKey) {
+                LogicalKeyboardKey.arrowUp => 1,
+                LogicalKeyboardKey.arrowDown => -1,
+                _ => 0,
+              };
+              if (step == 0 || !enabled) return KeyEventResult.ignored;
+              if (event is! KeyUpEvent) nudge(step);
+              return KeyEventResult.handled;
+            },
+            child: Builder(
+              builder: (context) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: enabled ? (d) => setFrom(d.localPosition.dy) : null,
+                onVerticalDragUpdate: enabled
+                    ? (d) => setFrom(d.localPosition.dy)
+                    : null,
+                child: SizedBox(
+                  height: _height,
+                  width: 48,
+                  child: Stack(
+                    alignment: Alignment.topCenter,
+                    children: [
+                      // Track, with a tick at 0 dB.
+                      Positioned(
+                        top: _knobHeight / 2,
+                        bottom: _knobHeight / 2,
+                        child: Container(
+                          width: 4,
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  Positioned(
-                    top: _knobHeight / 2 + (1 - zero) * travel - 1,
-                    child: Container(
-                      width: 16,
-                      height: 2,
-                      color: colors.outline,
-                    ),
-                  ),
-                  Positioned(
-                    top: (1 - t) * travel,
-                    child: Container(
-                      width: _knobWidth,
-                      height: _knobHeight,
-                      decoration: BoxDecoration(
-                        color: enabled ? colors.primary : colors.outline,
-                        borderRadius: BorderRadius.circular(Radii.small / 2),
+                      Positioned(
+                        top: _knobHeight / 2 + (1 - zero) * travel - 1,
+                        child: Container(
+                          width: 16,
+                          height: 2,
+                          color: colors.outline,
+                        ),
                       ),
-                    ),
+                      Positioned(
+                        top: (1 - t) * travel,
+                        child: Container(
+                          width: _knobWidth,
+                          height: _knobHeight,
+                          decoration: BoxDecoration(
+                            color: enabled ? colors.primary : colors.outline,
+                            // Reached with the Tab key.
+                            border: Focus.of(context).hasFocus
+                                ? Border.all(color: colors.onSurface, width: 2)
+                                : null,
+                            borderRadius: BorderRadius.circular(
+                              Radii.small / 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),

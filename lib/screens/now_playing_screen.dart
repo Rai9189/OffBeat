@@ -212,6 +212,8 @@ class _RightClickMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
+      // Else screen readers find a second, nameless button here.
+      excludeFromSemantics: true,
       onSecondaryTapUp: (details) {
         final song = ref.read(currentSongProvider).value;
         if (song == null || !context.isWideLayout) return;

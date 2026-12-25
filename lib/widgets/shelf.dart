@@ -248,6 +248,8 @@ class _Card extends StatelessWidget {
     return SizedBox(
       width: size,
       child: GestureDetector(
+        // Else screen readers find a second, nameless button here.
+        excludeFromSemantics: true,
         onSecondaryTapUp: onMenu == null
             ? null
             : (details) => onMenu!(details.globalPosition),

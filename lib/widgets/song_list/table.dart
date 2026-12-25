@@ -65,6 +65,8 @@ class _SongRightClickState extends ConsumerState<SongRightClick> {
 
   @override
   Widget build(BuildContext context) => GestureDetector(
+    // Else screen readers find a second, nameless button here.
+    excludeFromSemantics: true,
     onSecondaryTapUp: _show,
     child: DecoratedBox(
       position: DecorationPosition.foreground,

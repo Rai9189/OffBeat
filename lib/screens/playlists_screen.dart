@@ -266,6 +266,8 @@ class _GridCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     return GestureDetector(
+      // Else screen readers find a second, nameless button here.
+      excludeFromSemantics: true,
       onSecondaryTap: onMore,
       child: InkWell(
         borderRadius: BorderRadius.circular(Radii.medium),
