@@ -25,6 +25,8 @@ class MainActivity : AudioServiceActivity() {
     private var japaneseChannel: MethodChannel? = null
     private var remuxChannel: MethodChannel? = null
     private var decodeChannel: MethodChannel? = null
+    private var installChannel: MethodChannel? = null
+    private val installer = ApkInstaller(this)
     private var pendingResult: MethodChannel.Result? = null
     private var pendingWriteResult: MethodChannel.Result? = null
     private var pendingWriteSettings: (() -> Unit)? = null
@@ -102,6 +104,17 @@ class MainActivity : AudioServiceActivity() {
         // Used by lib/services/natural_vocals_cache.dart.
         decodeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DECODE_CHANNEL)
             .apply { setMethodCallHandler(VocalCodec::handle) }
+        // Used by lib/services/update_install.dart.
+        installChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, INSTALL_CHANNEL)
+            .apply {
+                setMethodCallHandler { call, result ->
+                    if (call.method == "install") {
+                        installer.install(call.argument<String>("path")!!, result)
+                    } else {
+                        result.notImplemented()
+                    }
+                }
+            }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -115,6 +128,9 @@ class MainActivity : AudioServiceActivity() {
         remuxChannel = null
         decodeChannel?.setMethodCallHandler(null)
         decodeChannel = null
+        installChannel?.setMethodCallHandler(null)
+        installChannel = null
+        installer.dispose()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -219,6 +235,7 @@ class MainActivity : AudioServiceActivity() {
                 pendingWriteSettings?.invoke()
                 pendingWriteSettings = null
             }
+            ApkInstaller.REQUEST -> installer.onAllowed()
         }
     }
 
@@ -383,6 +400,7 @@ class MainActivity : AudioServiceActivity() {
         const val REMUX_CHANNEL = "offbeat/remux"
         const val DECODE_CHANNEL = "offbeat/decode"
         const val WIDGET_CHANNEL = "offbeat/widget"
+        const val INSTALL_CHANNEL = "offbeat/install"
         const val REQUEST_AUDIO = 4201
         const val REQUEST_WRITE = 4202
         const val REQUEST_WRITE_SETTINGS = 4203

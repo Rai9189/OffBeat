@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -13,23 +15,36 @@ import 'package:offbeat/providers/library_provider.dart';
 import 'package:offbeat/providers/play_count_provider.dart';
 import 'package:offbeat/providers/playback_memory_provider.dart';
 import 'package:offbeat/providers/player_provider.dart';
+import 'package:offbeat/providers/power_provider.dart';
 import 'package:offbeat/providers/song_sound_provider.dart';
+import 'package:offbeat/providers/trash_provider.dart';
+import 'package:offbeat/providers/update_provider.dart';
 import 'package:offbeat/services/storage/database.dart';
+import 'package:offbeat/services/storage/settings_repository.dart';
 import 'package:offbeat/services/storage/song_repository.dart';
+import 'package:offbeat/services/update_install.dart';
+import 'package:offbeat/services/updater.dart';
 import 'package:offbeat/services/windows_media.dart';
 
 Future<AppDatabase> pumpApp(
   WidgetTester tester, {
   List<Song> songs = const [],
+  Release? release,
+  bool playing = false,
+  bool popup = true,
 }) async {
   final db = AppDatabase(NativeDatabase.memory());
   if (songs.isNotEmpty) {
     await tester.runAsync(() => SongRepository(db).sync(songs));
   }
+  if (!popup) {
+    await tester.runAsync(() => SettingsRepository(db).setUpdatePopup(false));
+  }
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         databaseProvider.overrideWithValue(db),
+        if (playing) playingProvider.overrideWithValue(true),
         // Needs the real audio player; not available in widget tests.
         playbackMemoryProvider.overrideWithValue(null),
         songSoundProvider.overrideWith(_NoSongSound.new),
@@ -39,12 +54,39 @@ Future<AppDatabase> pumpApp(
         // Windows' media controls need the real player too.
         windowsMediaProvider.overrideWithValue(null),
         clipPlayerProvider.overrideWithValue(null),
+        updateInstallerProvider.overrideWith((ref) => _NoInstaller()),
+        trashSweepProvider.overrideWithValue(null),
+        latestReleaseProvider.overrideWithValue(
+          () async => release ?? (throw const SocketException('offline')),
+        ),
       ],
       child: const OffBeatApp(),
     ),
   );
   await tester.pumpAndSettle();
   return db;
+}
+
+/// Files can't be read in widget tests' made-up time.
+class _NoInstaller extends UpdateInstaller {
+  _NoInstaller() : super('unused');
+
+  @override
+  Future<String?> takeResult() async => null;
+
+  @override
+  Future<void> clear() async {}
+
+  @override
+  Future<String> download(
+    ReleaseFile file, {
+    void Function(double progress)? progress,
+    CancelToken? cancel,
+  }) async {
+    progress?.call(0.5);
+    await Future<void>.delayed(const Duration(seconds: 5));
+    return 'x';
+  }
 }
 
 /// Speed and pitch by song follow the real player; there's none in widget tests.
@@ -88,6 +130,134 @@ void main() {
     // The player bar waits for a song, like the mini player.
     expect(find.byTooltip('Full player'), findsNothing);
 
+    await closeApp(tester, db);
+  });
+
+  for (final (name, size, letters) in [
+    ('phone', const Size(360, 720), 1.0),
+    ('phone with big letters', const Size(360, 720), 1.3),
+    ('phone on its side', const Size(900, 400), 1.0),
+    ('laptop', const Size(1280, 800), 1.0),
+  ]) {
+    testWidgets('a new version pops up on a $name until closed', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = letters;
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      addTearDown(tester.view.reset);
+      final db = await pumpApp(
+        tester,
+        release: (
+          version: '99.0.0',
+          notes: "## What's new\n- Trash\n## Install\n- secret",
+          file: null,
+        ),
+      );
+      expect(find.text('OffBeat 99.0.0 is available'), findsOneWidget);
+      expect(find.text('Update'), findsOneWidget);
+      expect(find.text('Later'), findsOneWidget);
+      expect(find.text('•  Trash'), findsOneWidget);
+      expect(find.textContaining('secret'), findsNothing);
+
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Update'), findsNothing);
+      // Coming back to the app soon after doesn't bring it back.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('Update'), findsNothing);
+      await closeApp(tester, db);
+    });
+  }
+
+  testWidgets('Update downloads in the pop-up, or behind it', (tester) async {
+    final db = await pumpApp(
+      tester,
+      release: (
+        version: '99.0.0',
+        notes: '- Trash',
+        file: (name: 'x', url: 'x', bytes: 40 << 20, sha256: 'x'),
+      ),
+    );
+    expect(find.text('Download: 40 MB'), findsOneWidget);
+    await tester.tap(find.text('Update'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Downloading 20 of 40 MB'), findsOneWidget);
+    await tester.tap(find.text('Hide'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Downloading'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('OffBeat 99.0.0 is ready to install'), findsOneWidget);
+    await tester.tap(find.text('See'));
+    await tester.pumpAndSettle();
+    expect(find.text('Restart now'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    await closeApp(tester, db);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('no pop-up over the music, but Settings tells', (tester) async {
+    final db = await pumpApp(
+      tester,
+      release: (version: '99.0.0', notes: '', file: null),
+      playing: true,
+    );
+    expect(find.text('Update'), findsNothing);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('99.0.0 available'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await closeApp(tester, db);
+  });
+
+  testWidgets('without pop-ups a short message leads to it', (tester) async {
+    final db = await pumpApp(
+      tester,
+      release: (version: '99.0.0', notes: '', file: null),
+      playing: true,
+      popup: false,
+    );
+    expect(find.text('OffBeat 99.0.0 is available'), findsOneWidget);
+    expect(find.text('Update'), findsNothing);
+    await tester.tap(find.text('See'));
+    await tester.pumpAndSettle();
+    expect(find.text('Update'), findsOneWidget);
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+    expect(find.text('Update'), findsNothing);
+    await closeApp(tester, db);
+  });
+
+  testWidgets('About tells of a new version, and why a check failed', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = await pumpApp(tester);
+    expect(find.textContaining('is available'), findsNothing);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('About OffBeat'));
+    await tester.pumpAndSettle();
+    // The daily look failed quietly; the one asked for says why.
+    expect(find.text('Not checked yet'), findsOneWidget);
+    await tester.tap(find.text('Check for updates'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No internet connection'), findsOneWidget);
+
+    expect(find.textContaining('once a day for updates'), findsOneWidget);
+    expect(find.text('Pop-up for new versions'), findsOneWidget);
     await closeApp(tester, db);
   });
 

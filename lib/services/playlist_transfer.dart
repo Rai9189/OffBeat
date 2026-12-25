@@ -40,6 +40,7 @@ class PlaylistTransfer {
   /// Settings that belong to this device (folders, where playback stopped,
   /// the online switch) or are kept per song elsewhere in the file.
   static const _deviceSettings = {
+    'updateCheck',
     'musicFolders',
     'hiddenFolders',
     'hiddenSongs',

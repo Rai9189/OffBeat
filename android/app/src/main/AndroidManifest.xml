@@ -6,7 +6,7 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
-    <!-- Search covers online (iTunes, Google Images) -->
+    <!-- Search covers and lyrics online, look for a new OffBeat -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Edit tags and delete music files anywhere on the device -->
     <uses-permission
@@ -19,6 +19,8 @@
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Install a new OffBeat the user asked for (ApkInstaller.kt) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Equalizer and bass boost (SoundEffects.kt) -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Keep playing in the background (audio_service) -->

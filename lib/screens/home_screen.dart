@@ -35,6 +35,7 @@ import '../widgets/song_swap.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/sound_sheet.dart';
 import '../widgets/sync_status.dart';
+import '../widgets/update_dialog.dart';
 import '../widgets/volume_control.dart';
 import 'download_screen.dart';
 import 'edit_song_screen.dart';
@@ -101,6 +102,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     // The background providers run in BackgroundWork (app.dart).
     _listenForMessages();
+    listenForUpdates(context, ref);
     // Ctrl+F jumps to the library, which then opens its search field.
     ref.listen(searchRequestProvider, (_, _) => _selectTab(_libraryTab));
     // A finished download to edit (Download & edit, or the setting): opens

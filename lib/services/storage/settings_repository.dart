@@ -48,6 +48,8 @@ class SettingsRepository {
   static const _reduceBlur = 'reduceBlur';
   static const _reduceMotion = 'reduceMotion';
   static const _lyricsScript = 'lyricsScript';
+  static const _updatePopup = 'updatePopup';
+  static const _updateCheck = 'updateCheck';
   static const _romajiFixes = 'romajiFixes:';
 
   Future<List<String>> getMusicFolders() async {
@@ -344,6 +346,17 @@ class SettingsRepository {
   Future<bool> getReduceMotion() async => await _get(_reduceMotion) == 'true';
 
   Future<void> setReduceMotion(bool enabled) => _set(_reduceMotion, '$enabled');
+
+  /// A pop-up for a new OffBeat rather than a short message. On unless
+  /// turned off.
+  Future<bool> getUpdatePopup() async => await _get(_updatePopup) != 'false';
+
+  Future<void> setUpdatePopup(bool enabled) => _set(_updatePopup, '$enabled');
+
+  /// What the last look for a new version found (JSON, UpdateNotifier's).
+  Future<String?> getUpdateCheck() => _get(_updateCheck);
+
+  Future<void> setUpdateCheck(String json) => _set(_updateCheck, json);
 
   Future<String?> _get(String key) async {
     final row = await (_db.select(

@@ -211,11 +211,15 @@ class GlassAlert extends StatelessWidget {
     required this.title,
     required this.actions,
     this.content,
+    this.onClose,
   });
 
   final String title;
   final Widget? content;
   final List<GlassAlertAction> actions;
+
+  /// Shows an X in the corner that calls this.
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -249,26 +253,46 @@ class GlassAlert extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-                      child: Column(
-                        children: [
-                          Text(
-                            title,
-                            textAlign: TextAlign.center,
-                            style: textTheme.titleMedium,
+                    if (onClose case final onClose?)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: IconButton(
+                          tooltip: 'Close',
+                          icon: const Icon(Icons.close_rounded, size: 20),
+                          color: colors.onSurfaceVariant,
+                          onPressed: onClose,
+                        ),
+                      ),
+                    // Scrolls when big text leaves no room for the buttons.
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            20,
+                            onClose == null ? 20 : 0,
+                            20,
+                            16,
                           ),
-                          if (content case final content?) ...[
-                            const SizedBox(height: 8),
-                            DefaultTextStyle.merge(
-                              textAlign: TextAlign.center,
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: colors.onSurfaceVariant,
+                          child: Column(
+                            children: [
+                              Text(
+                                title,
+                                textAlign: TextAlign.center,
+                                style: textTheme.titleMedium,
                               ),
-                              child: content,
-                            ),
-                          ],
-                        ],
+                              if (content case final content?) ...[
+                                const SizedBox(height: 8),
+                                DefaultTextStyle.merge(
+                                  textAlign: TextAlign.center,
+                                  style: textTheme.bodyMedium?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                  child: content,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     for (final action in actions) ...[

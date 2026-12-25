@@ -187,3 +187,25 @@ class _IconKey extends StatelessWidget {
     child: Icon(icon, size: 18, color: context.colors.onSurface),
   );
 }
+
+/// A quiet note under a card.
+class _Footnote extends StatelessWidget {
+  const _Footnote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => settingsColumn(
+    Padding(
+      padding: const EdgeInsets.fromLTRB(32, 8, 32, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: Text(
+          text,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: context.colors.onSurfaceVariant),
+        ),
+      ),
+    ),
+  );
+}

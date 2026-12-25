@@ -18,6 +18,8 @@ import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/playlist_provider.dart';
 import '../providers/theme_provider.dart';
+import '../providers/trash_provider.dart';
+import '../providers/update_provider.dart';
 import '../services/backdrop_photo.dart';
 import '../services/sync.dart';
 import '../widgets/app_backdrop.dart';
@@ -26,12 +28,15 @@ import '../widgets/dialogs.dart';
 import '../widgets/glass.dart';
 import '../widgets/sound_sheet.dart';
 import '../widgets/song_tile.dart';
+import '../widgets/update_dialog.dart';
 import '../models/song.dart';
 import 'library_check_screen.dart';
 import 'library_settings_screen.dart';
 import 'playlists_screen.dart';
+import 'trash_screen.dart';
 import '../widgets/toast.dart';
 
+part 'settings/about_settings.dart';
 part 'settings/appearance_settings.dart';
 part 'settings/settings_pages.dart';
 part 'settings/settings_widgets.dart';
@@ -133,7 +138,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 selected: shown(AboutScreen),
                 icon: Icons.info_rounded,
                 title: 'About OffBeat',
-                value: 'Version $appVersionLabel',
+                value: switch (ref.watch(
+                  updateProvider.select((u) => u.newer?.version),
+                )) {
+                  null => 'Version $appVersionLabel',
+                  final newer => '$newer available',
+                },
                 onTap: () => open(const AboutScreen()),
               ),
             ],

@@ -23,7 +23,7 @@ class WatchedPages extends Notifier<int> {
 }
 
 /// Whether music is playing now.
-final _playingProvider = Provider<bool>(
+final playingProvider = Provider<bool>(
   (ref) => ref.watch(
     playerStateProvider.select((state) {
       final player = state.value;
@@ -48,7 +48,7 @@ class _PlayedLately extends Notifier<bool> {
   @override
   bool build() {
     ref.onDispose(() => _timer?.cancel());
-    ref.listen(_playingProvider, (_, playing) {
+    ref.listen(playingProvider, (_, playing) {
       _timer?.cancel();
       if (playing) {
         state = true;
@@ -56,7 +56,7 @@ class _PlayedLately extends Notifier<bool> {
         _timer = Timer(screenGrace, () => state = false);
       }
     });
-    return ref.read(_playingProvider);
+    return ref.read(playingProvider);
   }
 }
 
@@ -65,7 +65,7 @@ class _PlayedLately extends Notifier<bool> {
 /// in the last [screenGrace]). Watch it once (BackgroundWork does).
 final keepAwakeProvider = Provider<void>((ref) {
   if (!Platform.isWindows) return;
-  final playing = ref.watch(_playingProvider);
+  final playing = ref.watch(playingProvider);
   final playedLately = ref.watch(_playedLatelyProvider);
   final downloading = ref.watch(
     downloadProvider.select(
