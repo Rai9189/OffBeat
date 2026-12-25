@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offbeat/core/theme.dart';
+import 'package:offbeat/widgets/glass.dart';
 
 void main() {
   test('every skin and accent keeps text readable', () {
@@ -63,5 +64,52 @@ void main() {
       AppTheme.readableOn(OffBeatColors.accent, OffBeatColors.ink),
       OffBeatColors.accent,
     );
+  });
+
+  test('error text reads on pages, cards and pop-ups', () {
+    for (final skin in Skin.values) {
+      for (final brightness in Brightness.values) {
+        // Black is always dark.
+        if (brightness != (skin.brightness ?? brightness)) continue;
+        final colors = AppTheme.build(
+          skin: skin,
+          brightness: brightness,
+          accent: OffBeatColors.accent,
+        ).colorScheme;
+        for (final behind in [
+          colors.surface,
+          colors.surfaceContainer,
+          colors.surfaceContainerHigh,
+        ]) {
+          expect(
+            AppTheme.contrast(colors.error, behind),
+            greaterThanOrEqualTo(4.5),
+            reason: '$skin $brightness on $behind',
+          );
+        }
+      }
+    }
+  });
+
+  test('names on the tab bar read over a white or black cover', () {
+    for (final (brightness, cover) in [
+      (Brightness.dark, const Color(0xFFFFFFFF)),
+      (Brightness.dark, const Color(0xFF000000)),
+      (Brightness.light, const Color(0xFFFFFFFF)),
+    ]) {
+      final colors = AppTheme.build(
+        skin: Skin.standard,
+        brightness: brightness,
+        accent: OffBeatColors.accent,
+      ).colorScheme;
+      expect(
+        AppTheme.contrast(
+          colors.onSurfaceVariant,
+          Color.alphaBlend(colors.glassRaised, cover),
+        ),
+        greaterThanOrEqualTo(4.5),
+        reason: '$brightness over $cover',
+      );
+    }
   });
 }

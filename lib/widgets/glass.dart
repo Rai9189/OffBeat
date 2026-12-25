@@ -143,11 +143,12 @@ class _RenderScreenAligned extends RenderProxyBox {
 }
 
 /// Tint for floating glass pieces: a step above the page, so they read as
-/// cards even over an empty background. Light mode is nearly solid: the
-/// page dimmed behind a sheet showed through and made it a muddy grey.
+/// cards even over an empty background. Nearly solid: in light mode the
+/// page dimmed behind a sheet showed through and made it a muddy grey, in
+/// dark mode a white cover made the names of the tabs hard to read.
 extension GlassColors on ColorScheme {
   Color get glassRaised => surfaceContainerHigh.withValues(
-    alpha: brightness == Brightness.light ? 0.94 : 0.78,
+    alpha: brightness == Brightness.light ? 0.94 : 0.96,
   );
 }
 

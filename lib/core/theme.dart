@@ -140,7 +140,13 @@ abstract final class AppTheme {
           palette.background,
         ),
         onSecondaryContainer: palette.text,
-        error: dark ? OffBeatColors.peak : const Color(0xFFB3361F),
+        // Lightened until it reads on pop-ups, the lightest dark there is.
+        error: dark
+            ? readableOn(
+                OffBeatColors.peak,
+                skin == Skin.standard ? OffBeatColors.raised : palette.surface,
+              )
+            : const Color(0xFFB3361F),
         onError: dark ? OffBeatColors.ink : Colors.white,
         surface: palette.background,
         onSurface: palette.text,
