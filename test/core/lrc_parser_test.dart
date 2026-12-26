@@ -165,6 +165,25 @@ void main() {
       );
     });
 
+    test('finds the translation however its time is written', () {
+      for (final lrc in [
+        '[00:12.30]a\n[00:12.300]A',
+        '[0:12.30]a\n[00:12.30]A',
+        '[00:12.30][00:40.00]a\n[00:12.30]A\n[00:40.00]B',
+        '[00:12.30][00:40.00]a\n[00:40.00]B',
+      ]) {
+        expect(lyricTranslations(lrc), isNotNull, reason: lrc);
+        final left = withoutTranslations(lrc);
+        expect(parseLrc(left).map((l) => l.translation), everyElement(isNull));
+        expect(parseLrc(left).map((l) => l.text), everyElement('a'));
+      }
+    });
+
+    test('a line only partly at an earlier time stays', () {
+      const lrc = '[00:10.00]a\n[00:10.00][00:20.00]b';
+      expect(withoutTranslations(lrc), lrc);
+    });
+
     test('plain lyrics only when known to alternate', () {
       expect(withoutTranslations('一\none\n二\ntwo'), '一\none\n二\ntwo');
       expect(

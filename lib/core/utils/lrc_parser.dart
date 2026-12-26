@@ -221,27 +221,33 @@ List<List<String>> lyricVerses(String text) {
 final _timedRow = RegExp(r'^((?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+)(.*)$');
 
 /// Calls [line] for each synced row a translation goes with (time tags,
-/// words) and [other] for every other row. A row repeating an earlier time
-/// is already a translation; it goes to [old].
+/// words) and [other] for every other row. A row with only earlier times is
+/// already a translation; it goes to [old]. Times are compared as times, as
+/// [parseLrc] does: [00:12.30] is [00:12.300], and a line with several times
+/// may have a translation at each.
 void _eachLrcRow(
   String lyrics, {
   required void Function(String raw, String tags, String words) line,
   void Function(String raw)? other,
   void Function(String raw)? old,
 }) {
-  final seen = <String>{};
+  final seen = <Duration>{};
   for (final raw in const LineSplitter().convert(lyrics)) {
     final match = _timedRow.firstMatch(raw.trim());
     final words = match?[2]!.trim() ?? '';
     if (match == null || words.isEmpty) {
       other?.call(raw);
-    } else if (seen.add(match[1]!)) {
+      // toList: every time is noted, not only up to the first new one.
+    } else if (_times(match[1]!).where(seen.add).toList().isNotEmpty) {
       line(raw, match[1]!, words);
     } else {
       old?.call(raw);
     }
   }
 }
+
+Iterable<Duration> _times(String tags) =>
+    _timeTag.allMatches(tags).map(_toDuration);
 
 /// The lyric lines a translation pairs with, verse by verse. Synced lyrics
 /// are one verse: LRC doesn't mark where verses end.
@@ -334,17 +340,24 @@ String addTranslation(String lyrics, String translation) {
 /// without one. Null when nothing is translated. Synced lyrics only: plain
 /// ones don't mark which lines are the translation.
 List<String>? lyricTranslations(String lyrics) {
-  final rows = <String, String?>{};
+  final rows = <String?>[];
+  // Which row has the line of each time.
+  final at = <Duration, int>{};
   _eachLrcRow(
     lyrics,
-    line: (_, tags, _) => rows[tags] = null,
+    line: (_, tags, _) {
+      for (final time in _times(tags)) {
+        at.putIfAbsent(time, () => rows.length);
+      }
+      rows.add(null);
+    },
     old: (raw) {
       final match = _timedRow.firstMatch(raw.trim())!;
-      rows[match[1]!] ??= match[2]!.trim();
+      rows[at[_times(match[1]!).first]!] ??= match[2]!.trim();
     },
   );
-  if (rows.values.every((t) => t == null)) return null;
-  return [for (final t in rows.values) t ?? ''];
+  if (rows.every((t) => t == null)) return null;
+  return [for (final t in rows) t ?? ''];
 }
 
 /// [lyrics] without the translation under their lines: synced lyrics lose
