@@ -1,5 +1,9 @@
 part of '../edit_song_screen.dart';
 
+/// Marks the route with [song]'s Lyrics page, as its arguments. Not as its
+/// name: Flutter reads that as a web address, and a Windows path isn't one.
+String lyricsPageName(Song song) => 'lyrics ${song.path}';
+
 /// What the Lyrics page's ⋮ menu takes away, leaving the rest.
 enum _LyricsRemoval {
   translation('Remove translation', Icons.translate_rounded, null),
@@ -36,6 +40,7 @@ extension _LyricsRows on _EditSongScreenState {
   /// Lyrics get a page of their own, with room to read and type.
   Future<void> _openLyrics() => Navigator.of(context).push(
     MaterialPageRoute<void>(
+      settings: RouteSettings(arguments: lyricsPageName(_song)),
       builder: (context) => SongPage(
         title: 'Lyrics',
         song: _song,
@@ -134,11 +139,11 @@ extension _LyricsRows on _EditSongScreenState {
                           icon: const Icon(Icons.timer_outlined),
                           label: Text(synced ? 'Sync again' : 'Sync lyrics'),
                         );
-                        // Named on the laptop, where there is room;
-                        // icons with a tooltip on a phone.
+                        // Shorter names on a phone, so they fit.
                         final named = context.isWideLayout;
                         Widget tool(
                           String label,
+                          String short,
                           IconData icon,
                           VoidCallback? onPressed,
                         ) => named
@@ -147,45 +152,71 @@ extension _LyricsRows on _EditSongScreenState {
                                 label: Text(label),
                                 onPressed: onPressed,
                               )
-                            : IconButton.outlined(
-                                tooltip: label,
-                                icon: Icon(icon),
-                                onPressed: onPressed,
+                            : Tooltip(
+                                message: label,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                  ),
+                                  icon: Icon(icon, size: 18),
+                                  label: Text(short),
+                                  onPressed: onPressed,
+                                ),
                               );
                         final empty = _lyrics.text.trim().isEmpty;
                         final tools = [
                           tool(
                             'Add translation',
+                            'Translation',
                             Icons.translate_rounded,
                             empty ? null : _addTranslation,
                           ),
                           // Romaji only mean something for another script.
                           if (hasForeignScript([_lyrics.text]))
-                            tool('Add romaji', Icons.abc_rounded, _addRomaji),
+                            tool(
+                              'Add romaji',
+                              'Romaji',
+                              Icons.abc_rounded,
+                              _addRomaji,
+                            ),
                           // Always there for plain lyrics, in case the
                           // card above didn't spot a mix.
                           if (!synced)
                             tool(
                               'Sort lines',
+                              'Sort lines',
                               Icons.format_list_numbered_rounded,
                               empty ? null : _sortLines,
                             ),
-                          if (synced) ...[
-                            Tooltip(
-                              message: 'All lines 0.5 s earlier',
-                              child: OutlinedButton(
-                                onPressed: () => shift(-500),
-                                child: const Text('−0.5s'),
-                              ),
+                          // Kept side by side when the row wraps.
+                          if (synced)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 4,
+                              children: [
+                                for (final (millis, label, says) in const [
+                                  (-500, '−0.5s', 'All lines 0.5 s earlier'),
+                                  (500, '+0.5s', 'All lines 0.5 s later'),
+                                ])
+                                  Tooltip(
+                                    message: says,
+                                    child: OutlinedButton(
+                                      style: named
+                                          ? null
+                                          : OutlinedButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                  ),
+                                            ),
+                                      onPressed: () => shift(millis),
+                                      child: Text(label),
+                                    ),
+                                  ),
+                              ],
                             ),
-                            Tooltip(
-                              message: 'All lines 0.5 s later',
-                              child: OutlinedButton(
-                                onPressed: () => shift(500),
-                                child: const Text('+0.5s'),
-                              ),
-                            ),
-                          ],
                         ];
                         // The laptop: one row, the button its own size (full
                         // width is too far to scan). The phone: the button
@@ -211,8 +242,8 @@ extension _LyricsRows on _EditSongScreenState {
                           spacing: 8,
                           children: [
                             sync,
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                            Wrap(
+                              alignment: WrapAlignment.center,
                               spacing: 4,
                               children: tools,
                             ),

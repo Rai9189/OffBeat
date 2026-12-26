@@ -3,11 +3,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offbeat/models/song.dart';
 import 'package:offbeat/providers/database_provider.dart';
 import 'package:offbeat/providers/player_provider.dart';
+import 'package:offbeat/providers/song_editor_provider.dart';
 import 'package:offbeat/services/lyrics_loader.dart';
 import 'package:offbeat/services/storage/database.dart';
 import 'package:offbeat/widgets/lyrics_view.dart';
+
+/// Keeps what would be written into the song.
+class _Editor extends SongEditor {
+  _Editor(super.ref);
+
+  static final saved = <String>[];
+
+  @override
+  Future<Song> saveLyrics(Song song, String lyrics, {String? lrcPath}) async {
+    saved.add(lyrics);
+    return song;
+  }
+}
 
 Future<AppDatabase> pumpLyrics(
   WidgetTester tester,
@@ -20,6 +35,14 @@ Future<AppDatabase> pumpLyrics(
       overrides: [
         databaseProvider.overrideWithValue(db),
         positionProvider.overrideWith((ref) => Stream.value(Duration.zero)),
+        if (songPath != null) ...[
+          currentSongProvider.overrideWithBuild(
+            (_, _) => AsyncData(
+              Song(path: songPath, title: 'Song', artist: 'Artist'),
+            ),
+          ),
+          songEditorProvider.overrideWith(_Editor.new),
+        ],
       ],
       child: MaterialApp(
         home: Scaffold(
@@ -125,6 +148,106 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await db.close();
   });
+
+  testWidgets('Edit takes only the translation away, with Undo', (
+    tester,
+  ) async {
+    _Editor.saved.clear();
+    const lrc = '[00:00.00]Hello\n[00:00.000]Halo\n[00:05.00]Goodbye';
+    final db = await pumpLyrics(tester, lrc, songPath: '/music/song.mp3');
+
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove my romaji'), findsNothing);
+    await tester.tap(find.text('Remove translation'));
+    await tester.pumpAndSettle();
+    expect(_Editor.saved.last, '[00:00.00]Hello\n[00:05.00]Goodbye');
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(_Editor.saved.last, lrc);
+
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+  });
+
+  testWidgets('Edit fixes the timing of the line being sung', (tester) async {
+    _Editor.saved.clear();
+    final db = await pumpLyrics(
+      tester,
+      '[00:00.00]Hello\n[00:05.00]Goodbye',
+      songPath: '/music/song.mp3',
+    );
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    // Nothing translated: nothing to take away.
+    expect(find.text('Remove translation'), findsNothing);
+    await tester.tap(find.text("Fix this line's timing"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('+0.5'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(_Editor.saved.single, '[00:00.50]Hello\n[00:05.00]Goodbye');
+
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+  });
+
+  testWidgets('Edit puts my romaji back to the automatic one', (tester) async {
+    final db = await pumpLyrics(
+      tester,
+      '[00:00.00]剣だ\n[00:05.00]さようなら',
+      songPath: '/music/song.mp3',
+    );
+    await tester.longPress(find.text('剣だ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fix romaji'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Tsurugi da yo');
+    await tester.tap(find.text('Save line'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove my romaji'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tsurugi da yo'), findsNothing);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tsurugi da yo'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await db.close();
+  });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('Edit and every button fit a small phone, text ×$scale', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      final db = await pumpLyrics(
+        tester,
+        '[00:00.00]ありがとう\n[00:00.00]Thanks\n[00:05.00]さようなら',
+        songPath: '/music/song.mp3',
+      );
+      // Just outside the pill still counts as a tap on it.
+      final pill = tester.getRect(find.byTooltip('Romanized'));
+      await tester.tapAt(pill.bottomCenter + const Offset(0, 4));
+      await tester.pumpAndSettle();
+      expect(find.text('arigatou'), findsOneWidget);
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Find other lyrics'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await db.close();
+    });
+  }
 
   testWidgets('a kanji fixed by hand reads that way in the romaji', (
     tester,

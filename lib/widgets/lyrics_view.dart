@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:math' show max, min;
 import 'dart:ui' show ImageFilter;
@@ -20,6 +21,7 @@ import '../screens/edit_song_screen.dart';
 import '../services/cover_search.dart';
 import '../services/lyrics_loader.dart';
 import '../services/romanizer.dart';
+import '../services/sort_lines.dart' show looksSorted;
 import 'cover_art.dart';
 import 'glass.dart';
 import 'lyric_share_sheet.dart';
@@ -27,6 +29,7 @@ import 'lyrics_search_sheet.dart';
 import 'player_shortcuts.dart' show pagesNavigatorKey;
 import 'toast.dart';
 
+part 'lyrics/edit_menu.dart';
 part 'lyrics/lyrics_parts.dart';
 part 'lyrics/no_lyrics.dart';
 part 'lyrics/romaji_fix_sheet.dart';
@@ -98,10 +101,10 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
   late final bool _romaji =
       widget.songPath != null && !_foreign && looksLikeRomaji(_texts);
 
-  /// Replaces romaji lyrics with ones in the song's own script, picked
-  /// from LRCLIB; their translation comes along when it fits. Undo puts the
-  /// romaji back.
-  Future<void> _findOriginal() async {
+  /// Replaces the lyrics with others found online; their translation comes
+  /// along when it fits. With [original], only ones in the song's own script
+  /// show, to replace romaji. Undo puts the old ones back.
+  Future<void> _findOther({bool original = false}) async {
     final song = ref.read(currentSongProvider).value;
     if (song == null || song.path != widget.songPath) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -114,12 +117,13 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
         song.title,
       ),
       songDuration: song.duration,
-      original: true,
+      original: original,
     );
     if (picked == null || !mounted) return;
     final change = await replaceLyrics(context, old: old.text, picked: picked);
     if (change == null) return;
     const failed = _saveFailed;
+    final done = original ? 'Original lyrics saved' : 'Lyrics replaced';
     try {
       final saved = await editor.saveLyrics(
         song,
@@ -129,9 +133,8 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
       messenger.showSnackBar(
         toast(
           change.droppedTranslation
-              ? 'Original lyrics saved. Add the translation again in '
-                    'Edit › Lyrics.'
-              : 'Original lyrics saved',
+              ? '$done. Add the translation again in Edit › Edit all lyrics.'
+              : done,
           actionLabel: 'Undo',
           onAction: () => editor
               .saveLyrics(saved, old.text, lrcPath: old.lrcPath)
@@ -239,59 +242,82 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
         _romaji &&
         path != null &&
         !ref.watch(romajiHintOffProvider).contains(path);
-    if (!_foreign && !_translated && !hint) return content;
-    // Original, romanized or both, and the translation: only offered for
-    // lyrics that have them.
+    if (path == null && !_foreign && !_translated) return content;
+    // Edit, then original, romanized or both, and the translation: only
+    // offered for lyrics that have them.
     // A row of its own above the lines, so it never covers one.
     return Column(
       children: [
         if (hint) ...[
           _RomajiHint(
-            onFind: _findOriginal,
+            onFind: () => _findOther(original: true),
             onClose: () =>
                 ref.read(romajiHintOffProvider.notifier).hide([path]),
           ),
           const SizedBox(height: 8),
         ],
-        if (_foreign || _translated)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+        SizedBox(
+          width: double.infinity,
+          // Large text on a narrow phone: the pills go under Edit.
+          child: Wrap(
+            alignment: path == null
+                ? WrapAlignment.end
+                : WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (_foreign)
-                _Pill(
-                  selected: LyricsScript.values.indexOf(script),
-                  segments: [
-                    for (final (option, label) in const [
-                      (LyricsScript.original, 'あ'),
-                      (LyricsScript.romanized, 'A'),
-                      (LyricsScript.both, 'あA'),
-                    ])
-                      (
-                        label: label,
-                        tooltip: option.label,
-                        onTap: () =>
-                            ref.read(lyricsScriptProvider.notifier).set(option),
-                      ),
-                  ],
+              if (path != null)
+                TextButton.icon(
+                  onPressed: _editMenu,
+                  style: TextButton.styleFrom(
+                    foregroundColor: context.colors.onSurface,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Edit'),
                 ),
-              if (_foreign && _translated) const SizedBox(width: 8),
-              if (_translated)
-                _Pill(
-                  selected: _showTranslation ? 0 : null,
-                  segments: [
-                    (
-                      label: '文A',
-                      tooltip: _showTranslation
-                          ? 'Hide translation'
-                          : 'Show translation',
-                      onTap: () =>
-                          setState(() => _showTranslation = !_showTranslation),
-                    ),
+              if (_foreign || _translated)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_foreign)
+                      _Pill(
+                        selected: LyricsScript.values.indexOf(script),
+                        segments: [
+                          for (final (option, label) in const [
+                            (LyricsScript.original, 'あ'),
+                            (LyricsScript.romanized, 'A'),
+                            (LyricsScript.both, 'あA'),
+                          ])
+                            (
+                              label: label,
+                              tooltip: option.label,
+                              onTap: () => ref
+                                  .read(lyricsScriptProvider.notifier)
+                                  .set(option),
+                            ),
+                        ],
+                      ),
+                    if (_foreign && _translated) const SizedBox(width: 8),
+                    if (_translated)
+                      _Pill(
+                        selected: _showTranslation ? 0 : null,
+                        segments: [
+                          (
+                            label: '文A',
+                            tooltip: _showTranslation
+                                ? 'Hide translation'
+                                : 'Show translation',
+                            onTap: () => setState(
+                              () => _showTranslation = !_showTranslation,
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
             ],
           ),
-        const SizedBox(height: 4),
+        ),
         Expanded(child: content),
       ],
     );

@@ -241,76 +241,92 @@ class _Pill extends StatelessWidget {
   static const _width = 52.0;
   static const _height = 36.0;
 
+  /// Room above and below that takes taps too: 48 high in all, as a
+  /// finger needs.
+  static const _around = 6.0;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final motion = context.motion(const Duration(milliseconds: 250));
     final n = segments.length;
     final at = selected ?? 0;
-    return Glass(
-      color: colors.onSurface.withValues(alpha: 0.1),
-      borderRadius: BorderRadius.circular(Radii.pill),
-      child: SizedBox(
-        width: _width * n,
-        height: _height,
-        child: Stack(
-          children: [
-            AnimatedAlign(
-              alignment: Alignment(n == 1 ? 0 : -1 + 2 * at / (n - 1), 0),
-              duration: motion,
-              curve: Curves.easeOutCubic,
-              child: AnimatedOpacity(
-                opacity: selected == null ? 0 : 1,
-                duration: motion,
-                child: Container(
-                  width: _width,
-                  height: _height,
-                  decoration: ShapeDecoration(
-                    shape: const StadiumBorder(),
-                    color: colors.primary,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      // The segments themselves are the buttons for a screen reader.
+      excludeFromSemantics: true,
+      onTapUp: (tap) {
+        HapticFeedback.selectionClick();
+        segments[(tap.localPosition.dx ~/ _width).clamp(0, n - 1)].onTap();
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: _around),
+        child: Glass(
+          color: colors.onSurface.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(Radii.pill),
+          child: SizedBox(
+            width: _width * n,
+            height: _height,
+            child: Stack(
+              children: [
+                AnimatedAlign(
+                  alignment: Alignment(n == 1 ? 0 : -1 + 2 * at / (n - 1), 0),
+                  duration: motion,
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedOpacity(
+                    opacity: selected == null ? 0 : 1,
+                    duration: motion,
+                    child: Container(
+                      width: _width,
+                      height: _height,
+                      decoration: ShapeDecoration(
+                        shape: const StadiumBorder(),
+                        color: colors.primary,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            Material(
-              type: MaterialType.transparency,
-              child: Row(
-                children: [
-                  for (final (i, segment) in segments.indexed)
-                    Tooltip(
-                      message: segment.tooltip,
-                      child: InkWell(
-                        // The touch ripple keeps to the pill's shape.
-                        customBorder: const StadiumBorder(),
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          segment.onTap();
-                        },
-                        child: SizedBox(
-                          width: _width,
-                          height: _height,
-                          child: Center(
-                            child: AnimatedDefaultTextStyle(
-                              duration: motion,
-                              style: DefaultTextStyle.of(context).style
-                                  .copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    // The one in use in the accent; the
-                                    // others quiet.
-                                    color: i == selected
-                                        ? colors.onPrimary
-                                        : colors.onSurfaceVariant,
-                                  ),
-                              child: Text(segment.label),
+                Material(
+                  type: MaterialType.transparency,
+                  child: Row(
+                    children: [
+                      for (final (i, segment) in segments.indexed)
+                        Tooltip(
+                          message: segment.tooltip,
+                          child: InkWell(
+                            // The touch ripple keeps to the pill's shape.
+                            customBorder: const StadiumBorder(),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              segment.onTap();
+                            },
+                            child: SizedBox(
+                              width: _width,
+                              height: _height,
+                              child: Center(
+                                child: AnimatedDefaultTextStyle(
+                                  duration: motion,
+                                  style: DefaultTextStyle.of(context).style
+                                      .copyWith(
+                                        fontWeight: FontWeight.w800,
+                                        // The one in use in the accent; the
+                                        // others quiet.
+                                        color: i == selected
+                                            ? colors.onPrimary
+                                            : colors.onSurfaceVariant,
+                                      ),
+                                  child: Text(segment.label),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                ],
-              ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
