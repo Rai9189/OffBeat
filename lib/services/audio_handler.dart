@@ -647,11 +647,18 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
         }
       } finally {
         if (quiet) _jumping = false;
+        if (bridge != null) await _dropBridge(bridge);
       }
       // Renamed with karaoke on: the entry plays its karaoke file again.
       if (renamed && track != null) unawaited(_swapPlayedFiles());
     }
   }
+
+  /// The second player sounding while [_player] reopens a song, and when
+  /// that is over: Next or a seek waits for it, as [_player] is about to be
+  /// sent back to the song's spot.
+  AudioPlayer? _bridge;
+  Completer<void>? _bridgeOver;
 
   /// Starts a second player on [file] at [_player]'s spot and moves the
   /// sound over to it, so a save is heard without a break: [copy] plays a
@@ -675,16 +682,19 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       await player.setSpeed(_player.speed);
       await player.setPitch(_player.pitch);
       await player.setVolume(0);
+      if (Platform.isAndroid) _mirrorEffects(player);
       await player.seek(_player.position + _handOverLead);
       player.play();
       if (!await _lineUp(player, _player, () => _player.playing)) {
         throw StateError('The bridge player did not start');
       }
       await _crossover(_player, player, _player.volume);
+      _bridge = player;
+      _bridgeOver = Completer();
       return (player: player, copy: copied);
     } catch (_) {
       await _player.setVolume(_volume);
-      await player.dispose();
+      await _dispose(player);
       if (copied != null) await _deleteQuietly(copied);
       return null;
     }
@@ -701,8 +711,15 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     try {
       final volume = other.volume;
       await _player.setVolume(0);
+      if (!other.playing) {
+        // Paused meanwhile: it stays so, where the sound stopped.
+        await _player.seek(other.position, index: index);
+        await _player.setVolume(volume);
+        return;
+      }
       await _player.seek(other.position + _handOverLead, index: index);
-      unawaited(_player.play());
+      // Paused during that seek.
+      if (other.playing) unawaited(_player.play());
       if (track != null) {
         await _player.processingStateStream
             .firstWhere((state) => state == ProcessingState.ready)
@@ -715,9 +732,18 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       // Not lined up: the song still plays on, a little off for a moment.
       await _player.setVolume(_volume);
     } finally {
-      await other.dispose();
-      if (bridge.copy case final copy?) await _deleteQuietly(copy);
+      await _dropBridge(bridge);
     }
+  }
+
+  /// Ends [bridge] and lets waiting jumps go on; nothing when it was ended.
+  Future<void> _dropBridge(({AudioPlayer player, String? copy}) bridge) async {
+    if (_bridge != bridge.player) return;
+    _bridge = null;
+    _bridgeOver?.complete();
+    _bridgeOver = null;
+    await _dispose(bridge.player);
+    if (bridge.copy case final copy?) await _deleteQuietly(copy);
   }
 
   /// Moves the sound from [from] to [to] in a short crossover.
@@ -930,8 +956,13 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     // Not while a jump or crossfade sets the volume.
     final fade = playing && !_jumping && _tail == null;
     if (fade) _jumping = true;
+    // The phone: the old file sounds on from a second player until the new
+    // one is there; failing that, faded out and in again.
+    final bridge = fade && Platform.isAndroid
+        ? await _startBridge(files[current], copy: false)
+        : null;
     try {
-      if (fade) await _rampVolume(_player.volume, 0);
+      if (fade && bridge == null) await _rampVolume(_player.volume, 0);
       // As in withFileReleased, which works on Windows; adding beside the
       // playing entry and jumping there loses track in just_audio_media_kit.
       await _player.stop();
@@ -942,7 +973,9 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       // gave a moment of the next song.
       await _player.seek(position, index: current);
       await _applyPitch();
-      if (playing) {
+      if (bridge != null) {
+        await _endBridge(bridge, current, null);
+      } else if (playing) {
         unawaited(_player.play());
         if (fade) {
           // Fading in before the new file sounds would only cut it in.
@@ -959,6 +992,8 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       }
     } finally {
       if (fade) _jumping = false;
+      // The swap failed before the sound could go back.
+      if (bridge != null) await _dropBridge(bridge);
     }
   }
 
@@ -1156,6 +1191,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> pause() async {
     // A song still fading out stops with the rest.
     await _endTail();
+    await _bridge?.pause();
     await _player.pause();
   }
 
@@ -1172,6 +1208,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Seeks in the current song, first reloading it if its file was
   /// rewritten while it played (see [_rewritten]).
   Future<void> _seekInSong(Duration position) async {
+    await _bridgeOver?.future;
     final live = _live[_fileAt(_player.currentIndex)];
     if (live != null && !live(position)) {
       // Not made there yet: the song's own file, until it is made anew.
@@ -1589,12 +1626,17 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     final tail = which ?? _tail;
     if (tail == null) return;
     if (_tail == tail) _tail = null;
+    await _dispose(tail);
+  }
+
+  /// Frees a second player and its equalizer.
+  Future<void> _dispose(AudioPlayer player) async {
     if (Platform.isAndroid) {
-      if (tail.androidAudioSessionId case final session?) {
+      if (player.androidAudioSessionId case final session?) {
         releaseMirroredEqualizer(session).ignore();
       }
     }
-    await tail.dispose();
+    await player.dispose();
   }
 
   /// A part of a song playing on its own, as behind Replay, while the
@@ -1675,6 +1717,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
   /// it came up to a second late on the laptop while the app was busy
   /// showing the song.
   Future<void> _jump(Future<void> Function() jump, {Song? to}) async {
+    await _bridgeOver?.future;
     final sound = _newSound(to);
     if (to != null && sound != null) {
       final go = jump;
