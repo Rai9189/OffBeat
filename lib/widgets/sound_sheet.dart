@@ -152,10 +152,16 @@ class _Karaoke extends ConsumerWidget {
         Row(
           children: [
             Text('Karaoke', style: theme.textTheme.titleMedium),
-            const _Info(
-              'An AI model hears the singer and takes them out, on this '
-              'device. A song takes it about half a minute the first time; '
-              'the next song is made while this one plays.',
+            _Info(
+              Platform.isAndroid
+                  ? 'Your laptop takes the singer out and sends the song '
+                        'here: about a minute the first time. After that it '
+                        'is on the phone, laptop or not, and Voice colour '
+                        'changes only the singer.'
+                  : 'An AI model hears the singer and takes them out, on this '
+                        'device. A song takes it about half a minute the '
+                        'first time; the next song is made while this one '
+                        'plays.',
             ),
             const Spacer(),
             Switch(value: karaoke.on, onChanged: (_) => notifier.toggle()),
@@ -167,7 +173,30 @@ class _Karaoke extends ConsumerWidget {
             done,
           )
         else if (karaoke.busy)
-          _Progress('Taking the vocals out of this song', karaoke.progress),
+          _Progress(
+            karaoke.copying
+                ? 'Copying to this phone'
+                : Platform.isAndroid && karaoke.progress != null
+                ? 'Your laptop is taking the vocals out'
+                : Platform.isAndroid
+                ? 'Getting this song ready'
+                : 'Taking the vocals out of this song',
+            karaoke.copying ? null : karaoke.progress,
+          )
+        else if (karaoke.missing case final why?)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Expanded(child: Text(why, style: theme.textTheme.bodySmall)),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: notifier.retry,
+                  child: const Text('Try again'),
+                ),
+              ],
+            ),
+          ),
         _SliderRow(
           label: 'Vocals',
           value: '${(karaoke.vocals * 100).round()} %',
@@ -196,7 +225,10 @@ class _Info extends StatelessWidget {
     triggerMode: TooltipTriggerMode.tap,
     showDuration: const Duration(seconds: 6),
     child: Padding(
-      padding: const EdgeInsets.all(8),
+      // On a phone 48 by 48, as a finger needs; the icon stays by its name.
+      padding: Platform.isAndroid
+          ? const EdgeInsets.fromLTRB(8, 15, 22, 15)
+          : const EdgeInsets.all(8),
       child: Icon(
         Icons.info_outline_rounded,
         size: 18,
@@ -347,7 +379,7 @@ class _Progress extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          value == null ? '$text…' : '$text… ${(value! * 100).round()} %',
+          value == null ? '$text…' : '$text… ${(value! * 100).floor()} %',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 6),

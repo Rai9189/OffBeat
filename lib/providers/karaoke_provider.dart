@@ -9,8 +9,11 @@ import 'package:path_provider/path_provider.dart';
 import '../core/utils/problem_log.dart';
 import '../models/song.dart';
 import '../services/karaoke.dart';
+import '../services/phone_karaoke.dart';
+import '../services/sync.dart' show SyncException;
 import 'database_provider.dart';
 import 'player_provider.dart';
+import 'sync_provider.dart';
 
 @immutable
 class KaraokeState {
@@ -20,6 +23,7 @@ class KaraokeState {
     this.busy = false,
     this.progress,
     this.download,
+    this.missing,
     this.problem,
     this.details,
   });
@@ -38,9 +42,16 @@ class KaraokeState {
   /// starts, or when the song was done before.
   final double? progress;
 
+  /// The phone: the laptop is done, and the song is on its way here.
+  bool get copying => Platform.isAndroid && progress == 1;
+
   /// How far the model's download is, 0 to 1, while karaoke is first
   /// turned on; null otherwise.
   final double? download;
+
+  /// On the phone: why the current song still plays with its singer, for
+  /// under the switch; null when it doesn't.
+  final String? missing;
 
   /// Why the last song couldn't go karaoke, for a toast.
   final String? problem;
@@ -54,6 +65,7 @@ class KaraokeState {
     bool? busy,
     double? Function()? progress,
     double? Function()? download,
+    String? Function()? missing,
     String? Function()? problem,
     String? details,
   }) => KaraokeState(
@@ -62,20 +74,67 @@ class KaraokeState {
     busy: busy ?? this.busy,
     progress: progress == null ? this.progress : progress(),
     download: download == null ? this.download : download(),
+    missing: missing == null ? this.missing : missing(),
     problem: problem == null ? this.problem : problem(),
     details: details ?? this.details,
   );
 }
 
-/// Karaoke on the laptop: the current and next song play a version with
-/// the singer taken out by a model (see karaoke.dart), made while the
-/// music goes on.
+/// Karaoke: the current and next song play a version with the singer taken
+/// out by a model (see karaoke.dart), made on the laptop while the music
+/// goes on. The phone gets its songs from the laptop it is paired with
+/// (phone_karaoke.dart) and keeps them.
 final karaokeProvider = NotifierProvider<KaraokeNotifier, KaraokeState>(
   KaraokeNotifier.new,
 );
 
-/// Karaoke is made with Windows' own decoders and Windows ML.
-final karaokeAvailable = Platform.isWindows;
+/// Karaoke is made with Windows' own decoders and Windows ML; the phone
+/// gets it from there.
+final karaokeAvailable = Platform.isWindows || Platform.isAndroid;
+
+/// The phone's karaoke songs, shared with natural vocals.
+final phoneKaraokeProvider = Provider<Future<PhoneKaraoke>>((ref) async {
+  final support = (await getApplicationSupportDirectory()).path;
+  final temporary = (await getTemporaryDirectory()).path;
+  return PhoneKaraoke(
+    cache: Directory(p.join(support, 'karaoke')),
+    work: Directory(p.join(temporary, 'offbeat_karaoke')),
+    getParts: ref.read(syncProvider.notifier).getParts,
+    limit: ref.read(settingsRepositoryProvider).getKaraokeLimit,
+  );
+});
+
+final karaokeMakerProvider = Provider<Future<KaraokeMaker>>((ref) async {
+  if (Platform.isAndroid) return ref.read(phoneKaraokeProvider);
+  final (files, model) = await ref.read(karaokeSetupProvider);
+  return _LaptopKaraoke(files, model);
+});
+
+/// Karaoke made here, by the model.
+class _LaptopKaraoke implements KaraokeMaker {
+  _LaptopKaraoke(this._files, this._model);
+
+  final KaraokeFiles _files;
+  final KaraokeModel _model;
+
+  @override
+  Future<String> version(
+    String path,
+    double vocals, {
+    void Function(double progress)? progress,
+  }) => _files.make(path, vocals, model: _model.path, progress: progress);
+
+  @override
+  Future<void> keepOnly(Iterable<String> paths) => _files.keepOnly(paths);
+  @override
+  Future<void> release() => _files.release();
+  @override
+  Future<void> clear() => _files.clear();
+  @override
+  Future<int> cacheSize() => _files.cacheSize();
+  @override
+  Future<void> clearCache() => _files.clearCache();
+}
 
 /// Karaoke's files and model, shared with natural vocals (which takes the
 /// singer apart to move only their voice's colour): one at a time uses
@@ -94,6 +153,12 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
   late final Future<(KaraokeFiles, KaraokeModel)> _setup = ref.read(
     karaokeSetupProvider,
   );
+  late final Future<KaraokeMaker> _maker = ref.read(karaokeMakerProvider);
+
+  /// Say it in a toast when the current song can't go karaoke: just after
+  /// the user asked for it, not again at each song while the laptop is
+  /// away.
+  bool _tell = false;
 
   /// The current and next song, the ones that get karaoke versions.
   List<Song> _wanted = const [];
@@ -109,7 +174,7 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
   @override
   KaraokeState build() {
     if (!karaokeAvailable) return const KaraokeState();
-    _setup.then((s) => s.$1.clear()).ignore(); // Left from an earlier run.
+    _maker.then((m) => m.clear()).ignore(); // Left from an earlier run.
     ref.read(settingsRepositoryProvider).getKaraokeVocals().then((vocals) {
       if (ref.mounted) state = state.copyWith(vocals: vocals);
     });
@@ -162,7 +227,9 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
 
   Future<void> _on() async {
     state = state.copyWith(on: true, problem: () => null);
+    _tell = true;
     _log('on, vocals ${state.vocals}');
+    if (Platform.isAndroid) return _make();
     final (_, model) = await _setup;
     if (!await model.ready) {
       state = state.copyWith(download: () => 0);
@@ -192,12 +259,25 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
 
   Future<void> _off() async {
     _run++;
-    state = state.copyWith(on: false, busy: false, progress: () => null);
+    state = state.copyWith(
+      on: false,
+      busy: false,
+      progress: () => null,
+      missing: () => null,
+    );
     _log('off');
     await _swap(() => ref.read(audioHandlerProvider).keepPlayedFiles(const {}));
-    final (files, _) = await _setup;
+    final files = await _maker;
     await files.keepOnly(const []);
     await files.release();
+  }
+
+  /// Asks the laptop again for the songs that aren't here (the phone).
+  Future<void> retry() async {
+    if (!state.on) return;
+    state = state.copyWith(problem: () => null);
+    _tell = true;
+    await _make();
   }
 
   /// Saves [vocals] and, while karaoke is on, makes the versions again.
@@ -212,7 +292,7 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
   /// the player play them; the other songs go back to their own files.
   Future<void> _make() async {
     final run = ++_run;
-    final (files, model) = await _setup;
+    final files = await _maker;
     final handler = ref.read(audioHandlerProvider);
     final songs = _wanted;
     final vocals = state.vocals;
@@ -221,13 +301,18 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
     await _swap(() => handler.keepPlayedFiles(paths));
     await files.keepOnly(paths); // Stops the model on a song skipped past.
     for (final (i, song) in songs.indexed) {
-      if (i == 0) state = state.copyWith(busy: true, progress: () => null);
+      if (i == 0) {
+        state = state.copyWith(
+          busy: true,
+          progress: () => null,
+          missing: () => null,
+        );
+      }
       try {
         final watch = Stopwatch()..start();
-        final file = await files.make(
+        final file = await files.version(
           song.path,
           vocals,
-          model: model.path,
           progress: i > 0
               ? null
               : (done) {
@@ -244,7 +329,16 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
         _log('run $run: playing karaoke of "${song.title}"');
       } catch (error) {
         _log('run $run: failed "${song.path}": ${problemDetails(error)}');
-        if (i == 0 && run == _run) {
+        if (error is SyncException) {
+          // The laptop is away, or doesn't have the song: it plays on.
+          if (i == 0 && run == _run && ref.mounted) {
+            state = state.copyWith(
+              missing: () => error.message,
+              problem: _tell ? () => error.message : null,
+              details: 'Karaoke of "${song.path}": ${error.message}',
+            );
+          }
+        } else if (i == 0 && run == _run) {
           state = state.copyWith(
             details:
                 'Making the karaoke version of "${song.path}": '
@@ -257,8 +351,10 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
       } finally {
         if (i == 0 && run == _run && ref.mounted) {
           state = state.copyWith(busy: false, progress: () => null);
+          _tell = false;
         }
       }
+      if (run != _run || !ref.mounted) return;
     }
     if (run == _run) {
       await files.keepOnly(paths);
@@ -270,10 +366,25 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
   }
 
   /// Space the music made by the model takes, in bytes.
-  Future<int> cacheSize() async => (await _setup).$1.cacheSize();
+  Future<int> cacheSize() async => (await _maker).cacheSize();
 
   /// Deletes the music made by the model; it is made again when needed.
-  Future<void> clearCache() async => (await _setup).$1.clearCache();
+  Future<void> clearCache() async => (await _maker).clearCache();
+
+  /// How many karaoke songs are on the phone.
+  Future<int> songCount() async =>
+      (await ref.read(phoneKaraokeProvider)).count();
+
+  /// The space karaoke songs may take on the phone, in bytes.
+  Future<int> limit() => ref.read(settingsRepositoryProvider).getKaraokeLimit();
+
+  /// Changes [limit]; a smaller one deletes the songs played longest ago.
+  Future<void> setLimit(int bytes) async {
+    await ref.read(settingsRepositoryProvider).setKaraokeLimit(bytes);
+    await (await ref.read(phoneKaraokeProvider)).trim(
+      keep: state.on ? ref.read(audioHandlerProvider).currentSong?.path : null,
+    );
+  }
 
   /// The model's size on disk in bytes; 0 when it isn't downloaded.
   Future<int> modelSize() async {

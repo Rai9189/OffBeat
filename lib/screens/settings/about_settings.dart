@@ -236,8 +236,10 @@ class AboutScreen extends ConsumerWidget {
           ),
           const ListTile(
             leading: Icon(Icons.wifi_rounded),
-            title: Text('Sync stays at home'),
-            subtitle: Text('Phone and laptop talk over your own Wi-Fi'),
+            title: Text('Sync and karaoke stay at home'),
+            subtitle: Text(
+              'Phone and laptop talk over your own Wi-Fi, encrypted',
+            ),
           ),
         ],
       ),

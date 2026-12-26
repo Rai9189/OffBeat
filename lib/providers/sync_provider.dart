@@ -3,16 +3,21 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../core/utils/friendly_error.dart';
+import '../core/utils/problem_log.dart';
 import '../models/song.dart';
 import '../services/audio_fingerprint.dart';
 import '../services/audio_permission.dart';
 import '../services/library_scanner.dart';
 import '../services/playlist_transfer.dart';
+import '../services/phone_karaoke.dart';
 import '../services/sync.dart';
-import '../services/sync.dart' as sync show syncWith;
+import '../services/sync.dart' as sync show pairWith, syncWith;
+import '../services/sync_pairing.dart';
 import 'database_provider.dart';
+import 'karaoke_provider.dart';
 import 'library_provider.dart';
 import 'player_provider.dart';
 import 'restore_provider.dart';
@@ -64,7 +69,11 @@ class Inbox extends Notifier<String> {
 /// or close the laptop to the phone.
 class SyncState {
   const SyncState({
-    this.code,
+    this.hosting = false,
+    this.ready = true,
+    this.paired = const [],
+    this.pairing,
+    this.forPhone,
     this.peers = const [],
     this.searching = false,
     this.peer,
@@ -77,8 +86,21 @@ class SyncState {
     this.progress,
   });
 
-  /// The laptop's code while it waits for the phone; null when off.
-  final String? code;
+  /// The laptop answers its phones now.
+  final bool hosting;
+
+  /// The laptop does so whenever OffBeat is open, not only on the Sync
+  /// page. Saved.
+  final bool ready;
+
+  /// The devices paired with this one.
+  final List<Paired> paired;
+
+  /// A phone that wants to pair with this laptop, waiting for the user.
+  final PairRequest? pairing;
+
+  /// "Karaoke for your phone · Sign 40%" while the laptop makes one.
+  final String? forPhone;
 
   /// Laptops found on this network, and whether the phone still looks.
   final List<SyncPeer> peers;
@@ -102,10 +124,12 @@ class SyncState {
   /// "Copying 2 of 5 · Sign 40%" while songs move, else null.
   final String? progress;
 
-  bool get hosting => code != null;
-
   SyncState copyWith({
-    String? Function()? code,
+    bool? hosting,
+    bool? ready,
+    List<Paired>? paired,
+    PairRequest? Function()? pairing,
+    String? Function()? forPhone,
     List<SyncPeer>? peers,
     bool? searching,
     SyncPeer? Function()? peer,
@@ -117,7 +141,11 @@ class SyncState {
     List<ChangedSong>? changed,
     String? Function()? progress,
   }) => SyncState(
-    code: code == null ? this.code : code(),
+    hosting: hosting ?? this.hosting,
+    ready: ready ?? this.ready,
+    paired: paired ?? this.paired,
+    pairing: pairing == null ? this.pairing : pairing(),
+    forPhone: forPhone == null ? this.forPhone : forPhone(),
     peers: peers ?? this.peers,
     searching: searching ?? this.searching,
     peer: peer == null ? this.peer : peer(),
@@ -211,15 +239,21 @@ class SyncSession extends Notifier<SyncState> {
 
   /// How long the phone looks for laptops before giving up.
   static const searchLimit = Duration(minutes: 2);
-  Timer? _idle;
   Timer? _rescan;
   final _received = <String>{};
 
-  /// The code that last worked, so "Sync again" doesn't ask for it.
-  String? _code;
+  /// Where pairing is kept, and this device's own id in it.
+  late final Future<PairingStore> _store = () async {
+    final support = (await getApplicationSupportDirectory()).path;
+    return PairingStore(File(p.join(support, 'sync_pairing.json')));
+  }();
+  late final Future<String> _me = _load();
 
-  /// The laptop stops waiting after this long without a sync or copy.
-  static const idleLimit = Duration(minutes: 15);
+  /// The Sync page is open on the laptop: phones may pair.
+  bool _pageOpen = false;
+
+  /// Starting or stopping the laptop's side, one after the other.
+  Future<void> _hosting = Future.value();
 
   @override
   SyncState build() {
@@ -227,10 +261,47 @@ class SyncSession extends Notifier<SyncState> {
       _host?.stop();
       _search?.cancel();
       _searchLimit?.cancel();
-      _idle?.cancel();
       _rescan?.cancel();
     });
+    _me.then((_) => _follow()).ignore();
     return const SyncState();
+  }
+
+  Future<String> _load() async {
+    final store = await _store;
+    final saved = await store.load();
+    // The id is made the first time: keep it.
+    if (!await store.file.exists()) await store.save(saved.me, saved.others);
+    final ready = await ref.read(settingsRepositoryProvider).getSyncReady();
+    if (ref.mounted) {
+      state = state.copyWith(paired: saved.others, ready: ready);
+    }
+    return saved.me;
+  }
+
+  Future<void> _setPaired(List<Paired> paired) async {
+    state = state.copyWith(paired: paired);
+    await (await _store).save(await _me, paired);
+  }
+
+  /// Forgets [device]: the two have to be paired again to sync.
+  Future<void> forget(Paired device) async {
+    await _me;
+    await _setPaired([
+      for (final other in state.paired)
+        if (other.id != device.id) other,
+    ]);
+    if (state.peer?.id == device.id) {
+      state = state.copyWith(
+        peer: () => null,
+        syncedAt: () => null,
+        message: () => null,
+        onlyThere: const [],
+        onlyHere: const [],
+        changed: const [],
+      );
+    }
+    await _follow();
   }
 
   void _say(String? message) => state = state.copyWith(message: () => message);
@@ -287,14 +358,51 @@ class SyncSession extends Notifier<SyncState> {
 
   // The laptop side.
 
-  /// Waits for the phone until turned off, the app closes, or nothing
-  /// happens for [idleLimit].
-  Future<void> startHost() async {
-    if (_host != null) return;
+  /// The laptop's Sync page opened or closed.
+  Future<void> setPageOpen(bool open) async {
+    _pageOpen = open;
+    await _me.catchError((_) => '');
+    await _follow();
+  }
+
+  /// Answers the paired phones whenever OffBeat is open, or not. Saved.
+  Future<void> setReady(bool ready) async {
+    state = state.copyWith(ready: ready);
+    await ref.read(settingsRepositoryProvider).setSyncReady(ready);
+    await _follow();
+  }
+
+  /// Starts or stops the laptop's side, whichever is due.
+  Future<void> _follow() => _hosting = _hosting.then((_) async {
+    if (Platform.isAndroid || !ref.mounted) return;
+    final wanted = _pageOpen || (state.ready && state.paired.isNotEmpty);
+    if (wanted && _host == null) {
+      await _startHost();
+    } else if (!wanted && _host != null) {
+      await _stopHost();
+    }
+  });
+
+  Future<void> _startHost() async {
     // Read once: a folder changed while it runs counts from the next start.
     final inbox = await ref.read(inboxProvider.notifier).folder;
     try {
+      final support = (await getApplicationSupportDirectory()).path;
       final host = await SyncHost.start(
+        identity: await SyncIdentity.loadOrMake(
+          File(p.join(support, 'sync_identity.json')),
+        ),
+        phones: () => state.paired,
+        pairing: () => _pageOpen ? _askToPair : null,
+        paired: (phone) async {
+          await _setPaired([
+            for (final other in state.paired)
+              if (other.id != phone.id) other,
+            phone,
+          ]);
+          _say('Paired with ${phone.name}');
+        },
+        parts: _makeParts,
         name: Platform.localHostname,
         export: _export,
         receive: (data) async {
@@ -331,53 +439,147 @@ class SyncSession extends Notifier<SyncState> {
             await _reread(paths);
           });
         },
-        activity: _stayOn,
       );
+      if (!ref.mounted) {
+        await host.stop();
+        return;
+      }
       _host = host;
-      state = state.copyWith(code: () => host.code, message: () => null);
-      _stayOn();
-      host.stoppedByItself.then((_) {
-        _host = null;
-        _idle?.cancel();
-        state = state.copyWith(
-          code: () => null,
-          message: () =>
-              'Too many wrong codes, so sync stopped. Turn it on again for '
-              'a new code.',
+      state = state.copyWith(hosting: true, message: () => null);
+    } on SocketException catch (error) {
+      logProblem('Starting sync', error).ignore();
+      if (_pageOpen) {
+        _say(
+          "Can't wait for the phone: is OffBeat already open in another "
+          'window?',
         );
-      });
-    } on SocketException {
-      _say(
-        "Can't wait for the phone: is OffBeat already open in another "
-        'window?',
-      );
+      }
+    } catch (error) {
+      logProblem('Starting sync', error).ignore();
+      if (_pageOpen) _say(failureMessage("Couldn't turn on sync.", error));
     }
   }
 
-  void _stayOn() {
-    _idle?.cancel();
-    _idle = Timer(idleLimit, () {
-      stopHost();
-      _say('Sync turned off after ${idleLimit.inMinutes} quiet minutes.');
+  Future<void> _stopHost() async {
+    final host = _host;
+    _host = null;
+    state = state.copyWith(hosting: false);
+    await host?.stop();
+  }
+
+  /// The user looked at both screens: whether the numbers are the same.
+  void answerPairing(PairRequest request, bool same) {
+    request.answer(same);
+    if (!ref.mounted || state.pairing != request) return;
+    state = state.copyWith(
+      pairing: () => null,
+      message: () => same ? 'Now press Same number on ${request.name}' : null,
+    );
+  }
+
+  void _askToPair(PairRequest request) {
+    state = state.copyWith(pairing: () => request, message: () => null);
+    request.gone.then((_) {
+      if (ref.mounted && state.pairing == request) {
+        state = state.copyWith(pairing: () => null);
+      }
     });
   }
 
-  Future<void> stopHost() async {
-    _idle?.cancel();
-    final host = _host;
-    _host = null;
-    state = state.copyWith(code: () => null);
-    await host?.stop();
+  /// Finds the song a phone asks for (the same sound, else the same file
+  /// name, else the same title and artist) and has it taken apart.
+  Future<SongParts> _makeParts(
+    PartsRequest wanted,
+    void Function(double progress) progress,
+    Future<void> gone,
+  ) async {
+    final songs = await _library();
+    Song? found;
+    if (wanted.audio != null) {
+      for (final song in songs) {
+        if (await cachedFingerprint(song.path) == wanted.audio) {
+          found = song;
+          break;
+        }
+      }
+    }
+    String low(String text) => text.trim().toLowerCase();
+    found ??=
+        songs
+            .where((s) => low(p.basename(s.path)) == low(wanted.file))
+            .firstOrNull ??
+        songs
+            .where(
+              (s) =>
+                  low(s.title) == low(wanted.title) &&
+                  low(s.artist) == low(wanted.artist),
+            )
+            .firstOrNull;
+    if (found == null) {
+      throw SyncException(
+        '"${wanted.title}" isn\'t on ${Platform.localHostname}. Send it '
+        'there with Sync first.',
+      );
+    }
+    final song = found;
+    void show(String text) {
+      if (ref.mounted) state = state.copyWith(forPhone: () => text);
+    }
+
+    final (files, model) = await ref.read(karaokeSetupProvider);
+    try {
+      if (!await model.ready) {
+        show('Getting the karaoke model');
+        try {
+          await (_modelDownload ??= model.download().whenComplete(() {
+            _modelDownload = null;
+          }));
+        } catch (_) {
+          throw const SyncException(
+            "The laptop couldn't download the karaoke model. Check its "
+            'internet and try again.',
+          );
+        }
+      }
+      show('Karaoke for your phone · ${song.title}');
+      return await makeParts(
+        files,
+        song.path,
+        Directory(p.join(Directory.systemTemp.path, 'offbeat_for_phone')),
+        model: model.path,
+        gone: gone,
+        progress: (done) {
+          progress(done);
+          show(
+            'Karaoke for your phone · ${song.title} '
+            '${(done * 100).floor()}%',
+          );
+        },
+      );
+    } on SyncException {
+      rethrow;
+    } catch (error) {
+      logProblem('Karaoke for the phone of "${song.path}"', error).ignore();
+      rethrow;
+    } finally {
+      if (ref.mounted) state = state.copyWith(forPhone: () => null);
+      // Up to 2 GB; it loads again in a few seconds.
+      files.release().ignore();
+    }
   }
+
+  Future<void>? _modelDownload;
 
   // The phone side.
 
   /// Looks for laptops until one has synced, [stopSearch], or
   /// [searchLimit] passes.
-  void startSearch() {
-    if (_search != null) return;
+  Future<void> startSearch() async {
+    if (_search != null || state.searching) return;
     state = state.copyWith(searching: true, peers: const []);
-    _search = findSyncHosts().listen(
+    final me = await _me;
+    if (!ref.mounted || !state.searching) return;
+    _search = findSyncHosts(phone: me).listen(
       (peer) => state = state.copyWith(peers: [...state.peers, peer]),
       onError: (_) => _say("Can't search this network. Is Wi-Fi on?"),
     );
@@ -392,28 +594,179 @@ class SyncSession extends Notifier<SyncState> {
     state = state.copyWith(searching: false);
   }
 
-  /// Whether [peer] can sync again without its code being typed.
-  bool knowsCode(SyncPeer peer) =>
-      _code != null && state.peer?.address == peer.address;
+  Paired? pairedWith(SyncPeer peer) =>
+      state.paired.where((other) => other.id == peer.id).firstOrNull;
 
-  /// Syncs with [peer]; [code] is the last one that worked when omitted.
-  Future<void> syncWith(SyncPeer peer, [String? code]) async {
-    code ??= _code;
-    if (code == null) return;
+  /// What this phone shows [peer], or null when they aren't paired.
+  Future<SyncLogin?> _loginFor(SyncPeer peer) async {
+    final me = await _me;
+    final laptop = pairedWith(peer);
+    if (laptop == null) return null;
+    return (phone: me, secret: laptop.secret, laptop: laptop.id);
+  }
+
+  /// Pairs with [peer]; [confirm] shows the number (see [sync.pairWith]).
+  /// Says whether they are paired now.
+  Future<bool> pairWith(
+    SyncPeer peer,
+    Future<bool> Function(String number, Future<void> gone) confirm,
+  ) async {
+    stopSearch();
+    state = state.copyWith(busy: true, message: () => null);
+    try {
+      final laptop = await sync.pairWith(
+        peer,
+        phone: await _me,
+        name: await _phoneName(),
+        confirm: (number, gone) async {
+          final same = await confirm(number, gone);
+          if (same) _say('Now press Same number on ${peer.name}');
+          return same;
+        },
+      );
+      if (laptop == null) {
+        _say('Not paired: both screens have to show the same number.');
+        return false;
+      }
+      await _setPaired([
+        for (final other in state.paired)
+          if (other.id != laptop.id) other,
+        laptop,
+      ]);
+      _say('Paired with ${peer.name}');
+      return true;
+    } on SyncException catch (error) {
+      _say(error.message);
+    } catch (error) {
+      _say(failureMessage("Couldn't pair.", error));
+    } finally {
+      state = state.copyWith(busy: false);
+    }
+    return false;
+  }
+
+  /// The laptop has forgotten this phone: so does the phone.
+  Future<void> _forgottenBy(SyncPeer peer) async {
+    if (pairedWith(peer) case final laptop?) await forget(laptop);
+  }
+
+  /// Gets the parts of the song at [path] from a paired laptop on this
+  /// Wi-Fi (see phone_karaoke.dart).
+  Future<void> getParts(
+    String path, {
+    required String music,
+    required String singer,
+    required Future<void> cancelled,
+    void Function(double progress)? progress,
+  }) async {
+    await _me;
+    if (state.paired.isEmpty) {
+      throw const SyncException(
+        'Pair this phone with your laptop first, in Settings › Sync with '
+        'laptop: it takes the singer out.',
+      );
+    }
+    final song = (await ref.read(songRepositoryProvider).getAll())
+        .where((s) => s.path == path)
+        .firstOrNull;
+    final wanted = (
+      audio: await cachedFingerprint(path),
+      file: p.basename(path),
+      title: song?.title ?? p.basenameWithoutExtension(path),
+      artist: song?.artist ?? '',
+    );
+    final peer = await _findPaired(cancelled);
+    final login = await _loginFor(peer);
+    if (login == null) throw const SyncForgottenException();
+    try {
+      await fetchParts(
+        peer,
+        login,
+        wanted,
+        music: music,
+        singer: singer,
+        cancelled: cancelled,
+        // The laptop's own number, so both screens say the same; 1 while
+        // the parts are copied.
+        progress: (making, _) => progress?.call(making),
+      );
+    } on SyncForgottenException {
+      await _forgottenBy(peer);
+      rethrow;
+    } on SyncException {
+      _near = null; // Maybe at another address now.
+      rethrow;
+    }
+  }
+
+  /// The paired laptop last found, tried first.
+  SyncPeer? _near;
+
+  /// How long to look for it.
+  static const findTime = Duration(seconds: 6);
+
+  Future<SyncPeer> _findPaired(Future<void> cancelled) async {
+    final near = _near ?? state.peer;
+    if (near != null && pairedWith(near) != null) {
+      // Its port is another each time OffBeat starts there.
+      try {
+        (await Socket.connect(
+          near.address,
+          near.port,
+          timeout: const Duration(seconds: 1),
+        )).destroy();
+        return _near = near;
+      } on SocketException {
+        _near = null;
+      }
+    }
+    final me = await _me;
+    final found = Completer<SyncPeer?>();
+    final search = findSyncHosts(phone: me).listen(
+      (peer) {
+        if (!found.isCompleted && pairedWith(peer) != null) {
+          found.complete(peer);
+        }
+      },
+      onError: (_) {
+        if (!found.isCompleted) found.complete(null);
+      },
+    );
+    cancelled.then((_) {
+      if (!found.isCompleted) found.complete(null);
+    }).ignore();
+    final peer = await found.future.timeout(findTime, onTimeout: () => null);
+    search.cancel().ignore();
+    if (peer == null) {
+      throw SyncException(
+        "This song's karaoke comes from ${state.paired.last.name}. Open "
+        'OffBeat there, on the same Wi-Fi.',
+      );
+    }
+    return _near = peer;
+  }
+
+  /// Syncs with [peer], which has to be paired.
+  Future<void> syncWith(SyncPeer peer) async {
+    final login = await _loginFor(peer);
+    if (login == null) return;
     // The laptop is found. Searching on (a few hundred messages a second)
     // slowed the sync's own connection to a crawl, past its 30 s wait.
     stopSearch();
     state = state.copyWith(busy: true, message: () => null);
     try {
-      final reply = await sync.syncWith(peer, code, await _export());
+      final reply = await sync.syncWith(peer, login, await _export());
       final result = await ref.read(restorerProvider)(reply.data, synced: true);
-      _code = code;
       await _compare(reply.library);
       state = state.copyWith(
         peer: () => peer,
         syncedAt: () => DateTime.now(),
         message: () => _synced(result, peer.name),
       );
+      _near = peer;
+    } on SyncForgottenException catch (error) {
+      await _forgottenBy(peer);
+      _say(error.message);
     } on SyncException catch (error) {
       _say(error.message);
     } on SocketException {
@@ -456,8 +809,10 @@ class SyncSession extends Notifier<SyncState> {
   /// other side's with keepTheirs, else this one) replaces the other, file
   /// name and all. Then syncs again.
   Future<void> update(List<({ChangedSong song, bool keepTheirs})> songs) async {
-    final peer = state.peer, code = _code;
-    if (peer == null || code == null || state.progress != null) return;
+    final peer = state.peer;
+    if (peer == null || state.progress != null) return;
+    final login = await _loginFor(peer);
+    if (login == null) return;
     if (!await requestWriteAccess()) {
       _say('OffBeat needs access to your files first.');
       return;
@@ -476,7 +831,7 @@ class SyncSession extends Notifier<SyncState> {
         if (keepTheirs) {
           final saved = await fetchSong(
             peer,
-            code,
+            login,
             song.theirs,
             p.dirname(song.mine.path),
             replacing: song.mine.path,
@@ -487,7 +842,7 @@ class SyncSession extends Notifier<SyncState> {
         } else {
           await sendSong(
             peer,
-            code,
+            login,
             song.mine.path,
             replaces: song.theirs,
             progress: show,
@@ -516,8 +871,10 @@ class SyncSession extends Notifier<SyncState> {
   /// Copies [songs] from the laptop into Music/OffBeat, adds them to the
   /// library and syncs again so their favorites and playlists follow.
   Future<void> copyHere(List<RemoteSong> songs) async {
-    final peer = state.peer, code = _code;
-    if (peer == null || code == null || state.progress != null) return;
+    final peer = state.peer;
+    if (peer == null || state.progress != null) return;
+    final login = await _loginFor(peer);
+    if (login == null) return;
     if (!await requestWriteAccess()) {
       _say('OffBeat needs access to your files first.');
       return;
@@ -529,7 +886,7 @@ class SyncSession extends Notifier<SyncState> {
       try {
         await fetchSong(
           peer,
-          code,
+          login,
           song,
           await ref.read(inboxProvider.notifier).folder,
           progress: (done, total) => state = state.copyWith(
@@ -561,8 +918,10 @@ class SyncSession extends Notifier<SyncState> {
   /// Sends [songs] to the laptop, which saves them in its Music/OffBeat
   /// and adds them to its library.
   Future<void> sendThere(List<Song> songs) async {
-    final peer = state.peer, code = _code;
-    if (peer == null || code == null || state.progress != null) return;
+    final peer = state.peer;
+    if (peer == null || state.progress != null) return;
+    final login = await _loginFor(peer);
+    if (login == null) return;
     var sent = 0;
     var skipped = 0;
     Object? why;
@@ -571,7 +930,7 @@ class SyncSession extends Notifier<SyncState> {
       try {
         await sendSong(
           peer,
-          code,
+          login,
           song.path,
           progress: (bytes, total) => state = state.copyWith(
             progress: () =>
@@ -597,5 +956,17 @@ class SyncSession extends Notifier<SyncState> {
         if (skipped > 0) _skipped(skipped, why),
       ].join(' · '),
     );
+  }
+
+  /// What the laptop calls this phone while pairing: its model.
+  static Future<String> _phoneName() async {
+    try {
+      final result = await Process.run('getprop', ['ro.product.model']);
+      final model = (result.stdout as String).trim();
+      if (model.isNotEmpty) return model;
+    } catch (_) {
+      // The plain name will do.
+    }
+    return 'Your phone';
   }
 }

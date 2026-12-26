@@ -191,6 +191,16 @@ class _Storage extends ConsumerStatefulWidget {
 class _StorageState extends ConsumerState<_Storage> {
   late Future<(int, int, int)> _sizes = _measure();
 
+  /// On the phone: how many karaoke songs there are, and the most they may
+  /// take.
+  int _songs = 0;
+  int _limit = 2 << 30;
+
+  static const _limits = [500 << 20, 1 << 30, 2 << 30, 4 << 30];
+
+  static String _limitName(int bytes) =>
+      bytes < 1 << 30 ? '${bytes >> 20} MB' : '${bytes >> 30} GB';
+
   Future<(int, int, int)> _measure() async {
     var covers = 0;
     final folder = Directory(await coverCacheDir());
@@ -201,6 +211,11 @@ class _StorageState extends ConsumerState<_Storage> {
     }
     if (!karaokeAvailable) return (covers, 0, 0);
     final karaoke = ref.read(karaokeProvider.notifier);
+    if (Platform.isAndroid) {
+      _songs = await karaoke.songCount();
+      _limit = await karaoke.limit();
+      return (covers, await karaoke.cacheSize(), 0);
+    }
     return (covers, await karaoke.cacheSize(), await karaoke.modelSize());
   }
 
@@ -234,7 +249,55 @@ class _StorageState extends ConsumerState<_Storage> {
             ),
             trailing: Text(size(covers)),
           ),
-          if (karaokeAvailable) ...[
+          if (Platform.isAndroid) ...[
+            ListTile(
+              leading: const Icon(Icons.mic_external_on_outlined),
+              title: const Text('Karaoke songs'),
+              subtitle: Text(
+                measuring
+                    ? '…'
+                    : songs == 0
+                    ? 'None yet. Songs come from your laptop when you turn '
+                          'karaoke on, and stay for when it is away.'
+                    : '${_mb(songs)} of ${_limitName(_limit)} · $_songs '
+                          '${_songs == 1 ? 'song' : 'songs'}. The laptop can '
+                          'send them again.',
+              ),
+              trailing: TextButton(
+                onPressed: measuring || songs == 0
+                    ? null
+                    : () => _free(karaoke.clearCache),
+                child: const Text('Clear'),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.data_usage_rounded),
+              title: const Text('Karaoke may take'),
+              subtitle: Text(
+                'About ${(_limit / (11 << 20) / 5).round() * 5} songs; the '
+                'ones played longest ago go first',
+              ),
+              trailing: DropdownButton<int>(
+                value: _limit,
+                underline: const SizedBox.shrink(),
+                borderRadius: BorderRadius.circular(Radii.small),
+                onChanged: measuring
+                    ? null
+                    : (bytes) {
+                        if (bytes != null) {
+                          _free(() => karaoke.setLimit(bytes));
+                        }
+                      },
+                items: [
+                  for (final bytes in {..._limits, _limit})
+                    DropdownMenuItem(
+                      value: bytes,
+                      child: Text(_limitName(bytes)),
+                    ),
+                ],
+              ),
+            ),
+          ] else if (karaokeAvailable) ...[
             ListTile(
               leading: const Icon(Icons.mic_external_on_outlined),
               title: const Text('Karaoke songs'),

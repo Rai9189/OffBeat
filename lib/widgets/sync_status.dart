@@ -49,32 +49,32 @@ class SyncProgressPill extends ConsumerWidget {
   }
 }
 
-/// At the foot of the laptop's sidebar while the laptop waits for the
-/// phone: its code, and a way to turn it off.
+/// At the foot of the laptop's sidebar while it makes karaoke for the phone:
+/// why the laptop is busy.
 class SyncHostRow extends ConsumerWidget {
   const SyncHostRow({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final code = ref.watch(syncProvider.select((s) => s.code));
-    if (code == null) return const SizedBox.shrink();
-    final muted = context.colors.onSurfaceVariant;
+    final work = ref.watch(syncProvider.select((s) => s.forPhone));
+    if (work == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
       child: Row(
         children: [
-          Icon(Icons.sync_rounded, size: 18, color: context.colors.primary),
+          Icon(
+            Icons.phonelink_ring_rounded,
+            size: 18,
+            color: context.colors.primary,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Sync on · $code',
-              style: Theme.of(context).textTheme.bodyMedium,
+              work,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
-          ),
-          TextButton(
-            onPressed: ref.read(syncProvider.notifier).stopHost,
-            style: TextButton.styleFrom(foregroundColor: muted),
-            child: const Text('Turn off'),
           ),
         ],
       ),

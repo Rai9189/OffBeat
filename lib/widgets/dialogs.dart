@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../core/theme.dart';
 import 'glass.dart';
@@ -12,7 +11,6 @@ Future<String?> showNameDialog(
   String initialName = '',
   String confirmLabel = 'Save',
   String hint = 'Name',
-  int? pinLength,
 }) async {
   final name = await showDialog<String>(
     context: context,
@@ -21,7 +19,6 @@ Future<String?> showNameDialog(
       initialName: initialName,
       confirmLabel: confirmLabel,
       hint: hint,
-      pinLength: pinLength,
     ),
   );
   final trimmed = name?.trim();
@@ -37,17 +34,12 @@ class _NameDialog extends StatefulWidget {
     required this.initialName,
     required this.confirmLabel,
     required this.hint,
-    this.pinLength,
   });
 
   final String title;
   final String initialName;
   final String confirmLabel;
   final String hint;
-
-  /// A PIN of this many digits instead of a name: number pad, digits only,
-  /// and done as soon as the last digit is typed.
-  final int? pinLength;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
@@ -64,31 +56,13 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final pin = widget.pinLength;
     return GlassAlert(
       title: widget.title,
       content: TextField(
         controller: _controller,
         autofocus: true,
         textCapitalization: TextCapitalization.sentences,
-        keyboardType: pin == null ? null : TextInputType.number,
-        inputFormatters: pin == null
-            ? null
-            : [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(pin),
-              ],
-        textAlign: pin == null ? TextAlign.start : TextAlign.center,
-        style: pin == null
-            ? null
-            : Theme.of(context).textTheme.headlineSmall
-                  ?.copyWith(letterSpacing: 12),
         decoration: InputDecoration(hintText: widget.hint),
-        onChanged: (value) {
-          if (pin != null && value.length == pin) {
-            Navigator.of(context).pop(value);
-          }
-        },
         onSubmitted: (value) => Navigator.of(context).pop(value),
       ),
       actions: [
@@ -101,6 +75,87 @@ class _NameDialogState extends State<_NameDialog> {
       ],
     );
   }
+}
+
+/// While pairing two devices: whether [device] shows this [number] too.
+/// Closes by itself, as a no, when the other side has [gone].
+Future<bool> showPairDialog(
+  BuildContext context, {
+  required String device,
+  required String number,
+  required Future<void> gone,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      // Only an answer closes it, not a tap beside it.
+      barrierDismissible: false,
+      builder: (_) => _PairDialog(device: device, number: number, gone: gone),
+    ) ??
+    false;
+
+class _PairDialog extends StatefulWidget {
+  const _PairDialog({
+    required this.device,
+    required this.number,
+    required this.gone,
+  });
+
+  final String device;
+  final String number;
+  final Future<void> gone;
+
+  @override
+  State<_PairDialog> createState() => _PairDialogState();
+}
+
+class _PairDialogState extends State<_PairDialog> {
+  bool _answered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.gone.then((_) {
+      if (mounted) _answer(false);
+    });
+  }
+
+  void _answer(bool same) {
+    if (_answered) return;
+    _answered = true;
+    Navigator.of(context).pop(same);
+  }
+
+  @override
+  Widget build(BuildContext context) => GlassAlert(
+    title: 'Pair with ${widget.device}?',
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FittedBox(
+          child: Text(
+            '${widget.number.substring(0, 3)} ${widget.number.substring(3)}',
+            // Digit by digit, not "four hundred eighty-two thousand".
+            semanticsLabel: widget.number.split('').join(' '),
+            style: Theme.of(context).textTheme.displaySmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: context.colors.primary,
+              letterSpacing: 4,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Look at ${widget.device}: does it show the same number? If not, '
+          'something is in between, so say no.',
+          textAlign: TextAlign.center,
+        ),
+      ],
+    ),
+    actions: [
+      GlassAlertAction('Same number', bold: true, onTap: () => _answer(true)),
+      GlassAlertAction('No', onTap: () => _answer(false)),
+    ],
+  );
 }
 
 /// Yes/no question for destructive actions. Returns true when confirmed.

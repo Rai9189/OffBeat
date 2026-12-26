@@ -85,8 +85,9 @@ Future<void> _delete(String path) async {
 /// Takes the singer apart from the music, so the voice's colour can move
 /// while the music keeps its own (karaoke's model, on the laptop).
 abstract interface class VocalSeparator {
-  /// Whether it can be used now (the model is there).
-  Future<bool> get ready;
+  /// Whether it can be used now for the song at [path] (the laptop's model
+  /// is there; the phone has the song's parts).
+  Future<bool> ready(String path);
 
   /// A 16-bit .wav of the song at [path] without the singer, with the
   /// same samples as the song decoded. [progress] goes from 0 to 1.
@@ -94,6 +95,11 @@ abstract interface class VocalSeparator {
 
   /// That .wav when it was made before, else null.
   Future<String?> made(String path);
+
+  /// The song as a .wav with the same samples as [music], when that isn't
+  /// the song decoded: the phone's music comes from the laptop, whose
+  /// decoder starts songs a moment apart from the phone's. Else null.
+  Future<String?> song(String path);
 
   /// Stops taking [path] apart; its [music] then fails.
   Future<void> cancel(String path);
@@ -105,7 +111,7 @@ abstract interface class VocalSeparator {
 /// The singer alone: [song] less [music] (16-bit .wav files with a 44-byte
 /// header and the same samples), written to [to]. In an isolate: songs are
 /// tens of megabytes.
-Future<void> _vocalsOnly(String song, String music, String to) =>
+Future<void> vocalsOnly(String song, String music, String to) =>
     Isolate.run(() {
       final songBytes = File(song).readAsBytesSync();
       subtractSamples(
@@ -116,7 +122,7 @@ Future<void> _vocalsOnly(String song, String music, String to) =>
     });
 
 /// [vocals] and [music] played together, written to [to].
-Future<void> _together(String vocals, String music, String to) =>
+Future<void> playedTogether(String vocals, String music, String to) =>
     Isolate.run(() {
       final vocalBytes = File(vocals).readAsBytesSync();
       addSamples(_samples(vocalBytes), _samples(File(music).readAsBytesSync()));
@@ -222,7 +228,7 @@ class NaturalVocalsCache {
     final key = KaraokeFiles.keyFor(path, stat.size, stat.modified);
     // Only the singer's colour moves: a file of its own, as the song
     // sounds different from one with the whole song moved.
-    final split = settings.formant != 0 && (await separator?.ready ?? false);
+    final split = await splits(path, settings);
     final kept = p.join(
       cache.path,
       '$key-${settings.key}${split ? 'c' : ''}.m4a',
@@ -343,7 +349,7 @@ class NaturalVocalsCache {
       } else {
         // The singer gets the notes and the colour; the music only the
         // notes, so it keeps its own sound and stays in tune with them.
-        await _vocalsOnly(decoded, music, vocals);
+        await vocalsOnly(await separator!.song(path) ?? decoded, music, vocals);
         await _delete(decoded);
         if (!await shiftFile(
           vocals,
@@ -372,7 +378,7 @@ class NaturalVocalsCache {
           }
           band = musicShifted;
         }
-        await _together(vocalsShifted, band, shifted);
+        await playedTogether(vocalsShifted, band, shifted);
       }
       await _delete(decoded);
       if (stopped()) return null;
@@ -444,9 +450,10 @@ class NaturalVocalsCache {
     }
   }
 
-  /// Whether only the singer will change with [settings].
-  Future<bool> splits(VocalSettings settings) async =>
-      settings.formant != 0 && (await separator?.ready ?? false);
+  /// Whether only the singer of the song at [path] will change with
+  /// [settings].
+  Future<bool> splits(String path, VocalSettings settings) async =>
+      settings.formant != 0 && (await separator?.ready(path) ?? false);
 
   Future<String> _keptFor(
     String path,
@@ -464,7 +471,11 @@ class NaturalVocalsCache {
 
   /// The song at [path] as [settings] say, if it was made before.
   Future<String?> made(String path, VocalSettings settings) async {
-    final kept = await _keptFor(path, settings, split: await splits(settings));
+    final kept = await _keptFor(
+      path,
+      settings,
+      split: await splits(path, settings),
+    );
     if (!await File(kept).exists()) return null;
     await File(kept).setLastModified(DateTime.now()).catchError((_) {});
     return kept;
@@ -478,8 +489,13 @@ class NaturalVocalsCache {
   final _voices = <String, int>{};
   int _lives = 0;
 
-  /// The song at [path] as a .wav, decoded if it isn't yet.
-  Future<String> source(String path) => _sources[path] ??= () async {
+  /// The song at [path] as a .wav, decoded if it isn't yet. With its
+  /// [music], one with the same samples as that.
+  Future<String> source(String path, {String? music}) async =>
+      (music == null ? null : await separator?.song(path)) ??
+      await _source(path);
+
+  Future<String> _source(String path) => _sources[path] ??= () async {
     try {
       await work.create(recursive: true);
       final to = p.join(work.path, '${await _key(path)}-source.wav');
@@ -499,7 +515,9 @@ class NaturalVocalsCache {
     required Duration start,
     String? music,
   }) async {
-    final song = await source(path);
+    final song = await source(path, music: music);
+    // Not made yet when the song came from the separator.
+    await work.create(recursive: true);
     final shift = live(
       LiveShift(
         song: song,

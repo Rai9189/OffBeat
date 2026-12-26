@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -97,7 +98,7 @@ void mixVocals(Int16List song, Int16List music, double vocals) {
 /// Writes [to]: the music at [music] with [vocals] of the singer from the
 /// song at [song] (both .wav files with the same samples). Runs in an
 /// isolate: a song is tens of megabytes.
-Future<void> _writeMix(String song, String music, String to, double vocals) =>
+Future<void> writeMix(String song, String music, String to, double vocals) =>
     Isolate.run(() {
       Int16List samples(Uint8List bytes) =>
           bytes.buffer.asInt16List(44, (bytes.length - 44) ~/ 2);
@@ -113,6 +114,33 @@ Future<void> _writeMix(String song, String music, String to, double vocals) =>
 /// [flattenMp4File] in an isolate.
 Future<bool> _flatten(String from, String to) =>
     Isolate.run(() => flattenMp4File(from, to));
+
+/// Where karaoke versions come from: made here (the laptop), or put
+/// together from what the laptop sent (the phone, phone_karaoke.dart).
+abstract interface class KaraokeMaker {
+  /// The file to play for the song at [path], with [vocals] (0 to 1) of
+  /// its singer. [progress] goes from 0 to 1 when it takes a while.
+  Future<String> version(
+    String path,
+    double vocals, {
+    void Function(double progress)? progress,
+  });
+
+  /// Stops work on other songs, and deletes what only they needed.
+  Future<void> keepOnly(Iterable<String> paths);
+
+  /// Nothing to make for now: frees memory.
+  Future<void> release();
+
+  /// Deletes work left from an earlier run.
+  Future<void> clear();
+
+  /// Space the kept songs take, in bytes.
+  Future<int> cacheSize();
+
+  /// Deletes the kept songs.
+  Future<void> clearCache();
+}
 
 /// Karaoke versions of songs, made on the laptop: Media Foundation decodes
 /// the song (decode.cpp), the model takes the singer out (separate.cpp),
@@ -159,22 +187,82 @@ class KaraokeFiles {
   /// The song being separated, to stop it when it is no longer wanted.
   String? _separating;
 
-  /// The song at [path] with [vocals] (0 to 1) of its singer, made with
-  /// the [model] if needed. [progress] tells how far the model is, the
-  /// first time.
-  Future<String> make(
-    String path,
-    double vocals, {
+  /// The model takes one song at a time; the others wait for it here.
+  Future<void> _model = Future.value();
+  int _queued = 0;
+
+  /// Songs being made for the phone, which this device's own player
+  /// changing songs doesn't stop.
+  final _forPhone = <String, int>{};
+
+  /// Runs [work] with the song at [path] kept from [keepOnly] and
+  /// [cancel].
+  Future<T> forPhone<T>(String path, Future<T> Function() work) async {
+    _forPhone[path] = (_forPhone[path] ?? 0) + 1;
+    _dropped.remove(path);
+    try {
+      return await work();
+    } finally {
+      final left = _forPhone[path]! - 1;
+      if (left > 0) {
+        _forPhone[path] = left;
+      } else {
+        _forPhone.remove(path);
+        _dropped.remove(path);
+        if (!_own.contains(path)) {
+          final song = File(p.join(this.work.path, '${await _key(path)}.wav'));
+          await song.delete().catchError((_) => song);
+        }
+      }
+    }
+  }
+
+  /// Songs the phone gave up on before the model came to them.
+  final _dropped = <String>{};
+
+  /// The songs this device itself wants.
+  Set<String> _own = const {};
+
+  /// Has the model write [from] without its singer to [to]. [path] is the
+  /// song it is for.
+  Future<void> _runModel(
+    String path, {
     required String model,
+    required String from,
+    required String to,
     void Function(double progress)? progress,
   }) async {
+    final before = _model;
+    final done = Completer<void>();
+    _model = done.future;
+    _queued++;
+    try {
+      await before;
+      if (_dropped.contains(path) && !_own.contains(path)) {
+        throw StateError('No longer wanted');
+      }
+      if (_progress.isEmpty) _listen();
+      _progress[to] = progress ?? (_) {};
+      _separating = path;
+      await _separate.invokeMethod('separate', {
+        'model': model,
+        'from': from,
+        'to': to,
+      });
+    } finally {
+      _progress.remove(to);
+      _separating = null;
+      _queued--;
+      done.complete();
+    }
+  }
+
+  /// Decodes the song at [path] into [work], unless it is there.
+  Future<String> decoded(String path) async {
     await work.create(recursive: true);
-    await cache.create(recursive: true);
     final key = await _key(path);
     final decoded = p.join(work.path, '$key.wav');
-    final music = p.join(cache.path, '$key.wav');
-
-    Future<void> decode() => _once(decoded, () async {
+    await _once(decoded, () async {
       // Windows can't read a fragmented .m4a: put together first.
       final whole = p.join(work.path, '$key-whole.m4a');
       final from = await _flatten(path, whole) ? whole : path;
@@ -190,22 +278,29 @@ class KaraokeFiles {
       }
       await File('$decoded.part').rename(decoded);
     });
+    return decoded;
+  }
 
+  /// The song at [path] with [vocals] (0 to 1) of its singer, made with
+  /// the [model] if needed. [progress] tells how far the model is, the
+  /// first time.
+  Future<String> make(
+    String path,
+    double vocals, {
+    required String model,
+    void Function(double progress)? progress,
+  }) async {
+    await cache.create(recursive: true);
+    final key = await _key(path);
+    final music = p.join(cache.path, '$key.wav');
     await _once(music, () async {
-      await decode();
-      if (_progress.isEmpty) _listen();
-      _progress['$music.part'] = progress ?? (_) {};
-      _separating = path;
-      try {
-        await _separate.invokeMethod('separate', {
-          'model': model,
-          'from': decoded,
-          'to': '$music.part',
-        });
-      } finally {
-        _progress.remove('$music.part');
-        if (_separating == path) _separating = null;
-      }
+      await _runModel(
+        path,
+        model: model,
+        from: await decoded(path),
+        to: '$music.part',
+        progress: progress,
+      );
       await File('$music.part').rename(music);
       await _trimCache(keep: music);
     });
@@ -213,10 +308,10 @@ class KaraokeFiles {
     await File(music).setLastModified(DateTime.now()).catchError((_) {});
     if (vocals == 0) return music;
 
-    await decode();
+    final song = await decoded(path);
     final mixed = p.join(work.path, '$key-v${(vocals * 100).round()}.wav');
     await _once(mixed, () async {
-      await _writeMix(decoded, music, '$mixed.part', vocals);
+      await writeMix(song, music, '$mixed.part', vocals);
       await File('$mixed.part').rename(mixed);
     });
     return mixed;
@@ -232,6 +327,7 @@ class KaraokeFiles {
     required String model,
     void Function(double progress)? progress,
   }) async {
+    if (await cleanMusicMade(path) case final made?) return made;
     final music = await make(
       path,
       0,
@@ -240,21 +336,13 @@ class KaraokeFiles {
     );
     final clean = p.join(cache.path, '${await _key(path)}-clean.wav');
     await _once(clean, () async {
-      if (_progress.isEmpty) _listen();
-      _progress['$clean.part'] = progress == null
-          ? (_) {}
-          : (f) => progress(0.5 + f / 2);
-      _separating = path;
-      try {
-        await _separate.invokeMethod('separate', {
-          'model': model,
-          'from': music,
-          'to': '$clean.part',
-        });
-      } finally {
-        _progress.remove('$clean.part');
-        if (_separating == path) _separating = null;
-      }
+      await _runModel(
+        path,
+        model: model,
+        from: music,
+        to: '$clean.part',
+        progress: progress == null ? null : (f) => progress(0.5 + f / 2),
+      );
       await File('$clean.part').rename(clean);
       await _trimCache(keep: clean);
     });
@@ -285,7 +373,8 @@ class KaraokeFiles {
 
   /// Stops making the other songs, and deletes their files in [work].
   Future<void> keepOnly(Iterable<String> paths) async {
-    final wanted = paths.toSet();
+    _own = paths.toSet();
+    final wanted = {..._own, ..._forPhone.keys};
     if (_separating != null && !wanted.contains(_separating)) {
       await _separate.invokeMethod('cancel');
     }
@@ -302,12 +391,24 @@ class KaraokeFiles {
   /// Stops taking [path] apart, if the model is on it now; its [make]
   /// then fails.
   Future<void> cancel(String path) async {
+    if (_separating == path && !_forPhone.containsKey(path)) {
+      await _separate.invokeMethod('cancel');
+    }
+  }
+
+  /// Stops taking [path] apart for the phone, unless this device or
+  /// another phone wants it too.
+  Future<void> cancelForPhone(String path) async {
+    if (_forPhone[path] != 1 || _own.contains(path)) return;
+    _dropped.add(path);
     if (_separating == path) await _separate.invokeMethod('cancel');
   }
 
   /// Frees the model's memory, when no song needs it now; it loads again
   /// for the next one.
-  Future<void> release() => _separate.invokeMethod('release');
+  Future<void> release() async {
+    if (_queued == 0) await _separate.invokeMethod('release');
+  }
 
   /// Space the kept music takes, in bytes.
   Future<int> cacheSize() async {

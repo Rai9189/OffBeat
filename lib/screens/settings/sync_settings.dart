@@ -2,8 +2,8 @@ part of '../settings_screen.dart';
 
 /// Merges playlists, favorites, plays, hidden songs and romaji fixes with
 /// OffBeat on another device on the same Wi-Fi, and copies songs only one
-/// side has. The laptop waits with a code; the phone finds it and sends the
-/// code. The work lives in [syncProvider], so leaving this page doesn't
+/// side has. The two are paired once, by comparing a number on both
+/// screens. The work lives in [syncProvider], so leaving this page doesn't
 /// stop it.
 class SyncSettingsScreen extends ConsumerStatefulWidget {
   const SyncSettingsScreen({super.key});
@@ -38,33 +38,67 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
     _sync = ref.read(syncProvider.notifier);
     final state = ref.read(syncProvider);
     if (_hosts) {
-      if (!state.hosting) _sync.startHost();
+      // After the build: providers can't change during it.
+      Future.microtask(() => _sync.setPageOpen(true));
     } else if (state.syncedAt == null) {
-      _sync.startSearch();
+      Future.microtask(_sync.startSearch);
     }
   }
 
   @override
   void dispose() {
-    // Searching keeps Wi-Fi awake; the laptop's waiting has its own limit.
+    // Searching keeps Wi-Fi awake, and phones pair only with this page open.
     // After the tree settles: providers can't change while it's torn down.
-    if (!_hosts) Future.microtask(_sync.stopSearch);
+    Future.microtask(
+      _hosts ? () => _sync.setPageOpen(false) : _sync.stopSearch,
+    );
     super.dispose();
   }
 
-  Future<void> _syncWith(SyncPeer peer) async {
-    final sync = ref.read(syncProvider.notifier);
-    if (sync.knowsCode(peer)) return sync.syncWith(peer);
-    final code = await showNameDialog(
-      context,
-      title: 'Code on ${peer.name}',
-      hint: '• • • •',
-      confirmLabel: 'Sync',
-      pinLength: 4,
+  /// Pairs with [peer] and syncs right away: that is what it was for.
+  Future<void> _pair(SyncPeer peer) async {
+    final paired = await _sync.pairWith(
+      peer,
+      (number, gone) async =>
+          mounted &&
+          await showPairDialog(
+            context,
+            device: peer.name,
+            number: number,
+            gone: gone,
+          ),
     );
-    if (code == null || !mounted) return;
-    await sync.syncWith(peer, code);
+    if (paired) await _sync.syncWith(peer);
   }
+
+  /// A phone wants to pair with this laptop.
+  Future<void> _answer(PairRequest request) async => _sync.answerPairing(
+    request,
+    await showPairDialog(
+      context,
+      device: request.name,
+      number: request.number,
+      gone: request.gone,
+    ),
+  );
+
+  Future<void> _forget(Paired device) async {
+    final sure = await showConfirmDialog(
+      context,
+      title: 'Forget ${device.name}?',
+      message:
+          'They stop syncing until you pair them again. Songs, playlists '
+          'and karaoke already here stay.',
+      confirmLabel: 'Forget',
+    );
+    if (sure) await _sync.forget(device);
+  }
+
+  Widget _forgetButton(Paired device) => IconButton(
+    tooltip: 'Forget ${device.name}',
+    icon: const Icon(Icons.link_off_rounded),
+    onPressed: () => _forget(device),
+  );
 
   static String _count(int n) => '$n ${n == 1 ? 'song' : 'songs'}';
 
@@ -75,102 +109,119 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
       '${at.hour.toString().padLeft(2, '0')}:'
       '${at.minute.toString().padLeft(2, '0')}';
 
-  /// The laptop's card: its code while waiting, a button to stop.
-  Widget _hostCard(BuildContext context, SyncState state) {
-    final muted = context.colors.onSurfaceVariant;
-    final sync = ref.read(syncProvider.notifier);
-    final code = state.code;
-    if (code == null) {
-      return SettingsGroup(
-        children: [
-          ListTile(
-            title: const Text('Sync is off'),
-            subtitle: const Text('Turn it on to let the phone connect'),
-            trailing: FilledButton(
-              onPressed: sync.startHost,
-              child: const Text('Turn on'),
-            ),
-          ),
-        ],
-      );
-    }
-    return SettingsGroup(
+  /// The laptop's side: how to pair, its phones, and whether it is there
+  /// for them all the time.
+  List<Widget> _host(BuildContext context, SyncState state) => [
+    SettingsGroup(
       children: [
-        // The code big and alone, readable from the phone's distance.
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-          child: Column(
-            children: [
-              Text(
-                'Ready to sync',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                code.split('').join(' '),
-                style: Theme.of(context).textTheme.displayMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: context.colors.primary,
-                  letterSpacing: 8,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'On your phone, open Settings › Sync with laptop and type '
-                'this code. It stays on while you use OffBeat, and turns off '
-                'after ${SyncSession.idleLimit.inMinutes} quiet minutes.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: muted),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: sync.stopHost,
-                child: const Text('Turn off'),
-              ),
-            ],
+        ListTile(
+          leading: Icon(
+            Icons.phonelink_rounded,
+            color: state.hosting ? context.colors.primary : null,
+          ),
+          title: Text(state.hosting ? 'Ready for your phone' : 'Starting…'),
+          subtitle: Text(
+            state.paired.isEmpty
+                ? 'On your phone, open Settings › Sync with laptop and tap '
+                      'Pair. You do this only once.'
+                : 'Sync from your phone: Settings › Sync with laptop. To add '
+                      'another phone, tap Pair there while this page is open.',
           ),
         ),
+        SwitchListTile(
+          secondary: const Icon(Icons.wifi_tethering_rounded),
+          title: const Text('Always ready for your phone'),
+          subtitle: const Text(
+            'While OffBeat is open, paired phones can sync and get karaoke. '
+            'Off: only with this page open.',
+          ),
+          value: state.ready,
+          onChanged: _sync.setReady,
+        ),
       ],
-    );
-  }
+    ),
+    if (state.paired.isNotEmpty) ...[
+      const SettingsSectionHeader('Paired phones'),
+      SettingsGroup(
+        children: [
+          for (final phone in state.paired)
+            ListTile(
+              leading: const Icon(Icons.smartphone_rounded),
+              title: Text(phone.name),
+              subtitle: Text('Paired ${shortDate(phone.since)}'),
+              trailing: _forgetButton(phone),
+            ),
+        ],
+      ),
+    ],
+  ];
 
-  /// The phone's list of laptops: a synced one says when, and the search
-  /// stops once one has synced.
+  /// The phone's list of laptops: the paired ones, there or not, then the
+  /// others found.
   Widget _peerList(BuildContext context, SyncState state) {
     final muted = context.colors.onSurfaceVariant;
     final sync = ref.read(syncProvider.notifier);
     final peers = {
       for (final peer in [?state.peer, ...state.peers])
-        peer.address.address: peer,
-    }.values;
-    Widget row(SyncPeer peer) {
-      final synced =
-          state.syncedAt != null && state.peer?.address == peer.address;
+        peer.id ?? peer.address.address: peer,
+    };
+    final idle = !state.busy && state.progress == null;
+    Widget known(Paired laptop) {
+      final peer = peers[laptop.id];
+      final synced = state.syncedAt != null && state.peer?.id == laptop.id;
       return ListTile(
         leading: const Icon(Icons.laptop_rounded),
-        title: Text(peer.name),
-        subtitle: synced
-            ? Text(
-                '✓ Synced at ${_time(state.syncedAt!)}',
-                style: TextStyle(color: context.colors.primary),
-              )
-            : null,
-        trailing: synced
-            ? OutlinedButton(
-                onPressed: state.busy ? null : () => _syncWith(peer),
-                child: const Text('Sync again'),
-              )
-            : FilledButton(
-                onPressed: state.busy ? null : () => _syncWith(peer),
-                child: const Text('Sync'),
-              ),
+        title: Text(laptop.name),
+        subtitle: Text(
+          synced
+              ? '✓ Synced at ${_time(state.syncedAt!)}'
+              : peer != null
+              ? 'Paired'
+              : state.searching
+              ? 'Paired · looking for it…'
+              : 'Paired · not on this Wi-Fi, or OffBeat is closed there',
+          style: synced ? TextStyle(color: context.colors.primary) : null,
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (peer != null)
+              synced
+                  ? OutlinedButton(
+                      onPressed: idle ? () => sync.syncWith(peer) : null,
+                      child: const Text('Sync again'),
+                    )
+                  : FilledButton(
+                      onPressed: idle ? () => sync.syncWith(peer) : null,
+                      child: const Text('Sync'),
+                    ),
+            if (idle) _forgetButton(laptop),
+          ],
+        ),
       );
     }
 
+    final others = [
+      for (final peer in peers.values)
+        if (sync.pairedWith(peer) == null) peer,
+    ];
     return SettingsGroup(
       children: [
-        for (final peer in peers) row(peer),
+        for (final laptop in state.paired) known(laptop),
+        for (final peer in others)
+          ListTile(
+            leading: const Icon(Icons.laptop_rounded),
+            title: Text(peer.name),
+            subtitle: peer.id == null
+                ? const Text('Update OffBeat there to 1.8.1 to sync')
+                : null,
+            trailing: peer.id == null
+                ? null
+                : FilledButton(
+                    onPressed: idle ? () => _pair(peer) : null,
+                    child: const Text('Pair'),
+                  ),
+          ),
         if (state.searching)
           ListTile(
             leading: const SizedBox.square(
@@ -188,6 +239,7 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
           ListTile(
             leading: Icon(Icons.search_rounded, color: muted),
             title: Text('Search again', style: TextStyle(color: muted)),
+            enabled: idle,
             onTap: sync.startSearch,
           ),
       ],
@@ -399,11 +451,14 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(syncProvider);
+    ref.listen(syncProvider.select((s) => s.pairing), (_, request) {
+      if (request != null) _answer(request);
+    });
     return _SettingsPage(
       title: 'Sync',
       busy: state.busy,
       children: [
-        if (_hosts) _hostCard(context, state) else _peerList(context, state),
+        if (_hosts) ..._host(context, state) else _peerList(context, state),
         if (state.progress case final progress?)
           settingsColumn(
             Padding(
@@ -428,13 +483,15 @@ class _SyncSettingsState extends ConsumerState<SyncSettingsScreen> {
         ..._songsToCopy(context, state),
         _Footnote(
           _hosts
-              ? 'Both need the same Wi-Fi. Sync merges playlists, '
+              ? 'Both need the same Wi-Fi, and everything between them is '
+                    'encrypted. Sync merges playlists, '
                     'favorites, plays, hidden songs and romaji both ways; it '
                     'never deletes anything. Song files only move when you '
                     'pick them on the phone. Songs from the phone go in '
                     '${ref.watch(inboxProvider)}.'
-              : 'Open Settings › Sync with phone on the laptop, on the same '
-                    'Wi-Fi.\n\n'
+              : 'To pair, open Settings › Sync with phone on the laptop, on '
+                    'the same Wi-Fi. You do this once; everything between '
+                    'the two is encrypted.\n\n'
                     'Sync merges playlists, favorites, plays, hidden songs '
                     'and romaji both ways; it never deletes anything.\n\n'
                     'Song files only move when you pick them: copy songs only '

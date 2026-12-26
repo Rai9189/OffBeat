@@ -6,23 +6,69 @@ import 'dart:typed_data';
 
 import '../core/utils/friendly_error.dart';
 import 'audio_fingerprint.dart';
+import 'sync_pairing.dart';
 import 'tag_writer.dart' show isAudioFile;
 
 /// Syncing two OffBeat apps on the same Wi-Fi, without internet.
 ///
 /// The laptop hosts: it answers "who's there?" broadcasts on [syncPort] and
 /// takes connections on a TCP port of its own, only a few at a time until
-/// they have given the right code. The phone finds
-/// it, sends a 4-digit code and its data; the laptop sends its data back.
-/// Both sides then merge what they got. Plain sockets, not HTTP: Android
-/// refuses plain HTTP, and this never leaves the local network.
+/// they have shown who they are. Everything goes over TLS with a
+/// certificate the laptop made itself: the phone learns it when the two
+/// are paired (both screens show the same six digits, see
+/// [pairingNumber]) and from then on talks to no other. The phone shows
+/// the secret it gave the laptop while pairing, sends its data, and the
+/// laptop sends its own back. Both sides then merge what they got.
 const syncPort = 47231;
 
-const _ask = 'OFFBEAT?';
-const _answer = 'OFFBEAT!';
+/// Asks carry the phone's id: a laptop only answers phones it is paired
+/// with, or any while it is ready to pair.
+const _ask = 'OFFBEAT2?';
+const _answer = 'OFFBEAT2!';
 
-/// Another OffBeat ready to sync.
-typedef SyncPeer = ({String name, InternetAddress address, int port});
+/// OffBeat before 1.8.0, which synced with a 4-digit code and no
+/// encryption: only told to update.
+const _oldAsk = 'OFFBEAT?';
+const _oldAnswer = 'OFFBEAT!';
+
+/// Another OffBeat ready to sync; [id] is the SHA-256 of its certificate,
+/// or null for one from before 1.8.0, which has to be updated first.
+typedef SyncPeer = ({
+  String name,
+  InternetAddress address,
+  int port,
+  String? id,
+});
+
+/// Who a phone is to a laptop: its own id, the secret it gave the laptop,
+/// and the laptop's certificate, the only one it talks to.
+typedef SyncLogin = ({String phone, String secret, String laptop});
+
+/// A song a phone wants without its singer: how to find it here.
+typedef PartsRequest = ({
+  String? audio,
+  String file,
+  String title,
+  String artist,
+});
+
+/// A song taken apart: two .m4a files that together are the song.
+typedef SongParts = ({String music, String singer});
+
+/// A phone that wants to pair: [number] is what both screens must show.
+/// [answer] says whether they do; [gone] completes when the phone gave up.
+class PairRequest {
+  PairRequest(this.name, this.number, this.gone);
+
+  final String name;
+  final String number;
+  final Future<void> gone;
+  final _answer = Completer<bool>();
+
+  void answer(bool same) {
+    if (!_answer.isCompleted) _answer.complete(same);
+  }
+}
 
 /// One song of a device's library, as the other side sees it: [index]
 /// asks the host for it, [file] is its name, for matching and saving.
@@ -53,16 +99,29 @@ class SyncException implements Exception, UserFacingError {
   String toString() => message;
 }
 
-/// A fresh 4-digit code, e.g. "0482".
-String newSyncCode() =>
-    Random.secure().nextInt(10000).toString().padLeft(4, '0');
+/// The laptop doesn't know this phone (any more).
+class SyncForgottenException extends SyncException {
+  const SyncForgottenException()
+    : super('The laptop no longer knows this phone. Pair them again.');
+}
+
+/// The other side went away in the middle.
+class SyncLostException extends SyncException {
+  const SyncLostException() : super('The connection closed.');
+}
 
 /// The laptop side: answers broadcasts and takes syncs while running.
 class SyncHost {
   SyncHost._(
     this._udp,
     this._server,
-    this.code,
+    this._oldServer,
+    this._name,
+    this._identity,
+    this._phones,
+    this._pairing,
+    this._paired,
+    this._parts,
     this._export,
     this._receive,
     this._library,
@@ -74,6 +133,29 @@ class SyncHost {
 
   final RawDatagramSocket _udp;
   final ServerSocket _server;
+
+  /// Tells phones from before 1.8.0 to update.
+  final ServerSocket _oldServer;
+  final String _name;
+  final SyncIdentity _identity;
+
+  /// The phones paired with this laptop, as they are now.
+  final List<Paired> Function() _phones;
+
+  /// Asks the user about a phone that wants to pair; null when this isn't
+  /// the moment (the Sync page is closed).
+  final void Function(PairRequest request)? Function() _pairing;
+
+  /// Told about a phone once paired; pairing is done when this is.
+  final Future<void> Function(Paired phone) _paired;
+
+  /// Takes a song apart for a phone.
+  final Future<SongParts> Function(
+    PartsRequest song,
+    void Function(double progress) progress,
+    Future<void> gone,
+  )?
+  _parts;
   final Future<String> Function() _export;
   final Future<void> Function(String data) _receive;
   final Future<List<LocalSong>> Function() _library;
@@ -87,25 +169,23 @@ class SyncHost {
   /// Told when a song was replaced and took the sender's file name.
   final void Function(String from, String to)? _replaced;
 
-  /// Told about each request with the right code, e.g. to stay on.
+  /// Told about each request of a paired phone.
   final void Function()? _activity;
 
   /// The songs offered at the last sync; the phone asks for them by index.
   List<LocalSong> _offered = const [];
 
-  /// The code the phone has to type.
-  final String code;
-
   /// The TCP port syncs come in on.
   int get port => _server.port;
 
-  var _wrongCodes = 0;
+  /// One phone pairs at a time.
+  var _isPairing = false;
 
-  /// Too many wrong codes stop the host; someone may be guessing.
-  static const maxWrongCodes = 5;
+  /// How long the user may take to compare the numbers.
+  static const pairingTime = Duration(minutes: 2);
 
-  /// Connections that haven't given the right code yet. A few at most, so
-  /// guesses can't be sent all at once past [maxWrongCodes].
+  /// Connections that haven't shown who they are yet. A few at most, so
+  /// strangers can't keep the laptop busy.
   static const maxWaiting = 4;
   var _waiting = 0;
 
@@ -130,21 +210,38 @@ class SyncHost {
     void Function(String path)? received,
     void Function(String from, String to)? replaced,
     void Function()? activity,
-    String? code,
+    required SyncIdentity identity,
+    required List<Paired> Function() phones,
+    required void Function(PairRequest request)? Function() pairing,
+    required Future<void> Function(Paired phone) paired,
+    Future<SongParts> Function(
+      PartsRequest song,
+      void Function(double progress) progress,
+      Future<void> gone,
+    )?
+    parts,
     int port = syncPort,
   }) async {
     final server = await ServerSocket.bind(InternetAddress.anyIPv4, 0);
+    final oldServer = await ServerSocket.bind(InternetAddress.anyIPv4, 0);
     final RawDatagramSocket udp;
     try {
       udp = await RawDatagramSocket.bind(InternetAddress.anyIPv4, port);
     } catch (_) {
       await server.close();
+      await oldServer.close();
       rethrow;
     }
     final host = SyncHost._(
       udp,
       server,
-      code ?? newSyncCode(),
+      oldServer,
+      name,
+      identity,
+      phones,
+      pairing,
+      paired,
+      parts,
       export,
       receive,
       library ?? () async => const [],
@@ -156,51 +253,111 @@ class SyncHost {
     udp.listen((event) {
       if (event != RawSocketEvent.read) return;
       final datagram = udp.receive();
-      if (datagram == null ||
-          utf8.decode(datagram.data, allowMalformed: true) != _ask) {
+      if (datagram == null) return;
+      final text = utf8.decode(datagram.data, allowMalformed: true);
+      final String answer;
+      if (text.startsWith(_ask)) {
+        final phone = text.substring(_ask.length);
+        if (pairing() == null && !phones().any((p) => p.id == phone)) return;
+        answer = '$_answer${server.port}!${identity.id}!$name';
+      } else if (text == _oldAsk && pairing() != null) {
+        answer = '$_oldAnswer${oldServer.port}!$name';
+      } else {
         return;
       }
-      udp.send(
-        utf8.encode('$_answer${server.port}!$name'),
-        datagram.address,
-        datagram.port,
-      );
+      udp.send(utf8.encode(answer), datagram.address, datagram.port);
     });
     server.listen(host._serve);
+    oldServer.listen(_tellOld);
     return host;
   }
 
-  /// Fires when the host stopped by itself (too many wrong codes).
-  final _stopped = Completer<void>();
-  Future<void> get stoppedByItself => _stopped.future;
+  /// Answers whatever an OffBeat from before 1.8.0 asks.
+  static Future<void> _tellOld(Socket socket) async {
+    try {
+      final conn = _Connection(socket);
+      await conn.readMessage(limit: 8 << 20);
+      conn.write({
+        'error':
+            'OffBeat on the laptop is newer. Update OffBeat on this phone '
+            'to 1.8.1 to sync.',
+      });
+      await socket.flush();
+      await socket.close();
+    } catch (_) {
+      // Gone already.
+    } finally {
+      socket.destroy();
+    }
+  }
 
-  Future<void> _serve(Socket socket) async {
+  Future<void> _serve(Socket raw) async {
     if (_stopping || _waiting >= maxWaiting) {
+      raw.destroy();
+      return;
+    }
+    _waiting++;
+    var waiting = true;
+    void known() {
+      if (waiting) _waiting--;
+      waiting = false;
+    }
+
+    _open.add(raw);
+    final Socket socket;
+    try {
+      socket = await SecureSocket.secureServer(
+        raw,
+        _identity.context,
+      ).timeout(const Duration(seconds: 15));
+    } catch (_) {
+      // Not OffBeat, or gone.
+      known();
+      raw.destroy();
+      return;
+    } finally {
+      _open.remove(raw);
+    }
+    if (_stopping) {
+      known();
       socket.destroy();
       return;
     }
     _open.add(socket);
-    _waiting++;
-    var waiting = true;
+    // A connection that breaks says so here too; reading tells already.
+    socket.done.ignore();
     final conn = _Connection(socket);
     try {
       final request = await conn.readMessage().timeout(firstMessageTime);
-      // Stopped meanwhile, e.g. by too many wrong codes on other connections.
+      // Stopped meanwhile.
       if (_stopping) return;
-      if (request['code'] != code) {
-        conn.write({'error': 'Wrong code'});
-        if (++_wrongCodes >= maxWrongCodes) {
-          // The phone hears "Wrong code" before every connection closes.
-          await socket.flush().catchError((Object _) {});
-          await stop();
-          if (!_stopped.isCompleted) _stopped.complete();
+      if (request['pair'] case final String name) {
+        if (_isPairing) {
+          conn.write({'error': 'Another phone is pairing now. Try again.'});
+          return;
+        }
+        _isPairing = true;
+        known();
+        try {
+          await _pair(conn, name, request['phone'] as String);
+        } finally {
+          _isPairing = false;
         }
         return;
       }
-      _waiting--;
-      waiting = false;
+      final secret = hashOf('${request['secret']}');
+      if (!_phones().any(
+        (p) => p.id == request['phone'] && p.secret == secret,
+      )) {
+        conn.write({'forgotten': true, 'error': 'Not paired'});
+        return;
+      }
+      known();
       _activity?.call();
       switch (request) {
+        // The phone wants a song without its singer.
+        case {'parts': final Map<String, dynamic> song}:
+          await _sendParts(conn, song);
         // The phone copies one of the offered songs.
         case {'get': final int index}:
           if (index < 0 || index >= _offered.length) {
@@ -274,15 +431,133 @@ class SyncHost {
     } catch (_) {
       // A broken or foreign connection; the phone shows its own error.
     } finally {
-      if (waiting) _waiting--;
+      known();
       _open.remove(socket);
-      await socket.flush().catchError((Object _) {});
-      await socket.close();
+      try {
+        await socket.flush();
+        await socket.close().timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // Broken already.
+      }
+      socket.destroy();
+    }
+  }
+
+  /// Pairs with the phone called [name]: both sides swap random numbers,
+  /// the user compares the digits made of them on both screens, and the
+  /// phone hands over its secret once it was told they match.
+  Future<void> _pair(_Connection conn, String name, String phone) async {
+    final ask = _pairing();
+    if (ask == null) {
+      conn.write({'error': 'Open Settings › Sync with phone on $_name first.'});
+      return;
+    }
+    if (name.length > 100 || phone.length > 100) return;
+    final mine = newSecret();
+    conn.write({'commit': hashOf(mine)});
+    final nonce = (await conn.readMessage())['nonce'] as String;
+    conn.write({'nonce': mine});
+
+    final gone = Completer<void>();
+    final request = PairRequest(
+      name,
+      pairingNumber(
+        certificate: _identity.id,
+        phone: phone,
+        phoneNonce: nonce,
+        laptopNonce: mine,
+      ),
+      gone.future,
+    );
+    // The phone answers, or goes, while the user looks.
+    final theirs = conn.readMessage(wait: pairingTime);
+    theirs.then((_) {}, onError: (_) => request.answer(false)).ignore();
+    try {
+      ask(request);
+      final same = await request._answer.future.timeout(
+        pairingTime,
+        onTimeout: () => false,
+      );
+      if (!same) {
+        conn.write({'error': 'The laptop said no, so nothing was paired.'});
+        return;
+      }
+      final secret = (await theirs)['secret'] as String;
+      if (secret.length < 32) return;
+      await _paired(
+        Paired(
+          id: phone,
+          name: name,
+          secret: hashOf(secret),
+          since: DateTime.now(),
+        ),
+      );
+      conn.write({'ok': true});
+    } finally {
+      gone.complete();
+    }
+  }
+
+  /// Has [song] taken apart and sends both parts, with word of how far it
+  /// is meanwhile. Stops when the phone goes.
+  Future<void> _sendParts(_Connection conn, Map<String, dynamic> song) async {
+    final make = _parts;
+    if (make == null) {
+      conn.write({'error': "This device can't make karaoke songs"});
+      return;
+    }
+    final gone = conn.closed;
+    var progress = 0.0;
+    // Often enough that the phone knows the laptop is still there.
+    final news = Timer.periodic(const Duration(seconds: 1), (_) {
+      try {
+        conn.write({'progress': progress});
+      } catch (_) {
+        // Closed meanwhile; [gone] stops the work.
+      }
+    });
+    final SongParts parts;
+    try {
+      parts = await make(
+        (
+          audio: song['audio'] as String?,
+          file: song['file'] as String,
+          title: song['title'] as String,
+          artist: song['artist'] as String,
+        ),
+        (done) => progress = done,
+        gone,
+      );
+    } on SyncException catch (error) {
+      news.cancel();
+      conn.write({'error': error.message});
+      return;
+    } catch (_) {
+      news.cancel();
+      conn.write({'error': "The laptop couldn't take the singer out."});
+      rethrow;
+    } finally {
+      news.cancel();
+    }
+    final files = [File(parts.music), File(parts.singer)];
+    try {
+      conn.write({
+        'music': await files[0].length(),
+        'singer': await files[1].length(),
+      });
+      for (final file in files) {
+        await conn.socket.addStream(file.openRead());
+      }
+      await conn.socket.flush();
+    } finally {
+      for (final file in files) {
+        await file.delete().catchError((_) => file);
+      }
     }
   }
 
   /// Stops answering and closes every open connection, so none can still
-  /// try a code or finish a transfer.
+  /// ask for or finish anything.
   Future<void> stop() async {
     _stopping = true;
     _udp.close();
@@ -291,11 +566,16 @@ class SyncHost {
     }
     _open.clear();
     await _server.close();
+    await _oldServer.close();
   }
 }
 
-/// The phone side: asks around for hosts every second while listened to.
-Stream<SyncPeer> findSyncHosts({int port = syncPort}) async* {
+/// The phone side: asks around for hosts every second while listened to,
+/// as the phone with the id [phone].
+Stream<SyncPeer> findSyncHosts({
+  required String phone,
+  int port = syncPort,
+}) async* {
   final udp = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0)
     ..broadcastEnabled = true;
   final seen = <String>{};
@@ -309,18 +589,40 @@ Stream<SyncPeer> findSyncHosts({int port = syncPort}) async* {
       final datagram = udp.receive();
       if (datagram == null) return;
       final text = utf8.decode(datagram.data, allowMalformed: true);
-      if (!text.startsWith(_answer)) return;
-      final [portText, ...nameParts] = text
-          .substring(_answer.length)
+      final old = text.startsWith(_oldAnswer);
+      if (!old && !text.startsWith(_answer)) return;
+      final parts = text
+          .substring(old ? _oldAnswer.length : _answer.length)
           .split('!');
-      final tcpPort = int.tryParse(portText);
-      if (tcpPort == null) return;
-      final peer = (
-        name: nameParts.join('!'),
-        address: datagram.address,
-        port: tcpPort,
-      );
-      if (seen.add('${peer.address.address}:$tcpPort')) found.add(peer);
+      final tcpPort = int.tryParse(parts.first);
+      if (tcpPort == null || (!old && parts.length < 3)) return;
+      final address = datagram.address;
+      void tell(SyncPeer peer) {
+        if (!found.isClosed && seen.add('${address.address}:$tcpPort')) {
+          found.add(peer);
+        }
+      }
+
+      if (old) {
+        // A new laptop answers the old question too: only one that has
+        // nothing better to say is really old.
+        Timer(const Duration(milliseconds: 1500), () {
+          if (seen.any((s) => s.startsWith('${address.address}:'))) return;
+          tell((
+            name: parts.skip(1).join('!'),
+            address: address,
+            port: tcpPort,
+            id: null,
+          ));
+        });
+      } else {
+        tell((
+          name: parts.skip(2).join('!'),
+          address: address,
+          port: tcpPort,
+          id: parts[1],
+        ));
+      }
     },
   );
 
@@ -334,10 +636,12 @@ Stream<SyncPeer> findSyncHosts({int port = syncPort}) async* {
   ];
   void ask() {
     for (final target in seen.isEmpty ? targets : broadcasts) {
-      try {
-        udp.send(utf8.encode(_ask), target, port);
-      } catch (_) {
-        // That network can't broadcast; the others still can.
+      for (final ask in ['$_ask$phone', _oldAsk]) {
+        try {
+          udp.send(utf8.encode(ask), target, port);
+        } catch (_) {
+          // That network can't broadcast; the others still can.
+        }
       }
     }
   }
@@ -353,14 +657,114 @@ Stream<SyncPeer> findSyncHosts({int port = syncPort}) async* {
   }
 }
 
-/// Sends [ours] to [peer] with [code]; returns the peer's data and the
-/// songs it offers.
+/// Pairs with [peer] as the phone [phone] called [name]. [confirm] shows
+/// the number and says whether the laptop shows the same; its future
+/// completes when the laptop has given up meanwhile. Returns the laptop to
+/// remember, or null when they didn't match.
+Future<Paired?> pairWith(
+  SyncPeer peer, {
+  required String phone,
+  required String name,
+  required Future<bool> Function(String number, Future<void> gone) confirm,
+}) => _talk(peer, null, (conn) async {
+  conn.write({'pair': name, 'phone': phone});
+  final commit = (await conn.readMessage())['commit'] as String;
+  final mine = newSecret();
+  conn.write({'nonce': mine});
+  final theirs = (await conn.readMessage())['nonce'] as String;
+  final laptop = conn.certificate!;
+  if (hashOf(theirs) != commit) {
+    throw const SyncException('Pairing failed. Try again.');
+  }
+  final gone = Completer<void>();
+  final answer = conn.readMessage(wait: SyncHost.pairingTime);
+  answer
+      .then(
+        (_) {},
+        onError: (_) {
+          if (!gone.isCompleted) gone.complete();
+        },
+      )
+      .ignore();
+  final same = await confirm(
+    pairingNumber(
+      certificate: laptop,
+      phone: phone,
+      phoneNonce: mine,
+      laptopNonce: theirs,
+    ),
+    gone.future,
+  );
+  // It said no, or went away, while the number was on screen.
+  if (gone.isCompleted) await answer;
+  if (!same) return null;
+  final secret = newSecret();
+  conn.write({'secret': secret});
+  await answer;
+  return Paired(
+    id: laptop,
+    name: peer.name,
+    secret: secret,
+    since: DateTime.now(),
+  );
+});
+
+/// Gets [song] taken apart by [peer], into the files [music] and [singer].
+/// [progress] is told how far the laptop is, then how far the copy is.
+/// Completing [cancelled] stops it.
+Future<void> fetchParts(
+  SyncPeer peer,
+  SyncLogin login,
+  PartsRequest song, {
+  required String music,
+  required String singer,
+  void Function(double making, double copying)? progress,
+  Future<void>? cancelled,
+}) => _talk(peer, login.laptop, cancelled: cancelled, (conn) async {
+  conn.write({
+    ..._who(login),
+    'parts': {
+      'audio': song.audio,
+      'file': song.file,
+      'title': song.title,
+      'artist': song.artist,
+    },
+  });
+  Map<String, dynamic> reply;
+  while (true) {
+    reply = await conn.readMessage();
+    final making = reply['progress'];
+    if (making is! num) break;
+    progress?.call(making.toDouble(), 0);
+  }
+  final sizes = [reply['music'] as int, reply['singer'] as int];
+  final total = sizes[0] + sizes[1];
+  await conn.receiveOver(
+    music,
+    sizes[0],
+    progress: (done, _) => progress?.call(1, done / total),
+  );
+  await conn.receiveOver(
+    singer,
+    sizes[1],
+    progress: (done, _) => progress?.call(1, (sizes[0] + done) / total),
+  );
+});
+
+/// How a phone starts every request.
+Map<String, Object?> _who(SyncLogin login) => {
+  'phone': login.phone,
+  'secret': login.secret,
+};
+
+/// Sends [ours] to [peer]; returns the peer's data and the songs it
+/// offers.
 Future<({String data, List<RemoteSong> library})> syncWith(
   SyncPeer peer,
-  String code,
+  SyncLogin login,
   String ours,
-) => _talk(peer, (conn) async {
-  conn.write({'code': code, 'data': ours});
+) => _talk(peer, login.laptop, (conn) async {
+  conn.write({..._who(login), 'data': ours});
   final reply = await conn.readMessage();
   return (
     data: reply['data'] as String,
@@ -387,13 +791,13 @@ Future<({String data, List<RemoteSong> library})> syncWith(
 /// the same song to keep), and takes the other side's name.
 Future<String> fetchSong(
   SyncPeer peer,
-  String code,
+  SyncLogin login,
   RemoteSong song,
   String folder, {
   String? replacing,
   void Function(int done, int total)? progress,
-}) => _talk(peer, (conn) async {
-  conn.write({'code': code, 'get': song.index});
+}) => _talk(peer, login.laptop, (conn) async {
+  conn.write({..._who(login), 'get': song.index});
   final reply = await conn.readMessage();
   final size = reply['size'] as int;
   if (replacing != null) {
@@ -421,15 +825,15 @@ Future<String> fetchSong(
 /// which then takes this file's name.
 Future<void> sendSong(
   SyncPeer peer,
-  String code,
+  SyncLogin login,
   String path, {
   RemoteSong? replaces,
   void Function(int done, int total)? progress,
-}) => _talk(peer, (conn) async {
+}) => _talk(peer, login.laptop, (conn) async {
   final file = File(path);
   final size = await file.length();
   conn.write({
-    'code': code,
+    ..._who(login),
     if (replaces != null) ...{
       'replace': replaces.index,
       'name': _baseName(path),
@@ -449,20 +853,68 @@ Future<void> sendSong(
 });
 
 /// One request to [peer]: connects, runs [body], turns errors into words.
+/// Only the laptop with the certificate [laptop] will do; null takes any,
+/// for pairing.
 Future<T> _talk<T>(
   SyncPeer peer,
-  Future<T> Function(_Connection conn) body,
-) async {
-  final Socket socket;
-  try {
-    socket = await connectWithRetry(peer.address, peer.port);
-  } on SocketException {
-    throw SyncException("Can't reach ${peer.name}. Is Sync still open there?");
+  String? laptop,
+  Future<T> Function(_Connection conn) body, {
+  Future<void>? cancelled,
+}) async {
+  if (peer.id == null) {
+    throw SyncException('Update OffBeat on ${peer.name} to 1.8.1 first.');
   }
+  String? seen;
+  final SecureSocket socket;
   try {
-    return await body(_Connection(socket));
+    final raw = await connectWithRetry(peer.address, peer.port);
+    try {
+      socket = await SecureSocket.secure(
+        raw,
+        // None are trusted, so the certificate always comes by here.
+        context: SecurityContext(withTrustedRoots: false),
+        onBadCertificate: (certificate) {
+          seen = certificateId(certificate.der);
+          return laptop == null || seen == laptop;
+        },
+      ).timeout(const Duration(seconds: 15));
+    } catch (_) {
+      raw.destroy();
+      rethrow;
+    }
+  } on HandshakeException {
+    throw SyncException(
+      seen == null || seen == laptop
+          ? "Couldn't set up a safe connection to ${peer.name}."
+          : "${peer.name} isn't the laptop this phone was paired with, so "
+                'nothing was sent. If you set OffBeat up again there, pair '
+                'them again.',
+    );
+  } on SocketException {
+    throw SyncException("Can't reach ${peer.name}. Is OffBeat open there?");
   } on TimeoutException {
     throw SyncException('${peer.name} stopped answering.');
+  }
+  // Broken connections are noticed while reading.
+  socket.done.ignore();
+  var stopped = false;
+  cancelled?.then((_) {
+    stopped = true;
+    socket.destroy();
+  }).ignore();
+  SyncException broke() => SyncException(
+    stopped
+        ? 'Stopped'
+        : 'The connection to ${peer.name} broke. Is OffBeat still open there?',
+  );
+  try {
+    return await body(_Connection(socket)..certificate = seen);
+  } on TimeoutException {
+    throw SyncException('${peer.name} stopped answering.');
+  } on SocketException {
+    throw broke();
+  } on SyncLostException {
+    throw broke();
   } finally {
     socket.destroy();
   }
@@ -561,13 +1013,23 @@ class _Connection {
 
   final Socket socket;
   final StreamIterator<Uint8List> _incoming;
+
+  /// The other side's certificate, on the phone.
+  String? certificate;
+
+  /// Completes when the other side goes, for when nothing more is to come
+  /// from it.
+  late final Future<void> closed = _incoming.moveNext().then(
+    (_) {},
+    onError: (_) {},
+  );
   var _buffer = Uint8List(0);
 
   void write(Map<String, Object?> message) =>
       socket.write('${jsonEncode(message)}\n');
 
-  Future<bool> _more() async {
-    if (!await _incoming.moveNext().timeout(const Duration(seconds: 30))) {
+  Future<bool> _more([Duration wait = const Duration(seconds: 30)]) async {
+    if (!await _incoming.moveNext().timeout(wait)) {
       return false;
     }
     _buffer = _buffer.isEmpty
@@ -580,8 +1042,12 @@ class _Connection {
   }
 
   /// The next message; an error message from the other side is thrown.
-  /// One longer than [_maxMessageBytes] ends the connection.
-  Future<Map<String, dynamic>> readMessage() async {
+  /// One longer than [limit] ends the connection, and so does silence for
+  /// [wait].
+  Future<Map<String, dynamic>> readMessage({
+    int limit = _maxMessageBytes,
+    Duration wait = const Duration(seconds: 30),
+  }) async {
     // The line so far, kept in pieces: joining every chunk as it came
     // would copy a long message over and over.
     final line = BytesBuilder(copy: false);
@@ -592,6 +1058,7 @@ class _Connection {
         _buffer = Uint8List.sublistView(_buffer, end + 1);
         final message =
             jsonDecode(utf8.decode(line.takeBytes())) as Map<String, dynamic>;
+        if (message['forgotten'] == true) throw const SyncForgottenException();
         if (message['error'] case final String error) {
           throw SyncException(error);
         }
@@ -599,10 +1066,12 @@ class _Connection {
       }
       line.add(_buffer);
       _buffer = Uint8List(0);
-      if (line.length > _maxMessageBytes) {
+      if (line.length > limit) {
         throw const SyncException('The other side sent too much at once.');
       }
-      if (!await _more()) throw const SyncException('The connection closed.');
+      if (!await _more(wait)) {
+        throw const SyncLostException();
+      }
     }
   }
 
@@ -658,7 +1127,7 @@ class _Connection {
     try {
       while (done < size) {
         if (_buffer.isEmpty && !await _more()) {
-          throw const SyncException('The connection closed mid-song.');
+          throw const SyncLostException();
         }
         final take = min(size - done, _buffer.length);
         sink.add(Uint8List.sublistView(_buffer, 0, take));

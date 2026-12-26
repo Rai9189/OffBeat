@@ -22,6 +22,7 @@ import '../providers/trash_provider.dart';
 import '../providers/update_provider.dart';
 import '../services/backdrop_photo.dart';
 import '../services/sync.dart';
+import '../services/sync_pairing.dart';
 import '../widgets/app_backdrop.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/dialogs.dart';

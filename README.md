@@ -9,7 +9,7 @@
 ![Flutter](https://img.shields.io/badge/Flutter-161a19?style=flat-square&logo=flutter&logoColor=47d4a9)
 ![Android](https://img.shields.io/badge/Android-161a19?style=flat-square&logo=android&logoColor=47d4a9)
 ![Windows](https://img.shields.io/badge/Windows-161a19?style=flat-square&logo=windows11&logoColor=47d4a9)
-![Version](https://img.shields.io/badge/version-1.7.0-47d4a9?style=flat-square&labelColor=161a19)
+![Version](https://img.shields.io/badge/version-1.8.1-47d4a9?style=flat-square&labelColor=161a19)
 
 </div>
 
@@ -52,12 +52,15 @@ GitHub for a new version.
   from the player
 - Sync lyrics yourself by tapping along, with romaji under each line, and
   instrumental breaks (the B key on a laptop)
-- Fix one line's timing, or add a break, by holding (right-clicking) a line
+- **Edit** above the lyrics puts them right without leaving the player: find
+  other lyrics, fix a line's timing, or remove only the translation or your
+  own romaji, with Undo
+- Fix any other line's timing, or add a break, by holding (right-clicking) it
 - **Sort lines** for lyrics pasted with romaji and a translation mixed in:
   each line is guessed as lyrics, romaji, translation or skip, and you can
   correct it before saving
 - Romaji for Japanese and Korean lyrics, and translations shown under each
-  line; remove only the translation or your own romaji, with Undo
+  line
 
 **Sound**
 - Speed and pitch, and an equalizer with presets (Android and Windows),
@@ -67,12 +70,15 @@ GitHub for a new version.
   instead of a chipmunk or a slowed-down one, made on the device in a few
   seconds; the voice colour (thinner or heavier) can be changed too. On
   Windows the voice colour changes only the singer: the music is taken out
-  first and stays as it was
+  first and stays as it was; on Android too, for songs that are there for
+  karaoke
 - **Remember** keeps a song's speed, pitch, voice colour and natural vocals;
   it plays that way from its first moment, every time
-- Karaoke on Windows: an AI model takes the singer out of the song. Turning
-  it on or off switches at once, without a pause, and a song keeps its
-  karaoke after you edit its tags, cover or lyrics
+- Karaoke: an AI model on the laptop takes the singer out of the song. There,
+  turning it on or off switches at once, without a pause. The phone gets its
+  songs from the laptop over Wi-Fi and keeps them (500 MB to 4 GB, as you
+  choose), so they play anywhere. A song keeps its karaoke after you edit its
+  tags, cover or lyrics
 
 **More**
 - Replay, your month and year told as cards: time listened, when you
@@ -80,8 +86,10 @@ GitHub for a new version.
   longest streak, a song on repeat, and whether you stick to favourites or
   roam. Your top song plays behind it; every card can be shared as a picture
 - Laptop layout (sidebar, song table, player bar) and keyboard shortcuts
-- Sync the phone and the laptop over Wi-Fi, no internet needed: songs are
-  matched by how they sound, and you choose which copy to keep
+- Sync the phone and the laptop over Wi-Fi, no internet needed. Pair them
+  once by comparing a number on both screens; everything between them is
+  encrypted, and neither talks to anyone else. Songs are matched by how they
+  sound, and you choose which copy to keep
 - Home screen widget (Android)
 - Ringtone cutter (Android)
 - Dark, light or system theme; skins, an accent color, or one that follows
@@ -122,8 +130,8 @@ Android, the zip for Windows.
 
 Karaoke and the singer-only voice colour fetch an AI model (about 65 MB) the
 first time, so that needs the internet once. Taking a song apart takes about
-half a minute on a recent laptop and longer on an older one; after that the
-song is kept and plays at once.
+half a minute on a recent laptop and longer on an older one (twice that for a
+song the phone asks for); after that the song is kept and plays at once.
 
 To update, close OffBeat and unzip the new version over the old folder. Your
 library, playlists and settings are kept elsewhere (`Documents\offbeat.sqlite`

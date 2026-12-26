@@ -29,6 +29,8 @@ class SettingsRepository {
   static const _editAfterDownload = 'editAfterDownload';
   static const downloadFolderKey = 'downloadFolder';
   static const _karaokeVocals = 'karaokeVocals';
+  static const karaokeLimitKey = 'karaokeLimit';
+  static const syncReadyKey = 'syncReady';
   static const _naturalVocals = 'naturalVocals';
   static const _lastSongPath = 'lastSongPath';
   static const _lastPositionMs = 'lastPositionMs';
@@ -329,6 +331,18 @@ class SettingsRepository {
 
   Future<void> setKaraokeVocals(double vocals) =>
       _set(_karaokeVocals, '$vocals');
+
+  /// Bytes the karaoke songs may take on the phone.
+  Future<int> getKaraokeLimit() async =>
+      int.tryParse(await _get(karaokeLimitKey) ?? '') ?? 2 << 30;
+
+  Future<void> setKaraokeLimit(int bytes) => _set(karaokeLimitKey, '$bytes');
+
+  /// The laptop is there for its paired phones whenever OffBeat is open. On
+  /// unless turned off.
+  Future<bool> getSyncReady() async => await _get(syncReadyKey) != 'false';
+
+  Future<void> setSyncReady(bool enabled) => _set(syncReadyKey, '$enabled');
 
   /// Moving the pitch keeps the singer's own voice (natural vocals). On
   /// unless turned off.

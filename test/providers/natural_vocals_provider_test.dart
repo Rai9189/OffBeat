@@ -133,7 +133,9 @@ class _Separator implements VocalSeparator {
   bool cancelled = false;
 
   @override
-  Future<bool> get ready async => true;
+  Future<bool> ready(String path) async => true;
+  @override
+  Future<String?> song(String path) async => null;
   @override
   Future<String?> made(String path) async => null;
   @override

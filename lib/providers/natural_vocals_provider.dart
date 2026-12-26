@@ -13,6 +13,7 @@ import '../services/audio_handler.dart';
 import '../services/karaoke.dart';
 import '../services/natural_vocals.dart';
 import '../services/natural_vocals_cache.dart';
+import '../services/phone_karaoke.dart';
 import 'database_provider.dart';
 import 'karaoke_provider.dart';
 import 'player_provider.dart';
@@ -90,7 +91,11 @@ final naturalVocalsCacheProvider = Provider<Future<NaturalVocalsCache>>((
     work: Directory(
       p.join((await getTemporaryDirectory()).path, 'offbeat_natural_vocals'),
     ),
-    separator: karaokeAvailable ? _KaraokeSeparator(ref) : null,
+    separator: Platform.isAndroid
+        ? _PhoneSeparator(ref.read(phoneKaraokeProvider))
+        : karaokeAvailable
+        ? _KaraokeSeparator(ref)
+        : null,
   );
   await cache.clearWork(); // Left from an earlier run.
   return cache;
@@ -389,7 +394,9 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
       slow.cancel();
       state = state.copyWith(busy: false);
 
-      if (music == null && await cache.splits(settings) && wanted()) {
+      if (music == null &&
+          await cache.splits(song.path, settings) &&
+          wanted()) {
         _improving = song.path;
         state = state.copyWith(improving: true);
         try {
@@ -457,7 +464,7 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
     bool Function() wanted,
   ) async {
     final handler = ref.read(audioHandlerProvider);
-    await cache.source(song.path);
+    await cache.source(song.path, music: music);
     if (!wanted()) return null;
     // Never only the last moments: too short to shift.
     final last = (handler.duration ?? Duration.zero) - _shortest;
@@ -506,7 +513,11 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
     final song = ref.read(audioHandlerProvider).currentSong;
     if (song == null || !naturalVocalsAvailable) return;
     try {
-      await (await _cache).source(song.path);
+      final cache = await _cache;
+      await cache.source(
+        song.path,
+        music: await cache.separator?.made(song.path),
+      );
     } catch (_) {
       // Told when it is really wanted.
     }
@@ -543,6 +554,41 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
   }
 }
 
+/// On the phone, the songs the laptop took apart for karaoke: only for
+/// those does the singer's voice change alone.
+class _PhoneSeparator implements VocalSeparator {
+  _PhoneSeparator(this._songs);
+
+  final Future<PhoneKaraoke> _songs;
+
+  @override
+  Future<bool> ready(String path) async => (await _songs).has(path);
+
+  @override
+  Future<String> music(
+    String path,
+    void Function(double progress) progress,
+  ) async => (await (await _songs).decoded(path)).music;
+
+  @override
+  Future<String?> made(String path) async {
+    final songs = await _songs;
+    return await songs.has(path) ? (await songs.decoded(path)).music : null;
+  }
+
+  @override
+  Future<String?> song(String path) async {
+    final songs = await _songs;
+    return await songs.has(path) ? (await songs.decoded(path)).song : null;
+  }
+
+  @override
+  Future<void> cancel(String path) async {}
+
+  @override
+  Future<void> done() async {}
+}
+
 /// Natural vocals takes the singer apart with karaoke's model, once it is
 /// downloaded; the music it makes is kept with karaoke's.
 class _KaraokeSeparator implements VocalSeparator {
@@ -554,7 +600,10 @@ class _KaraokeSeparator implements VocalSeparator {
       ref.read(karaokeSetupProvider);
 
   @override
-  Future<bool> get ready async => (await _setup).$2.ready;
+  Future<bool> ready(String path) async => (await _setup).$2.ready;
+
+  @override
+  Future<String?> song(String path) async => null;
 
   @override
   Future<String> music(

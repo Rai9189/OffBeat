@@ -36,6 +36,17 @@ List<int> _samplesOf(String path) =>
     File(path).readAsBytesSync().buffer.asInt16List(44);
 
 /// Writes the music as the song with its singer at [music] of each sample.
+/// Done at once, making nothing.
+class _Made implements LiveShift {
+  @override
+  Future<bool> get done async => true;
+  @override
+  int get voicePitch => 0;
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      super.noSuchMethod(invocation);
+}
+
 class _FakeSeparator implements VocalSeparator {
   bool isReady = true;
   bool fail = false;
@@ -48,7 +59,13 @@ class _FakeSeparator implements VocalSeparator {
   late Directory dir;
 
   @override
-  Future<bool> get ready async => isReady;
+  Future<bool> ready(String path) async => isReady;
+
+  @override
+  Future<String?> song(String path) async => own;
+
+  /// The song as the phone puts it together from its parts.
+  String? own;
 
   @override
   Future<String> music(String path, void Function(double) progress) async {
@@ -361,6 +378,39 @@ void main() {
       expect(p.basename((await second)!), endsWith('c.m4a'));
       expect(separator.calls, 2);
     });
+  });
+
+  test('made live from parts, there is a folder to write in', () async {
+    final whole = p.join(dir.path, 'whole.wav');
+    LiveShift? asked;
+    final songs = NaturalVocalsCache(
+      cache: cache,
+      work: work,
+      codec: codec,
+      separator: _FakeSeparator()
+        ..dir = dir
+        ..own = whole,
+      live: (shift) {
+        asked = shift;
+        return _Made();
+      },
+    );
+    await songs.startLive(
+      song,
+      const VocalSettings(formant: 3),
+      start: Duration.zero,
+      music: 'music.wav',
+    );
+    expect(asked!.song, whole);
+    expect(asked!.music, 'music.wav');
+    expect(Directory(p.dirname(asked!.file)).existsSync(), isTrue);
+    // The whole song changed: the phone's own decoding, as before.
+    await songs.startLive(
+      song,
+      const VocalSettings(formant: 3),
+      start: Duration.zero,
+    );
+    expect(asked!.song, isNot(whole));
   });
 
   test('samples are taken apart and put together', () {

@@ -433,7 +433,8 @@ class _KaraokeButton extends ConsumerWidget {
     final karaoke = ref.watch(karaokeProvider);
     // How far the model's download or its work on this song is.
     final working = karaoke.download != null || karaoke.busy;
-    final done = karaoke.download ?? karaoke.progress;
+    final done =
+        karaoke.download ?? (karaoke.copying ? null : karaoke.progress);
     return Stack(
       alignment: Alignment.center,
       children: [
@@ -442,12 +443,19 @@ class _KaraokeButton extends ConsumerWidget {
               ? 'Downloading the karaoke model'
               : karaoke.busy
               ? 'Taking the vocals out'
+              : karaoke.missing != null
+              ? 'Karaoke off. Not in this song: ${karaoke.missing}'
               : karaoke.on
               ? 'Karaoke off'
               : 'Karaoke',
           isSelected: karaoke.on,
           icon: const Icon(Icons.mic_none_rounded),
-          selectedIcon: const Icon(Icons.mic_rounded),
+          // A dot when this song still has its singer; Sound says why.
+          selectedIcon: Badge(
+            isLabelVisible: karaoke.missing != null && !working,
+            smallSize: 8,
+            child: const Icon(Icons.mic_rounded),
+          ),
           onPressed: ref.read(karaokeProvider.notifier).toggle,
         ),
         if (working)

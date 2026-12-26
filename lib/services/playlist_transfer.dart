@@ -48,6 +48,8 @@ class PlaylistTransfer {
     'lastPositionMs',
     'online',
     SettingsRepository.downloadFolderKey,
+    SettingsRepository.karaokeLimitKey,
+    SettingsRepository.syncReadyKey,
     // Holds the path of a photo in this device's app folder.
     'backdrop',
   };
