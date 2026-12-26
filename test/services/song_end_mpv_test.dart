@@ -158,6 +158,19 @@ void main() {
     await handler.dispose();
   });
 
+  test('a song with an .lrc file beside it plays', () async {
+    final lrc = File(p.setExtension(songs[0].path, '.lrc'))
+      ..writeAsStringSync('[00:01.00]one\n[00:02.00]two');
+    addTearDown(lrc.deleteSync);
+    handler = OffBeatAudioHandler();
+    await handler.setVolume(0);
+    await handler.loadQueue(songs, 0);
+    unawaited(handler.play());
+    await _until(() => handler.position > const Duration(milliseconds: 1000));
+    expect(handler.currentSong, songs[0]);
+    await handler.dispose();
+  });
+
   test('back to the start in the last second: the same song', () async {
     await start();
     await _until(() => mpv!.state.playlist.index == 1);

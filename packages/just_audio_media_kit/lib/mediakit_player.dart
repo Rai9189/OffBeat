@@ -146,6 +146,10 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     // OffBeat patch: 1 s of sound ready ahead (mpv's default is 0.2 s), so
     // a short freeze as the laptop goes into standby isn't heard as a gap.
     setProperty(_player, 'audio-buffer', '1.0');
+    // OffBeat patch: mpv opens an .lrc beside a song as its subtitles, fails
+    // at it, and the song was skipped as one that can't play. OffBeat reads
+    // the lyrics itself.
+    setProperty(_player, 'sub-auto', 'no');
 
     _streamSubscriptions = [
       _player.stream.duration.listen((duration) {
