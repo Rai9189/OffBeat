@@ -22,4 +22,8 @@ void RegisterSeparateChannel(flutter::BinaryMessenger* messenger, HWND window);
 // Call from the window procedure; true if [message] was the separator's.
 bool HandleSeparateMessage(UINT message, WPARAM wparam, LPARAM lparam);
 
+// Headless "--separate-worker" mode: runs Windows ML out of process so all
+// DirectML/ONNX/GPU memory returns to the OS immediately on release/cancel.
+int RunSeparateWorker();
+
 #endif  // RUNNER_SEPARATE_H_

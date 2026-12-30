@@ -310,13 +310,16 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
       }
       try {
         final watch = Stopwatch()..start();
+        var lastPct = -1;
         final file = await files.version(
           song.path,
           vocals,
           progress: i > 0
               ? null
               : (done) {
-                  if (run == _run && ref.mounted) {
+                  final pct = (done * 100).floor();
+                  if (pct != lastPct && run == _run && ref.mounted) {
+                    lastPct = pct;
                     state = state.copyWith(progress: () => done);
                   }
                 },
@@ -398,6 +401,8 @@ class KaraokeNotifier extends Notifier<KaraokeState> {
     if (state.on) await _off();
     final file = File((await _setup).$2.path);
     if (await file.exists()) await file.delete();
+    final fp16 = File('${file.path}.fp16.onnx');
+    if (await fp16.exists()) await fp16.delete();
   }
 }
 

@@ -281,6 +281,7 @@ void ToM4a(const std::wstring& from, const std::wstring& to) {
 
 // Runs on a thread of its own: toWav, or toM4a when [encode].
 void Work(std::wstring from, std::wstring to, bool encode, Result result) {
+  ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
   Done done;
   done.result = std::move(result);
   winrt::init_apartment(winrt::apartment_type::multi_threaded);

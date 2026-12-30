@@ -305,11 +305,42 @@ void main() {
       expect(_samplesOf(made), samples);
     });
 
-    test('notes only: the whole song moves, nothing taken apart', () async {
-      final made = (await split().make(song, up2))!;
-      expect(separator.calls, 0);
-      expect(p.basename(made), isNot(endsWith('c.m4a')));
-    });
+    test(
+      'notes with natural vocals at normal colour: singer and music split',
+      () async {
+        final made = (await split().make(song, up2))!;
+        expect(separator.calls, 1);
+        expect(p.basename(made), endsWith('c.m4a'));
+        expect(shifts, hasLength(2));
+        final (singer, music) = (shifts[0], shifts[1]);
+        expect(
+          (
+            singer.semitones,
+            singer.formant,
+            singer.keepVoice,
+            singer.voiceOnly,
+          ),
+          (2, 0, true, true),
+        );
+        expect(
+          (music.semitones, music.formant, music.keepVoice, music.voiceOnly),
+          (2, 0, false, false),
+        );
+        expect(_samplesOf(made), samples);
+      },
+    );
+
+    test(
+      'notes without natural vocals: the whole song moves, nothing taken apart',
+      () async {
+        final made = (await split().make(
+          song,
+          const VocalSettings(semitones: 2, keepVoice: false),
+        ))!;
+        expect(separator.calls, 0);
+        expect(p.basename(made), isNot(endsWith('c.m4a')));
+      },
+    );
 
     test('no model yet: the whole song moves, as before', () async {
       separator.isReady = false;

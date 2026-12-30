@@ -16,5 +16,6 @@
     "**/build": true,
     "**/.dart_tool": true,
     "**/releases": true
-  }
+  },
+  "cmake.sourceDirectory": "D:/Coding/OffBeat/windows"
 }

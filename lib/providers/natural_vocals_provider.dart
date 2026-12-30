@@ -280,7 +280,7 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
     // A song being taken apart goes on: its music is the same whatever the
     // settings.
     cache.stop(
-      keepSplit: current != null && current.$2.formant != 0 ? playing : null,
+      keepSplit: current != null && current.$2.changesVoice ? playing : null,
     );
     // Only the next song is another: the current one is left alone.
     final key = current == null ? null : '${current.$1.path}|${current.$2.key}';
@@ -294,7 +294,7 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
           state.improving &&
           _improving == playing &&
           current != null &&
-          current.$2.formant != 0;
+          current.$2.changesVoice;
       if (!goesOn && (state.busy || state.improving)) {
         state = state.copyWith(
           busy: false,
@@ -386,7 +386,7 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
         );
         return;
       }
-      var music = settings.formant == 0
+      var music = !settings.changesVoice
           ? null
           : await cache.separator?.made(song.path);
       live = await _playLive(cache, song, settings, music, wanted);
@@ -399,13 +399,30 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
           wanted()) {
         _improving = song.path;
         state = state.copyWith(improving: true);
-        try {
-          music = await cache.takeApart(song.path, (done) {
-            if (wanted() && state.improving) {
-              state = state.copyWith(progress: () => done);
+        final liveFailure = Completer<String?>();
+        live.done.then(
+          (_) {},
+          onError: (Object error, StackTrace stack) {
+            if (!liveFailure.isCompleted) {
+              if (wanted()) cache.stop();
+              liveFailure.completeError(error, stack);
             }
-          }, wanted: wanted);
+          },
+        );
+        var lastPct = -1;
+        try {
+          music = await Future.any([
+            cache.takeApart(song.path, (done) {
+              final pct = (done * 100).floor();
+              if (pct != lastPct && wanted() && state.improving) {
+                lastPct = pct;
+                state = state.copyWith(progress: () => done);
+              }
+            }, wanted: wanted),
+            liveFailure.future,
+          ]);
         } catch (_) {
+          if (liveFailure.isCompleted) rethrow;
           // A mono song, the model failed, or it was stopped: the whole song
           // stays changed.
         }
@@ -485,7 +502,7 @@ class NaturalVocalsNotifier extends Notifier<NaturalVocalsState> {
           handler.position,
           ahead: OffBeatAudioHandler.liveAhead * max(1, handler.speed),
         )) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     // Throws when it failed.
     if (over) await live.done;
@@ -611,7 +628,15 @@ class _KaraokeSeparator implements VocalSeparator {
     void Function(double progress) progress,
   ) async {
     final (files, model) = await _setup;
-    return files.cleanMusic(path, model: model.path, progress: progress);
+    final sourceWav = await (await ref.read(
+      naturalVocalsCacheProvider,
+    )).readySource(path);
+    return files.cleanMusic(
+      path,
+      model: model.path,
+      sourceWav: sourceWav,
+      progress: progress,
+    );
   }
 
   @override

@@ -28,6 +28,10 @@ class VocalSettings {
   /// Nothing to change: the song plays as it is.
   bool get isNone => semitones == 0 && formant == 0;
 
+  /// Whether the singer's voice is kept or moved apart from the notes:
+  /// taking the singer apart from the music keeps the instruments clean.
+  bool get changesVoice => formant != 0 || (semitones != 0 && keepVoice);
+
   /// For file names: the same settings, the same name.
   String get key =>
       'p${semitones.toStringAsFixed(1)}'
@@ -109,28 +113,60 @@ abstract interface class VocalSeparator {
 }
 
 /// The singer alone: [song] less [music] (16-bit .wav files with a 44-byte
-/// header and the same samples), written to [to]. In an isolate: songs are
-/// tens of megabytes.
+/// header and the same samples), written to [to]. Streamed in small blocks in
+/// an isolate so full-song byte arrays never sit in memory.
 Future<void> vocalsOnly(String song, String music, String to) =>
-    Isolate.run(() {
-      final songBytes = File(song).readAsBytesSync();
-      subtractSamples(
-        _samples(songBytes),
-        _samples(File(music).readAsBytesSync()),
-      );
-      File(to).writeAsBytesSync(songBytes, flush: true);
-    });
+    Isolate.run(() => _streamCombineWav(song, music, to, subtractSamples));
 
 /// [vocals] and [music] played together, written to [to].
 Future<void> playedTogether(String vocals, String music, String to) =>
-    Isolate.run(() {
-      final vocalBytes = File(vocals).readAsBytesSync();
-      addSamples(_samples(vocalBytes), _samples(File(music).readAsBytesSync()));
-      File(to).writeAsBytesSync(vocalBytes, flush: true);
-    });
+    Isolate.run(() => _streamCombineWav(vocals, music, to, addSamples));
 
-Int16List _samples(Uint8List wav) =>
-    wav.buffer.asInt16List(wav.offsetInBytes + 44, (wav.length - 44) ~/ 2);
+void _streamCombineWav(
+  String aPath,
+  String bPath,
+  String toPath,
+  void Function(Int16List a, Int16List b) combine,
+) {
+  const headerBytes = 44;
+  const chunkBytes = 64 * 1024;
+  final aFile = File(aPath).openSync();
+  final bFile = File(bPath).openSync();
+  final outFile = File(toPath).openSync(mode: FileMode.write);
+  try {
+    final header = aFile.readSync(headerBytes);
+    outFile.writeFromSync(header);
+    if (header.length < headerBytes) return;
+    bFile.setPositionSync(
+      bFile.lengthSync() >= headerBytes ? headerBytes : bFile.lengthSync(),
+    );
+    final aBuf = Uint8List(chunkBytes);
+    final bBuf = Uint8List(chunkBytes);
+    while (true) {
+      final aGot = aFile.readIntoSync(aBuf);
+      if (aGot <= 0) break;
+      var bGot = 0;
+      while (bGot < aGot) {
+        final r = bFile.readIntoSync(bBuf, bGot, aGot);
+        if (r <= 0) break;
+        bGot += r;
+      }
+      final samples = (aGot < bGot ? aGot : bGot) ~/ 2;
+      if (samples > 0) {
+        combine(
+          aBuf.buffer.asInt16List(0, samples),
+          bBuf.buffer.asInt16List(0, samples),
+        );
+      }
+      outFile.writeFromSync(aBuf, 0, aGot);
+    }
+    outFile.flushSync();
+  } finally {
+    aFile.closeSync();
+    bFile.closeSync();
+    outFile.closeSync();
+  }
+}
 
 /// Takes [b] from [a], in place.
 @visibleForTesting
@@ -453,7 +489,7 @@ class NaturalVocalsCache {
   /// Whether only the singer of the song at [path] will change with
   /// [settings].
   Future<bool> splits(String path, VocalSettings settings) async =>
-      settings.formant != 0 && (await separator?.ready(path) ?? false);
+      settings.changesVoice && (await separator?.ready(path) ?? false);
 
   Future<String> _keptFor(
     String path,
@@ -488,6 +524,20 @@ class NaturalVocalsCache {
   /// The singers' own pitches, as measured, by song.
   final _voices = <String, int>{};
   int _lives = 0;
+
+  /// The song at [path] as a .wav, if already decoded for [startLive] and
+  /// still on disk; null otherwise. Lets the separator reuse it instead of
+  /// decoding the same song a second time.
+  Future<String?> readySource(String path) async {
+    final existing = _sources[path];
+    if (existing == null) return null;
+    try {
+      final wav = await existing;
+      return await File(wav).exists() ? wav : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// The song at [path] as a .wav, decoded if it isn't yet. With its
   /// [music], one with the same samples as that.

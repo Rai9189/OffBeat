@@ -101,4 +101,77 @@ void main() {
     final words = await romajiWords('星々の下', store: store);
     expect(words!.first, (word: '星々', romaji: 'hoshiboshi'));
   });
+
+  testWidgets(
+    'local dictionary overrides stale synced readings and joins 千本桜 rendaku',
+    (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('offbeat/japanese'),
+        (call) async {
+          final lines = (call.arguments as Map)['lines'] as List;
+          return [
+            for (final line in lines)
+              switch (line as String) {
+                '千本桜 夜ニ紛レ' => [
+                  '千本',
+                  'センボン',
+                  '桜',
+                  'サクラ',
+                  '夜',
+                  'ヨル',
+                  'ニ',
+                  'ニ',
+                  '紛レ',
+                  'マギレ',
+                ],
+                '悪を叩く正義ふりかざす' => [
+                  '悪',
+                  'アク',
+                  'を',
+                  'オ',
+                  '叩く',
+                  'タタク',
+                  '正義',
+                  'セイギ',
+                  'ふりかざす',
+                  'フリカザス',
+                ],
+                '正義盾にストレス解消' => [
+                  '正義',
+                  'セイギ',
+                  '盾',
+                  'タテ',
+                  'に',
+                  'ニ',
+                  'ストレス',
+                  'ストレス',
+                  '解消',
+                  'カイショウ',
+                ],
+                _ => <String>[],
+              },
+          ];
+        },
+      );
+      final savedPut = <String, List<String>>{};
+      final ReadingStore staleStore = (
+        get: (lines) async => {
+          '千本桜 夜ニ紛レ': ['千本', 'センボン', '桜', 'サクラ', '夜', 'ヨル', 'ニ', 'ニ', '紛', '紛', 'レ', 'レ'],
+          '悪を叩く正義ふりかざす': ['悪', 'アク', 'を', 'オ', '叩く', 'タタク', '正義', 'マサヨシ', 'ふりかざす', 'フリカザス'],
+        },
+        put: (readings) async => savedPut.addAll(readings),
+      );
+
+      final roman = await romanize(
+        ['千本桜 夜ニ紛レ', '悪を叩く正義ふりかざす', '正義盾にストレス解消'],
+        store: staleStore,
+      );
+      expect(roman, [
+        'senbonzakura yoru ni magire',
+        'aku o tataku seigi furikazasu',
+        'seigi tate ni sutoresu kaishou',
+      ]);
+      expect(savedPut['悪を叩く正義ふりかざす'], contains('セイギ'));
+    },
+  );
 }

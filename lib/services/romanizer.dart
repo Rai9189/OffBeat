@@ -99,7 +99,7 @@ Future<List<String>> romanize(
             line,
             japanese: true,
             reading: [
-              for (final word in _joinRepeats(lineWords))
+              for (final word in _joinRepeats(lineWords, line))
                 switch (fixes[word.word]) {
                   final romaji? => _kanaKit.toKatakana(romaji),
                   null => word.reading,
@@ -127,7 +127,7 @@ Future<List<({String word, String romaji})>?> romajiWords(
   final words = (await _japaneseWords([line], store))?.single;
   if (words == null) return null;
   return [
-    for (final word in _joinRepeats(words))
+    for (final word in _joinRepeats(words, line))
       if (word.word.trim().isNotEmpty &&
           !RegExp(r'^[\p{P}\p{S}]+$', unicode: true).hasMatch(word.word))
         (word: word.word, romaji: _romaji(word.reading).trim()),
@@ -141,18 +141,12 @@ Future<List<List<({String word, String reading})>?>?> _japaneseWords(
   List<String> lines,
   ReadingStore? store,
 ) async {
-  // On the laptop the phone's synced readings come first, so both show
-  // the same; the laptop's own dictionary reads lines the phone never read.
-  if (!Platform.isAndroid) {
-    final saved = await _savedWords(lines, store);
-    if (saved != null && saved.every((line) => line != null)) return saved;
-    final read = await _dictionaryWords(lines);
-    if (read == null) return saved;
-    return [for (final (i, line) in read.indexed) saved?[i] ?? line];
-  }
+  // Both Android (Kuromoji) and Windows (MeCab) carry the dictionary locally:
+  // read directly from it first and keep the result for devices without one,
+  // so updated dictionary rules take effect right away instead of being
+  // shadowed by older synced readings.
   final read = await _dictionaryWords(lines);
   if (read != null) {
-    // Kept for devices without a dictionary (and to sync to them).
     await store?.put({
       for (final (i, line) in lines.indexed)
         if (read[i].isNotEmpty)
@@ -169,17 +163,37 @@ Future<List<List<({String word, String reading})>?>?> _japaneseWords(
 /// its own with no reading, so it joins the word before, read twice: the
 /// second time voiced, as in most such words (星々 hoshiboshi, 人々 hitobito,
 /// 木々 kigi). One that isn't (散々 is sanzan, but 山々 yamayama has nothing
-/// to voice) can be fixed as a whole word.
+/// to voice) can be fixed as a whole word. Also joins rendaku compounds that
+/// IPADIC splits (千本 + 桜 → 千本桜 senbonzakura).
 List<({String word, String reading})> _joinRepeats(
-  List<({String word, String reading})> words,
-) {
+  List<({String word, String reading})> words, [
+  String? line,
+]) {
   final joined = <({String word, String reading})>[];
+  var cursor = 0;
   for (final word in words) {
+    var adjacent = true;
+    if (line != null && word.word.isNotEmpty) {
+      final at = line.indexOf(word.word, cursor);
+      if (at >= 0) {
+        adjacent = at == cursor;
+        cursor = at + word.word.length;
+      }
+    }
     if (word.word == '々' && joined.isNotEmpty) {
       final before = joined.removeLast();
       joined.add((
         word: '${before.word}々',
         reading: before.reading + _voiced(before.reading),
+      ));
+    } else if (adjacent &&
+        word.word == '桜' &&
+        joined.isNotEmpty &&
+        joined.last.word == '千本') {
+      final before = joined.removeLast();
+      joined.add((
+        word: '${before.word}桜',
+        reading: before.reading + _voiced(word.reading),
       ));
     } else {
       joined.add(word);

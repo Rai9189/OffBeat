@@ -42,6 +42,20 @@ constexpr int kTooShort = -4;
 // Frames handed to the stretcher at a time.
 constexpr int kChunk = 4096;
 
+struct LowPriorityScope {
+#ifdef _WIN32
+  int previous = ::GetThreadPriority(::GetCurrentThread());
+  LowPriorityScope() {
+    ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+  }
+  ~LowPriorityScope() {
+    if (previous != THREAD_PRIORITY_ERROR_RETURN) {
+      ::SetThreadPriority(::GetCurrentThread(), previous);
+    }
+  }
+#endif
+};
+
 FILE *OpenFile(const char *utf8_path, const char *mode) {
 #ifdef _WIN32
   // Song and folder names can be in any script: open by UTF-16 path.
@@ -378,6 +392,7 @@ OB_EXPORT void ob_free(void *memory) { std::free(memory); }
 OB_EXPORT int ob_shift_wav(const char *from, const char *to, double semitones,
                            double formant_semitones, int keep_voice,
                            int voice_only, int32_t *control) {
+  LowPriorityScope low_priority;
   volatile int32_t *progress = control;
   volatile int32_t *stop = control + 1;
 
@@ -395,9 +410,10 @@ OB_EXPORT int ob_shift_wav(const char *from, const char *to, double semitones,
   stretch.presetDefault(channels, float(in.sample_rate));
   // The same settings as the samples tried by ear (8 kHz tonality limit,
   // 100 Hz formant base), with the singer's own pitch as the base when
-  // they are on their own.
+  // they are on their own, and a slightly broader 150 Hz base on a full
+  // mix so low drum/bass harmonics aren't tracked as vocal formants.
   double base = voice_only ? MeasureVoice(from) : 0;
-  if (base <= 0) base = 100;
+  if (base <= 0) base = (!voice_only && keep_voice != 0) ? 150 : 100;
   stretch.setTransposeSemitones(float(semitones), 8000.0f / in.sample_rate);
   stretch.setFormantSemitones(float(formant_semitones), keep_voice != 0);
   stretch.setFormantBase(float(base / in.sample_rate));
@@ -459,6 +475,7 @@ struct Lane {
   // For the loudness match, which is made along the way.
   double in_squares = 0, out_squares = 0;
   float peak = 0, gain = 0;  // 0: not known yet.
+  float bleed_gate = 1.0f;
 
   int Open(const char *from, const char *without) {
     int opened = in.Open(from);
@@ -486,13 +503,49 @@ struct Lane {
         input[c][i] = std::clamp(input[c][i] - minus[c][i], -1.0f, 1.0f);
       }
     }
+    // When the singer is silent, [in - less] holds only tiny residual music
+    // bleed from the separator. Shifting that bleed with vocal formant
+    // warping adds phasey hiss over the clean music lane, so attenuate pure
+    // residual bleed smoothly when it sits >22 dB below the music.
+    if (!shifted) return;
+    constexpr int kSub = 64;
+    for (int base_i = 0; base_i < count; base_i += kSub) {
+      const int n = std::min(kSub, count - base_i);
+      double v_energy = 0, m_energy = 0;
+      for (int c = 0; c < in.channels; ++c) {
+        for (int i = 0; i < n; ++i) {
+          const float v = input[c][base_i + i];
+          const float m = minus[c][base_i + i];
+          v_energy += double(v) * v;
+          m_energy += double(m) * m;
+        }
+      }
+      const double denom = double(n * in.channels);
+      const bool bleed_only = (v_energy / denom < 2.5e-5) &&
+                              (v_energy < 0.0064 * m_energy);
+      const float target = bleed_only ? 0.15f : 1.0f;
+      const float rate = target > bleed_gate ? 0.25f : 0.05f;
+      const float next_gate = bleed_gate + (target - bleed_gate) * rate;
+      for (int c = 0; c < in.channels; ++c) {
+        for (int i = 0; i < n; ++i) {
+          const float g = bleed_gate + (next_gate - bleed_gate) * (i + 1) / n;
+          input[c][base_i + i] *= g;
+        }
+      }
+      bleed_gate = next_gate;
+    }
   }
 
   void SeekTo(int64_t frame) {
     const int seek = shifted ? stretch.outputSeekLength(1) : 0;
+    const size_t needed = size_t(std::max(seek, kChunk));
     for (auto *b : {&input, &minus, &output}) {
-      b->assign(in.channels, std::vector<float>(std::max(seek, kChunk)));
+      if (b->size() != size_t(in.channels) ||
+          (!b->empty() && (*b)[0].size() < needed)) {
+        b->assign(in.channels, std::vector<float>(needed));
+      }
     }
+    bleed_gate = 1.0f;
     in.SeekTo(frame);
     if (subtract) less.SeekTo(frame);
     if (!shifted) return;
@@ -508,9 +561,17 @@ struct Lane {
       std::swap(input, output);
       return;
     }
-    in_squares += SumSquares(input, count);
+    const double chunk_in = SumSquares(input, count);
     stretch.process(input, count, output, count);
-    out_squares += SumSquares(output, count);
+    const double chunk_out = SumSquares(output, count);
+    // Only count blocks with real signal (not silent vocal intros holding
+    // separation noise) towards loudness matching, so background noise is
+    // never boosted by +6 dB before the singer enters.
+    const double min_mean_sq = subtract ? 1e-4 : 1e-6;
+    if (chunk_in >= double(count * in.channels) * min_mean_sq) {
+      in_squares += chunk_in;
+      out_squares += chunk_out;
+    }
     for (auto &channel : output) {
       for (int i = 0; i < count; ++i) {
         peak = std::max(peak, std::fabs(channel[i]));
@@ -521,7 +582,7 @@ struct Lane {
   // The gain that brings what was made so far back to the original's
   // loudness, as in ob_shift_wav.
   float Wanted() const {
-    if (!shifted || out_squares < 1e-3 || in_squares < 1e-3) return 1;
+    if (!shifted || out_squares < 0.05 || in_squares < 0.05) return 1;
     double wanted = std::sqrt(in_squares / out_squares);
     if (peak > 0) wanted = std::min(wanted, 1.0 / std::min(peak, 1.0f));
     return float(std::clamp(wanted, 0.5, 2.0));
@@ -544,6 +605,7 @@ struct Lane {
 struct WavLive {
   FILE *file = nullptr;
   int channels = 0;
+  int unflushed = 0;
   std::vector<int16_t> raw, there;
 
   ~WavLive() {
@@ -599,9 +661,22 @@ struct WavLive {
       }
     }
     std::fseek(file, at, SEEK_SET);
-    return std::fwrite(raw.data(), 2 * channels, size_t(count), file) ==
-               size_t(count) &&
-           std::fflush(file) == 0;
+    if (std::fwrite(raw.data(), 2 * channels, size_t(count), file) !=
+        size_t(count)) {
+      return false;
+    }
+    // Flush roughly every ~0.75 s instead of every 93 ms chunk so disk I/O
+    // doesn't contend with live playback and UI rendering.
+    if (++unflushed >= 8) {
+      unflushed = 0;
+      return std::fflush(file) == 0;
+    }
+    return true;
+  }
+
+  bool Flush() {
+    unflushed = 0;
+    return !file || std::fflush(file) == 0;
   }
 };
 
@@ -621,9 +696,10 @@ OB_EXPORT int ob_shift_live(const char *song, const char *music,
                             const char *to, double semitones,
                             double formant_semitones, int keep_voice,
                             int32_t start_ms, int32_t *control) {
+  LowPriorityScope low_priority;
   volatile int32_t *shared = control;
 
-  double base = 100;
+  double base = (!music && keep_voice != 0) ? 150 : 100;
   if (music) {
     if (shared[4] <= 0) {
       const double found = MeasureVoice(song, music);
@@ -683,7 +759,7 @@ OB_EXPORT int ob_shift_live(const char *song, const char *music,
       shared[0] = int32_t(std::min<int64_t>(made * 1000 / frames, 999));
       if (fade_from < 0) shared[3] = ms(at + count);
     }
-    return kDone;
+    return out.Flush() ? kDone : kCantWrite;
   };
 
   shared[2] = shared[3] = ms(start);

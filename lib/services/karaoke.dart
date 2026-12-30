@@ -96,19 +96,51 @@ void mixVocals(Int16List song, Int16List music, double vocals) {
 }
 
 /// Writes [to]: the music at [music] with [vocals] of the singer from the
-/// song at [song] (both .wav files with the same samples). Runs in an
-/// isolate: a song is tens of megabytes.
+/// song at [song] (both .wav files with the same samples). Streamed in small
+/// chunks inside an isolate so full-song byte arrays never sit in memory.
 Future<void> writeMix(String song, String music, String to, double vocals) =>
     Isolate.run(() {
-      Int16List samples(Uint8List bytes) =>
-          bytes.buffer.asInt16List(44, (bytes.length - 44) ~/ 2);
-      final musicBytes = File(music).readAsBytesSync();
-      mixVocals(
-        samples(File(song).readAsBytesSync()),
-        samples(musicBytes),
-        vocals,
-      );
-      File(to).writeAsBytesSync(musicBytes, flush: true);
+      const headerBytes = 44;
+      const chunkBytes = 64 * 1024;
+      final songFile = File(song).openSync();
+      final musicFile = File(music).openSync();
+      final outFile = File(to).openSync(mode: FileMode.write);
+      try {
+        final header = musicFile.readSync(headerBytes);
+        outFile.writeFromSync(header);
+        if (header.length < headerBytes) return;
+        songFile.setPositionSync(
+          songFile.lengthSync() >= headerBytes
+              ? headerBytes
+              : songFile.lengthSync(),
+        );
+        final songBuf = Uint8List(chunkBytes);
+        final musicBuf = Uint8List(chunkBytes);
+        while (true) {
+          final mGot = musicFile.readIntoSync(musicBuf);
+          if (mGot <= 0) break;
+          var sGot = 0;
+          while (sGot < mGot) {
+            final r = songFile.readIntoSync(songBuf, sGot, mGot);
+            if (r <= 0) break;
+            sGot += r;
+          }
+          final samples = (sGot < mGot ? sGot : mGot) ~/ 2;
+          if (samples > 0) {
+            mixVocals(
+              songBuf.buffer.asInt16List(0, samples),
+              musicBuf.buffer.asInt16List(0, samples),
+              vocals,
+            );
+          }
+          outFile.writeFromSync(musicBuf, 0, mGot);
+        }
+        outFile.flushSync();
+      } finally {
+        songFile.closeSync();
+        musicFile.closeSync();
+        outFile.closeSync();
+      }
     });
 
 /// [flattenMp4File] in an isolate.
@@ -288,16 +320,21 @@ class KaraokeFiles {
     String path,
     double vocals, {
     required String model,
+    String? sourceWav,
     void Function(double progress)? progress,
   }) async {
     await cache.create(recursive: true);
     final key = await _key(path);
     final music = p.join(cache.path, '$key.wav');
     await _once(music, () async {
+      final from =
+          sourceWav != null && await File(sourceWav).exists()
+              ? sourceWav
+              : await decoded(path);
       await _runModel(
         path,
         model: model,
-        from: await decoded(path),
+        from: from,
         to: '$music.part',
         progress: progress,
       );
@@ -308,7 +345,10 @@ class KaraokeFiles {
     await File(music).setLastModified(DateTime.now()).catchError((_) {});
     if (vocals == 0) return music;
 
-    final song = await decoded(path);
+    final song =
+        sourceWav != null && await File(sourceWav).exists()
+            ? sourceWav
+            : await decoded(path);
     final mixed = p.join(work.path, '$key-v${(vocals * 100).round()}.wav');
     await _once(mixed, () async {
       await writeMix(song, music, '$mixed.part', vocals);
@@ -325,6 +365,7 @@ class KaraokeFiles {
   Future<String> cleanMusic(
     String path, {
     required String model,
+    String? sourceWav,
     void Function(double progress)? progress,
   }) async {
     if (await cleanMusicMade(path) case final made?) return made;
@@ -332,6 +373,7 @@ class KaraokeFiles {
       path,
       0,
       model: model,
+      sourceWav: sourceWav,
       progress: progress == null ? null : (f) => progress(f / 2),
     );
     final clean = p.join(cache.path, '${await _key(path)}-clean.wav');

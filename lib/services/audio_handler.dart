@@ -39,7 +39,16 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     );
     _player.playingStream.listen((_) => _broadcastState());
     _player.loopModeStream.listen((_) => _broadcastState());
-    _player.sequenceStream.listen((_) => _broadcastQueue());
+    List<IndexedAudioSource>? lastSequence;
+    _player.sequenceStream.listen((sequence) {
+      if (identical(lastSequence, sequence)) return;
+      lastSequence = sequence;
+      if (_swappingFile) {
+        _queueDirty = true;
+        return;
+      }
+      _broadcastQueue();
+    });
     // just_audio sends a copy with each playback event, several a second
     // while playing (mpv); only a real change goes on, or everything that
     // follows the queue rebuilds it all the time.
@@ -113,8 +122,15 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     yield* _sequenceStates.stream;
   }
 
-  void _broadcastQueue() =>
-      queue.add([for (final s in _player.sequence) _toMediaItem(_song(s))]);
+  void _broadcastQueue() {
+    _queueDirty = false;
+    queue.add([for (final s in _player.sequence) _mediaItemFor(_song(s))]);
+  }
+
+  bool _queueDirty = false;
+  final _mediaItems = Expando<MediaItem>();
+
+  MediaItem _mediaItemFor(Song song) => _mediaItems[song] ??= _toMediaItem(song);
 
   /// On the phone it reads 15 s ahead rather than 50: songs come from the
   /// phone itself, and one made while it plays (see [setVocalFile]) must be
@@ -808,7 +824,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
     _sequenceStates.add(_player.sequenceState);
     _broadcastQueue();
     final current = currentSong;
-    if (current != null) mediaItem.add(_toMediaItem(current));
+    if (current != null) mediaItem.add(_mediaItemFor(current));
   }
 
   /// Gives queued entries of renamed songs their new file, except the one
@@ -882,6 +898,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
       // read as the current song, it changed the pitch back and forth.
       await Future<void>.delayed(_swapSettle);
       _swappingFile = false;
+      if (_queueDirty) _broadcastQueue();
       // Unless the song really changed meanwhile (Next pressed).
       if (_songMayHaveChanged() && _swapLater) unawaited(_swapPlayedFiles());
       _swapped.add(++_swapCount);
@@ -1814,7 +1831,7 @@ class OffBeatAudioHandler extends BaseAudioHandler with SeekHandler {
 
     final song = currentSong;
     if (song != null && mediaItem.value?.id != song.path) {
-      mediaItem.add(_toMediaItem(song));
+      mediaItem.add(_mediaItemFor(song));
     }
 
     playbackState.add(

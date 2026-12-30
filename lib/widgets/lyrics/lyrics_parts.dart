@@ -159,9 +159,11 @@ class _Line extends StatelessWidget {
               child: content,
             );
           }
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-            child: content,
+          return RepaintBoundary(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              child: content,
+            ),
           );
         },
       ),
